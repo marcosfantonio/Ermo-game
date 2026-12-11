@@ -14,10 +14,17 @@ namespace Ermo
             public Vector2 center, size;
             public float deck;
             public float depth = PoolDepth;
+            // Deep pools get a raised wading shelf on their western side; the
+            // northern exit stairs still descend to the deepest floor.
+            public float shallowDepth = PoolDepth;
+            public bool hasShallowShelf;
             public int shape;
             public readonly List<Vector2> outline = new List<Vector2>();
             public float Surface => deck-.22f;
             public float Floor => deck-depth;
+            public float ShallowEdge => center.x-size.x*.22f;
+            public bool OnShallowShelf(Vector2 p) => hasShallowShelf && p.x < ShallowEdge;
+            public float FloorAt(Vector2 p) => deck-(OnShallowShelf(p) ? shallowDepth : depth);
             public bool Contains(Vector2 p)
             {
                 bool inside = false;
@@ -100,6 +107,7 @@ namespace Ermo
                 }
                 if (valid) pools.Add(candidate);
             }
+            AssignDepths();
             // Every pool gets a north exit spur into the shared, continuous promenade network.
             foreach (Pool pool in pools)
             {
@@ -140,6 +148,40 @@ namespace Ermo
             }
         }
         private float Range(float a, float b) => Mathf.Lerp(a,b,(float)random.NextDouble());
+        // Depth is derived from seed/coordinate instead of the placement RNG so the
+        // furniture and site distribution stay exactly as they were.
+        private void AssignDepths()
+        {
+            for (int i = 0; i < pools.Count; i++)
+            {
+                var pool = pools[i];
+                if (IsArrival && i == 0) continue;          // safe shallow emergence lagoon
+                if (i == slidePool)                        // deep flume runout
+                {
+                    pool.depth = SlidePoolDepth;
+                    pool.shallowDepth = .82f;
+                    pool.hasShallowShelf = true;
+                    continue;
+                }
+                int hash = unchecked(seed*397 ^ (i+1)*7919 ^ coordinate.x*104729 ^ coordinate.y*1299709);
+                float u = ((uint)hash)%1000/1000f;
+                switch (theme)
+                {
+                    case 1: pool.depth = Mathf.Lerp(.55f,.95f,u); break;       // family wading pools
+                    case 2: pool.depth = Mathf.Lerp(1.25f,1.9f,u); break;      // flume sector secondary pools
+                    case 3: pool.depth = Mathf.Lerp(.8f,1.5f,u); break;        // quiet garden pools
+                    default:
+                        pool.depth = u < .45f ? Mathf.Lerp(2.2f,3.0f,u/.45f)
+                            : Mathf.Lerp(.55f,1.0f,(u-.45f)/.55f);
+                        break;
+                }
+                if (pool.depth >= 1.8f)
+                {
+                    pool.hasShallowShelf = true;
+                    pool.shallowDepth = Mathf.Lerp(.55f,.9f,((uint)(hash>>8))%1000/1000f);
+                }
+            }
+        }
         // Coordinate-independent phase keeps both sides of every sector seam identical.
         private float Phase => (worldHash & 65535)*.001f;
         public float HorizontalRoad(float localX) => 60+10*(float)Math.Sin((coordinate.x*(double)SectorSize+localX)*.017+Phase+coordinate.y*.713);
@@ -208,7 +250,7 @@ namespace Ermo
         public bool IsWater(Vector3 feet)
         {
             Vector2 p = new Vector2(feet.x,feet.z);
-            foreach (Pool pool in pools) if (feet.y < pool.Surface+.08f && feet.y > pool.Floor-.2f && pool.Contains(p)) return true;
+            foreach (Pool pool in pools) if (feet.y < pool.Surface+.08f && feet.y > pool.FloorAt(p)-.2f && pool.Contains(p)) return true;
             return false;
         }
         public void Validate()

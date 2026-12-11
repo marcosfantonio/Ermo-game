@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
 
 namespace Ermo
 {
@@ -47,7 +48,28 @@ namespace Ermo
             // A new rural run always prepares origin again, even when the seed is unchanged.
             if (Instance != null) { Instance.waterfallClip = waterfall; Instance.Generate(seed); }
         }
-        private void Awake() { waterfallClip = requestedWaterfall; Generate(requestedSeed); Instance = this; }
+        private void Awake()
+        {
+            // O balneário é um destino aditivo: sozinho ele não tem jogador nem
+            // câmera. Se for aberto diretamente (por exemplo, o Unity restaurando
+            // a última cena), inicia o jogo completo pelos Sítios em vez de deixar
+            // uma cena vazia sem câmera. Em batch a validação abre esta cena de
+            // propósito e espera o mundo do balneário funcionar sozinho.
+            if (!Application.isBatchMode && SceneManager.GetActiveScene().path == ScenePath &&
+                SceneManager.sceneCount == 1 && FindFirstObjectByType<FirstPersonWalker>() == null)
+            {
+                Debug.Log("Ermo: balneário aberto isoladamente; iniciando o jogo pelos Sítios.");
+                StartCoroutine(BootSitios());
+                return;
+            }
+            waterfallClip = requestedWaterfall; Generate(requestedSeed); Instance = this;
+        }
+        private static System.Collections.IEnumerator BootSitios()
+        {
+            // The current scene must finish activating before it can be replaced.
+            yield return null;
+            SceneManager.LoadScene(PhaseDestination.SitioScene);
+        }
         private void Generate(string seed)
         {
             if (environment != null) { environment.SetActive(false); Destroy(environment); }
@@ -58,9 +80,10 @@ namespace Ermo
             var reflections = new GameObject("Local water reflections",typeof(BalnearioReflections));
             reflections.transform.SetParent(environment.transform,false);
             Sky = new Material(Resources.Load<Shader>("Ermo/Water/WaterSky")); paletteResources.Add(Sky);
-            var light = new GameObject("Balneario sunny afternoon",typeof(Light)); light.transform.SetParent(environment.transform,false);
+            var light = new GameObject("Balneario bright midday sun",typeof(Light)); light.transform.SetParent(environment.transform,false);
             sun = light.GetComponent<Light>(); sun.type = LightType.Directional; sun.shadows = LightShadows.Soft;
-            sun.color = new Color(1f,.96f,.86f); sun.intensity = 1.45f; light.transform.rotation = Quaternion.Euler(34,-28,0);
+            sun.color = new Color(1f,.95f,.83f); sun.intensity = 1.75f; sun.shadowStrength = .78f;
+            light.transform.rotation = Quaternion.Euler(48,-34,0);
             // Only arrival is synchronous. The surrounding ring warms up during the rural preload.
             Complete(BeginSector(Vector2Int.zero)); Layout = sectors[Vector2Int.zero].layout;
             RefreshWanted(Vector2Int.zero); SetShaderOrigin();
@@ -153,9 +176,11 @@ namespace Ermo
             point -= Offset(local);
             foreach (var pool in sector.layout.pools)
             {
-                if (!pool.Contains(new Vector2(point.x,point.z)) || point.y < pool.Floor-.2f || point.y > pool.Surface+.1f) continue;
+                Vector2 localPoint = new Vector2(point.x,point.z);
+                float poolFloor = pool.FloorAt(localPoint);
+                if (!pool.Contains(localPoint) || point.y < poolFloor-.2f || point.y > pool.Surface+.1f) continue;
                 surface = transform.TransformPoint(new Vector3(0,pool.Surface,0)).y;
-                floor = transform.TransformPoint(new Vector3(0,pool.Floor,0)).y;
+                floor = transform.TransformPoint(new Vector3(0,poolFloor,0)).y;
                 return true;
             }
             return false;
@@ -163,11 +188,12 @@ namespace Ermo
         public void ActivateEnvironment()
         {
             SetVisible(true); RenderSettings.skybox = Sky; RenderSettings.sun = sun;
-            RenderSettings.fog = true; RenderSettings.fogColor = new Color(.60f,.80f,.92f);
-            RenderSettings.fogMode = FogMode.Exponential; RenderSettings.fogDensity = .0038f;
-            // A clear sunny afternoon, not a cold blue evening.
+            // Saturated clear-sky holiday: bright turquoise horizon, less grey haze.
+            RenderSettings.fog = true; RenderSettings.fogColor = new Color(.63f,.85f,.96f);
+            RenderSettings.fogMode = FogMode.Exponential; RenderSettings.fogDensity = .0027f;
+            RenderSettings.reflectionIntensity = 1.05f;
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(.68f,.79f,.90f)*.58f;
+            RenderSettings.ambientLight = new Color(.72f,.85f,.97f)*.78f;
             Shader.SetGlobalVector("_ErmoSunDirection", -sun.transform.forward);
             UpdateHorizon();
         }

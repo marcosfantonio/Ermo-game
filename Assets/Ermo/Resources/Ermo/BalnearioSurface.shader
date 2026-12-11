@@ -41,10 +41,14 @@ Shader "Ermo/Balneario Surface"
                 Light sun = GetMainLight(TransformWorldToShadowCoord(input.world));
                 float diffuse = dot(normalize(input.normal),sun.direction);
                 diffuse = _Cull < .5 ? abs(diffuse) : saturate(diffuse);
-                // Outdoor hemispheric fill belongs to this destination, not the rural room globals.
-                half3 ambient = lerp(half3(.15,.16,.12),half3(.30,.35,.40),normalize(input.normal).y*.5+.5);
+                // Warm sand bounce from below, saturated sky fill from above. This is a
+                // bright holiday palette, deliberately separate from the rural room globals.
+                half3 ambient = lerp(half3(.34,.30,.21),half3(.46,.60,.76),normalize(input.normal).y*.5+.5);
                 half3 color = _BaseColor.rgb*SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,input.uv).rgb;
-                color *= ambient+sun.color*diffuse*sun.shadowAttenuation;
+                color *= ambient+sun.color*diffuse*sun.shadowAttenuation*.82h;
+                // A restrained vibrance lift keeps fibreglass and mosaic paints saturated in shade.
+                half luminance = dot(color,half3(.299,.587,.114));
+                color = lerp(luminance.xxx,color,1.1h);
                 return half4(BalnearioFog(color,input.world,_WorldSpaceCameraPos),1);
             }
             ENDHLSL

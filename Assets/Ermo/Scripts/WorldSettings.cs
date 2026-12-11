@@ -68,7 +68,7 @@ namespace Ermo
         [Header("Rural dressing")]
         [Tooltip("Density of scattered trees and groves per chunk.")]
         [Range(0, 1)] public float treeDensity = .7f;
-        [Tooltip("Chance that each side of a road stretch receives a wire fence in a chunk.")]
+        [Tooltip("Chance that each side of a 48 m road stretch receives a wire fence.")]
         [Range(0, 1)] public float fenceDensity = .8f;
         [Range(0, 1)] public float vertexWobble = .035f;
         [Range(0, 1)] public float filmGrain = .014f;

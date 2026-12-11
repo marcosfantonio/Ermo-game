@@ -23,23 +23,24 @@ namespace Ermo
             root = parent; layout = plan; owned = resources; random = new System.Random(plan.seed);
             cascadeClip = cascade;
             sharedMaterials = shared ?? new Dictionary<string,Material>(); materialResources = paletteResources ?? resources;
-            paving = Material("Warm non-slip paving",new Color(.85f,.78f,.62f),"paving");
+            paving = Material("Warm non-slip paving",new Color(.93f,.83f,.61f),"paving");
             paving.SetFloat("_DepthBias",-3);
-            tile = Material("Blue ceramic mosaic",new Color(.17f,.64f,.77f),"tile");
-            coping = Material("Ivory rounded coping",new Color(.94f,.89f,.72f),"paving");
-            stone = Material("Irregular stone retaining walls",new Color(.63f,.54f,.39f),"stone");
-            grass = Material("Tropical planted beds",new Color(.32f,.44f,.13f),"grass");
-            wood = Material("Weathered timber",new Color(.34f,.23f,.12f),"wood");
-            thatch = Material("Palm thatch",new Color(.43f,.32f,.16f),"thatch");
+            tile = Material("Blue ceramic mosaic",new Color(.05f,.62f,.74f),"tile");
+            tile.SetFloat("_Cull",0);
+            coping = Material("Ivory rounded coping",new Color(.99f,.94f,.78f),"paving");
+            stone = Material("Irregular stone retaining walls",new Color(.72f,.61f,.42f),"stone");
+            grass = Material("Tropical planted beds",new Color(.30f,.53f,.11f),"grass");
+            wood = Material("Weathered timber",new Color(.42f,.28f,.13f),"wood");
+            thatch = Material("Palm thatch",new Color(.56f,.40f,.17f),"thatch");
             thatch.SetFloat("_Cull",0);
-            white = Material("White plastic furniture",new Color(.92f,.94f,.87f));
-            metal = Material("Galvanised slide supports",new Color(.53f,.64f,.64f));
-            leaf = Material("Palm fronds",new Color(.29f,.43f,.10f)); leaf.SetFloat("_Cull",0);
-            shrub = Material("Dense tropical foliage",new Color(.19f,.34f,.09f));
-            orange = Material("Orange fibreglass",new Color(1,.36f,.055f));
-            blue = Material("Turquoise fibreglass",new Color(.045f,.62f,.81f));
-            yellow = Material("Sun yellow",new Color(.98f,.79f,.08f));
-            red = Material("Faded coral",new Color(.85f,.16f,.085f));
+            white = Material("White plastic furniture",new Color(.98f,.99f,.94f));
+            metal = Material("Galvanised slide supports",new Color(.70f,.78f,.78f));
+            leaf = Material("Palm fronds",new Color(.26f,.52f,.09f)); leaf.SetFloat("_Cull",0);
+            shrub = Material("Dense tropical foliage",new Color(.17f,.42f,.08f));
+            orange = Material("Orange fibreglass",new Color(1f,.38f,.03f));
+            blue = Material("Turquoise fibreglass",new Color(.02f,.68f,.88f));
+            yellow = Material("Sun yellow",new Color(1f,.83f,.05f));
+            red = Material("Faded coral",new Color(.93f,.18f,.08f));
             orange.SetFloat("_Cull",0); blue.SetFloat("_Cull",0); yellow.SetFloat("_Cull",0);
             if (!sharedMaterials.TryGetValue("Pool water",out water))
             {
@@ -297,6 +298,7 @@ namespace Ermo
             }
             MeshObject("Blue mosaic pool walls",root,wallV,wallT,tile,true);
             MeshObject("Continuous ivory coping",root,rimV,rimT,coping);
+            if (pool.hasShallowShelf && pool.shallowDepth < pool.depth-.25f) BuildShallowShelf(pool);
             // Keep every riser walkable, including the deeper flume landing basins.
             Vector2 edge = pool.outline[16], inward = (pool.center-edge).normalized;
             var steps = Group("Pool exit / submerged steps",At(edge,pool.Floor),Mathf.Atan2(inward.x,inward.y)*Mathf.Rad2Deg);
@@ -309,6 +311,53 @@ namespace Ermo
                 Pole("Pool handrail",steps,new Vector3(x,pool.depth+.8f,.1f),new Vector3(x,.85f,stairLength),.035f,metal);
                 Pole("Handrail post",steps,new Vector3(x,0,stairLength),new Vector3(x,.85f,stairLength),.035f,metal);
             }
+            BuildPoolLadder(pool);
+        }
+        private void BuildShallowShelf(BalnearioLayout.Pool pool)
+        {
+            float edgeX = pool.ShallowEdge, y = pool.deck-pool.shallowDepth;
+            var shelf = Clip(pool.outline,new Vector2(edgeX,-1000),new Vector2(edgeX,1000),true);
+            if (shelf.Count < 3) return;
+            Vector2 center = Vector2.zero;
+            foreach (Vector2 p in shelf) center += p;
+            center /= shelf.Count;
+            var fv = new List<Vector3> { At(center,y) }; var ft = new List<int>();
+            foreach (Vector2 p in shelf) fv.Add(At(p,y));
+            for (int i = 0; i < shelf.Count; i++) ft.AddRange(new[] { 0,1+(i+1)%shelf.Count,1+i });
+            MeshObject("Raised mosaic wading shelf",root,fv,ft,tile,true);
+            // Tile the vertical lip so the shallow-to-deep drop reads as a real pool shelf.
+            Vector2 a = shelf[0], b = shelf[0];
+            float farthest = -1;
+            foreach (Vector2 p in shelf) if (Mathf.Abs(p.x-edgeX) < .002f)
+                foreach (Vector2 q in shelf) if (Mathf.Abs(q.x-edgeX) < .002f && (p-q).sqrMagnitude > farthest)
+                { farthest = (p-q).sqrMagnitude; a = p; b = q; }
+            if (farthest <= 0) return;
+            // A solid lip closes the shelf edge from both sides instead of a single quad.
+            float drop = y-pool.Floor, length = Vector2.Distance(a,b);
+            var lip = Box("Wading shelf lip",root,At((a+b)*.5f,pool.Floor+drop*.5f),
+                new Vector3(.10f,drop,length),tile);
+            lip.transform.localRotation = Quaternion.LookRotation(new Vector3(b.x-a.x,0,b.y-a.y).normalized,Vector3.up);
+        }
+        private void BuildPoolLadder(BalnearioLayout.Pool pool)
+        {
+            Vector2 edge = pool.outline[48], inward = (pool.center-edge).normalized;
+            var ladder = Group("Pool ladder",At(edge,pool.Floor),Mathf.Atan2(inward.x,inward.y)*Mathf.Rad2Deg);
+            float top = pool.depth+.98f;
+            foreach (float x in new[] { -.42f,.42f })
+            {
+                Pole("Stainless ladder rail",ladder,new Vector3(x,0,.16f),new Vector3(x,top,.16f),.045f,metal);
+                // Short curved-over grab ends resting on the coping.
+                Pole("Ladder grab end",ladder,new Vector3(x,top,.16f),new Vector3(x,top+.04f,-.46f),.045f,metal);
+                Box("Ladder deck anchor",ladder,new Vector3(x,pool.depth+.02f,-.30f),new Vector3(.20f,.045f,.52f),metal,false);
+            }
+            Pole("Ladder top grab",ladder,new Vector3(-.42f,top,.16f),new Vector3(.42f,top,.16f),.045f,metal);
+            int rungs = Mathf.Max(3,Mathf.FloorToInt(pool.depth/.30f));
+            for (int i = 0; i <= rungs; i++)
+            {
+                float y = Mathf.Lerp(.16f,pool.depth+.05f,i/(float)rungs);
+                Pole("Ladder rung",ladder,new Vector3(-.42f,y,.16f),new Vector3(.42f,y,.16f),.034f,metal);
+            }
+            ladder.gameObject.AddComponent<PoolLadderAccess>().Initialize(pool.depth);
         }
         private void Fence(Vector3 a, Vector3 b)
         {
@@ -488,33 +537,43 @@ namespace Ermo
             foreach (float x in new[] { -4.65f,4.65f }) foreach (float z in new[] { -4.65f,4.65f })
                 Pole("Tower steel column",tower,new Vector3(x,0,z),new Vector3(x,10,z),.14f,metal,true);
             Box("Slide launch platform",tower,new Vector3(0,9.9f,0),new Vector3(8,.2f,8),metal);
-            // Two realistic switchback flights with solid risers, nosings, paired rails and frequent posts.
+            // Two solid switchback flights: deep treads, closed risers, continuous
+            // side stringers and ground posts so nothing floats in the air.
             for (int flight = 0; flight < 2; flight++)
             {
-                float x = flight == 0 ? 5.2f : 7.6f;
+                float x = flight == 0 ? 5f : 7.9f;
+                float baseY = flight == 0 ? 0f : 5f;
                 for (int i = 0; i < 25; i++)
                 {
-                    float z = flight == 0 ? -3.75f+i*.3f : 3.75f-i*.3f;
-                    float y = flight*5+(i+1)*.2f;
-                    Box("Anti-slip steel stair tread",tower,new Vector3(x,y-.1f,z),new Vector3(2.45f,.12f,.34f),metal);
-                    Box("Stair riser",tower,new Vector3(x,y-.19f,z+(flight == 0 ? -.14f : .14f)),new Vector3(2.35f,.16f,.06f),metal);
-                    Box("Yellow stair nosing",tower,new Vector3(x,y-.025f,z+(flight == 0 ? .13f : -.13f)),new Vector3(2.38f,.025f,.035f),yellow);
+                    float z = flight == 0 ? -3.6f+i*.32f : 3.6f-i*.32f;
+                    float top = baseY+(i+1)*.2f;
+                    Box("Anti-slip steel stair tread",tower,new Vector3(x,top-.06f,z),new Vector3(2.4f,.12f,.38f),metal);
+                    Box("Stair riser",tower,new Vector3(x,top-.195f,z+(flight == 0 ? -.15f : .15f)),new Vector3(2.3f,.16f,.06f),metal);
+                    Box("Yellow stair nosing",tower,new Vector3(x,top-.012f,z+(flight == 0 ? .15f : -.15f)),new Vector3(2.32f,.028f,.055f),yellow);
                 }
-                float zStart = flight == 0 ? -3.9f : 3.9f, zEnd = -zStart;
-                foreach (float side in new[] { -1.24f,1.24f })
+                float zStart = flight == 0 ? -3.6f : 3.6f, zEnd = flight == 0 ? 4.08f : -4.08f;
+                foreach (float side in new[] { -1.14f,1.14f })
                 {
-                    Vector3 a = new Vector3(x+side,flight*5+.25f,zStart), b = new Vector3(x+side,flight*5+5.25f,zEnd);
-                    Pole("Continuous stair handrail",tower,a+Vector3.up*1.05f,b+Vector3.up*1.05f,.055f,metal);
-                    Pole("Stair lower guard rail",tower,a+Vector3.up*.48f,b+Vector3.up*.48f,.035f,metal);
-                    for (int post = 0; post <= 5; post++)
+                    Vector3 a = new Vector3(x+side,baseY+.03f,zStart), b = new Vector3(x+side,baseY+4.88f,zEnd);
+                    Pole("Continuous stair stringer",tower,a,b,.095f,metal,true);
+                    Pole("Continuous stair handrail",tower,a+Vector3.up*1.08f,b+Vector3.up*1.08f,.055f,metal);
+                    Pole("Stair lower guard rail",tower,a+Vector3.up*.50f,b+Vector3.up*.50f,.035f,metal);
+                    for (int post = 0; post <= 6; post++)
                     {
-                        Vector3 foot = Vector3.Lerp(a,b,post/5f);
-                        Pole("Stair baluster",tower,foot,foot+Vector3.up*1.08f,.035f,metal);
+                        float t = post/6f;
+                        Vector3 foot = Vector3.Lerp(a,b,t);
+                        Pole("Stair baluster",tower,foot,foot+Vector3.up*1.10f,.035f,metal);
+                        if (post > 0 && post < 6 && foot.y > .35f)
+                            Pole("Stair support post",tower,new Vector3(foot.x,.0f,foot.z),new Vector3(foot.x,foot.y-.16f,foot.z),.06f,metal,true);
                     }
                 }
             }
-            Box("Middle stair landing",tower,new Vector3(6.4f,4.9f,4.15f),new Vector3(4.7f,.2f,1.1f),metal);
-            Box("Upper stair landing",tower,new Vector3(3.3f,9.9f,-4.05f),new Vector3(10.8f,.2f,1.2f),metal);
+            Box("Middle stair landing",tower,new Vector3(6.45f,4.9f,4.32f),new Vector3(5.5f,.2f,1.4f),metal);
+            Box("Upper stair landing",tower,new Vector3(3f,9.9f,-4.08f),new Vector3(12.2f,.2f,1.3f),metal);
+            foreach (float x in new[] { 3.8f,9.1f }) foreach (float z in new[] { 3.9f,4.7f })
+                Pole("Landing support column",tower,new Vector3(x,0,z),new Vector3(x,4.78f,z),.09f,metal,true);
+            foreach (float x in new[] { 6.76f,9.04f })
+                Pole("Upper landing support",tower,new Vector3(x,0,-4.08f),new Vector3(x,9.78f,-4.08f),.10f,metal,true);
             Fence(At(layout.tower+new Vector2(-4,4),10.22f),At(layout.tower+new Vector2(4,4),10.22f));
             // Closed orange spiral plus an open turquoise flume, both ending inside a real pool.
             var lanes = new List<List<Vector3>>();
@@ -544,7 +603,7 @@ namespace Ermo
                 }
                 Flume(path,lane == 0 ? orange : blue,lane == 0);
                 lanes.Add(path);
-                root.gameObject.AddComponent<WaterSlideRide>().Initialize(path,runout.Surface,runout.Floor,lane == 0);
+                root.gameObject.AddComponent<WaterSlideRide>().Initialize(path,runout.Surface,runout.Floor,lane == 0,FlowClip());
                 BuildSlideWater(path,runout.Surface);
             }
             foreach (var path in lanes)
@@ -602,7 +661,7 @@ namespace Ermo
                 path.Add(At(kids.center+new Vector2(2,-1.5f-u*4.2f),kids.Floor+3.05f-u*1.45f));
             }
             Flume(path,yellow,false);
-            root.gameObject.AddComponent<WaterSlideRide>().Initialize(path,kids.Surface,kids.Floor);
+            root.gameObject.AddComponent<WaterSlideRide>().Initialize(path,kids.Surface,kids.Floor,false,FlowClip());
             BuildSlideWater(path,kids.Surface);
             // Rainbow spray arches in the circular splash pool.
             var splash = kids;
@@ -678,7 +737,10 @@ namespace Ermo
             for (int i = 0; i < flowColors.Length; i++) flowColors[i] = i < filmVertices ? Color.black : Color.white;
             mesh.colors = flowColors;
             FlowAudio("Slide water spill",root,splash,.24f,2f,28f);
-            FlowAudio("Flume water flow",root,path[path.Count/2],.12f,2f,22f);
+            // Water is heard inside the whole flume, not only at its midpoint.
+            // Small, close spatial sources follow the trough so the rush never drops out.
+            for (int i = 6; i < path.Count-4; i += 12)
+                FlowAudio("Flume water flow",root,path[i]-Vector3.up*.28f,.11f,1.4f,16f);
         }
         private AudioClip FlowClip() => cascadeClip != null ? cascadeClip : MakeFlowSound();
         private void FlowAudio(string name, Transform parent, Vector3 position, float volume, float minDistance, float maxDistance)

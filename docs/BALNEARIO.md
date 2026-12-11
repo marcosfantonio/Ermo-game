@@ -2,13 +2,16 @@
 
 ## Água, rádios e tobogãs
 
-- Piscinas usam o modelo óptico do antigo **Water Level**: tons escuros, ondas suaves, Fresnel e brilho solar, sem mosaico ou cáusticas pintadas na superfície. Uma captura cúbica HDR local reflete estruturas e céu; atualiza a cada dois segundos, distribuída entre quadros. Não é SSR nem reflexão planar. Água não aparece na própria captura.
-- Piscinas dos tobogãs grandes têm **2,60 m de água**, escadas com degraus de até 20 cm e flutuação automática. A lagoa de chegada e as piscinas infantis continuam rasas. O mergulho retorna à altura de nado.
+- Piscinas usam água **turquesa vívida e translúcida**: o piso de mosaico aparece sob a película, com ondas suaves, Fresnel, brilho solar e reflexão cúbica HDR local. A superfície não é um mosaico pintado nem SSR/reflexão planar. A água não aparece na própria captura.
+- As piscinas têm **profundidades variadas**: a lagoa de chegada continua rasa (0,77 m), os toboáguas deságuam em 2,82 m, há bacias de mergulho de **2,2–3,0 m** com prateleira rasa de 0,55–0,90 m na lateral oeste e variações rasas de **0,55–1,0 m**. O mergulho retorna à altura de nado e a prateleira permite entrar e sair em pé.
+- Cada piscina tem uma **escada metálica real** no lado sul: corrimãos, degraus transversais, apoio sobre a borda e **E para subir** (W/S durante a subida, E solta, Espaço solta com salto). O prompt aparece apenas quando o jogador está dentro d'água junto à escada.
+- A escada de acesso aos tobogãs foi refeita como uma escada de verdade: degraus mais fundos, espelhos fechados, longarinas contínuas dos dois lados, corrimãos, balaústres e **postes de sustentação até o piso**, além de patamares alinhados ao último degrau. Nada flutua.
 - Nos tobogãs, a película de água é transparente, com reflexos Fresnel, ondulações irregulares e espuma discreta nas bordas/queda, sem listras brancas periódicas. A queda segue uma curva descendente até a piscina.
-- Sem placas de texto ou dicas de controles durante a exploração; **Esc/F1** pausa e mostra apenas o nome da fase.
+- As calhas, quedas, cascata de pedra e fontes usam `Assets/Ermo/Audio/cachoeira.wav` em loop espacial. O som de água corrente é distribuído **por dentro de toda a extensão do tobogã** e uma fonte acompanha o banhista durante a descida.
+- Sem placas de texto ou dicas de controles durante a exploração, exceto o prompt contextual **E** junto à escada da piscina; **Esc/F1** pausa e mostra apenas o nome da fase.
 - Cada mesa existente tem 18% de chance determinística por seed/posição de receber um rádio pequeno, mas um rádio só nasce a pelo menos **20 m** de outro do mesmo setor e deixa **20 m** de folga nas emendas, então nunca se aglomeram. Toca `Resources/Ermo/Audio/balneario.mp3`, em loop e com posição inicial variável, som 3D, faixa de 340–3100 Hz, compressão e distorção. O MP3 original em `Assets/Ermo/Audio` é preservado.
 - No topo de cada tobogã, **E** inicia a descida deitada, acelerando conforme a inclinação, seguida de mergulho e recuperação da postura na piscina. O menu pausa a descida. Não há prompt de texto.
-- Uma lâmina animada acompanha o fundo dos tobogãs e derrama na piscina. Cada calha e cada queda usam `Assets/Ermo/Audio/cachoeira.wav` em loop espacial; a cascata de pedra e as fontes/cogumelos infantis também ganham o mesmo fluxo, com volume e alcance proporcionais. Apoios da própria calha ficam abaixo dela; apoios que cruzariam outra descida são omitidos. No trecho intermediário, colunas de uma estrutura de tubulação superior atravessam as laterais do trajeto, mantendo o centro livre para deslizar.
+- Uma lâmina animada acompanha o fundo dos tobogãs e derrama na piscina. Apoios da própria calha ficam abaixo dela; apoios que cruzariam outra descida são omitidos. No trecho intermediário, colunas de uma estrutura de tubulação superior atravessam as laterais do trajeto, mantendo o centro livre para deslizar.
 - A validação batch também verifica início apenas no topo, pausa, término na água, restauração da câmera, ausência de placas e disponibilidade da música.
 
 `Assets/Ermo/Scenes/Balneario.unity` é o segundo cenário. **Não é um parque fechado nem uma cópia repetida do parque inicial**: o mundo é amostrado por coordenadas, com setores gerados durante a exploração e descartados à distância. Não há cerca externa, portão delimitando a fase ou borda final navegável.
@@ -24,7 +27,7 @@ A passagem das caixas-d'água continua com o mesmo jogador, câmera e animação
 - `WaterWorld` mantém uma janela **5 × 5**, até 25 setores, priorizando os próximos. A chegada é construída primeiro; os demais avançam por etapas entre frames, inclusive durante o preload rural.
 - Setores incompletos ficam ocultos. O setor sob o jogador é concluído antes de permitir uma lacuna de colisão, inclusive em teletransportes de depuração. Raízes, malhas e colisores distantes são liberados; materiais/texturas são compartilhados pela janela inteira.
 - Uma **origem flutuante** recentraliza jogador e geometria após longos percursos, preservando o endereço lógico e evitando perda progressiva de precisão. A água conserva sua fase óptica e o deslocamento não conta como passo.
-- Névoa própria do balneário acompanha a distância de setores prontos, escondendo o limite temporário do streaming. O conjunto é um **fim de tarde claro e ensolarado**: céu azul com nuvens brancas e disco solar, névoa azul-clara, sol mais forte e preenchimento ambiente mais alto. Não muda a atmosfera de Sítios.
+- Névoa própria do balneário acompanha a distância de setores prontos, escondendo o limite temporário do streaming. O conjunto é um **meio-dia claro e ensolarado**: céu azul-turquesa saturado, nuvens brancas, disco solar quente, névoa azul-clara mais aberta, sol alto e forte, preenchimento ambiente elevado e materiais mais vibrantes (paving areia clara, mosaico turquesa, gramado tropical, fibra laranja/azul/amarela). Não muda a atmosfera de Sítios.
 - Reiniciar a exploração rural, inclusive com a mesma seed, prepara novamente a piscina inicial. Não reutiliza como chegada a posição distante da exploração anterior.
 
 ## Composição visual e referências
@@ -44,7 +47,7 @@ O gramado é o fundo contínuo do mundo. Pavimentação fica nas faixas orgânic
 ## Regras de distribuição
 
 - A lagoa de chegada não recebe brinquedos ou decoração em seu centro.
-- Piscinas têm recorte real no chão, fundo e paredes de mosaico separados, borda clara e escadas proporcionais à profundidade: quatro degraus nas rasas, quinze nas piscinas de tobogã, com espelhos de até **20 cm**.
+- Piscinas têm recorte real no chão, fundo e paredes de mosaico separados, borda clara, prateleira rasa nas bacias fundas e escadas de saída proporcionais à profundidade (espelhos de até **20 cm**), além da escada metálica de subida no lado sul.
 - Cada saída tem um caminho reservado até o passeio principal. Candidatos de piscina que bloqueiam essas conexões são rejeitados.
 - Mesas/sombrinhas e duplas de espreguiçadeiras são propostas nas bordas, voltadas para a água e com afastamentos variáveis, não em uma grade uniforme.
 - As reservas são discos de **1,9 m** para grupos de mobiliário, **1,7 m** para palmeiras e **1,05 m** para arbustos. Grupos têm **0,65 m** adicionais entre si e mantêm a borda da piscina desobstruída. As copas podem se sobrepor acima da circulação, como nas fotos.
@@ -54,7 +57,7 @@ O gramado é o fundo contínuo do mundo. Pavimentação fica nas faixas orgânic
 
 ## Testes
 
-**Ermo → Validate Balneario Layout** verifica 128 seeds de chegada e 128 endereços distantes: determinismo, quatro temas, quantidades variáveis, coordenadas negativas, circulação, afastamentos e continuidade dos passeios nas bordas.
+**Ermo → Validate Balneario Layout** verifica 128 seeds de chegada e 128 endereços distantes: determinismo, quatro temas, quantidades variáveis, profundidades fundas/rasas com prateleira, escadas de subida, som distribuído nas calhas, coordenadas negativas, circulação, afastamentos e continuidade dos passeios nas bordas.
 
 Em uma cópia isolada do projeto:
 
@@ -62,6 +65,6 @@ Em uma cópia isolada do projeto:
 Unity -batchmode -nographics -projectPath <copia> -executeMethod Ermo.Editor.BalnearioValidation.RunBatch -logFile <log>
 ```
 
-O teste físico verifica fundos sem tampa, chegada, saída caminhando, caminhada entre setores, rampa de praça elevada, viagem distante, descarregamento, origem flutuante e reconstrução da origem. Sem `-nographics`, também captura `Logs/ErmoBalnearioArrival.png` e `Logs/ErmoBalnearioOverview.png`; a vista aérea usa uma distância de névoa maior só para inspeção. O teste completo `ErmoPlayModeValidation.RunBatch` continua verificando a travessia rural → água, efeitos e captura Dreamcore.
+O teste físico verifica fundos sem tampa, prateleira rasa, escada de piscina (alcance, subida, apoio no deck e retorno ao estado de caminhada), saída caminhando, caminhada entre setores, rampa de praça elevada, viagem distante, descarregamento, origem flutuante e reconstrução da origem. Sem `-nographics`, também captura `Logs/ErmoBalnearioArrival.png`, `Logs/ErmoBalnearioOverview.png`, `Logs/ErmoBalnearioStairs.png` e `Logs/ErmoBalnearioLadder.png`; a vista aérea usa uma distância de névoa maior só para inspeção. O teste completo `ErmoPlayModeValidation.RunBatch` continua verificando a travessia rural → água, efeitos e captura Dreamcore.
 
 Ainda não há natação livre, reflexos planares das construções, fluido físico ou controlador dedicado de descida nos toboáguas. Quiosques são cenográficos. A água dos reservatórios não foi alterada.

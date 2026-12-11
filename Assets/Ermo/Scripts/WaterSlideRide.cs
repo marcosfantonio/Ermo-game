@@ -16,24 +16,43 @@ namespace Ermo
         private bool riding, diving;
         private bool transitionToAtacarejo;
         private bool transitionStarted;
+        private AudioSource rush;
 
-        public void Initialize(List<Vector3> points, float waterSurface, float poolFloor, bool transitionAtEnd = false)
+        public void Initialize(List<Vector3> points, float waterSurface, float poolFloor, bool transitionAtEnd = false, AudioClip rushClip = null)
         {
             path = points.ToArray(); surface = waterSurface; floor = poolFloor;
             transitionToAtacarejo = transitionAtEnd;
             distances = new float[path.Length];
             for (int i = 1; i < path.Length; i++) distances[i] = distances[i-1]+Vector3.Distance(path[i-1],path[i]);
+            // The flume itself is a reverberant pipe: keep an intimate 3D rush
+            // source travelling with the rider for the whole descent.
+            if (rushClip != null)
+            {
+                var source = new GameObject("Rider flume rush",typeof(AudioSource));
+                source.transform.SetParent(transform,false);
+                rush = source.GetComponent<AudioSource>();
+                rush.clip = rushClip; rush.loop = true; rush.spatialBlend = 1;
+                rush.volume = .42f; rush.minDistance = 1.2f; rush.maxDistance = 18f;
+                rush.dopplerLevel = 0; rush.rolloffMode = AudioRolloffMode.Logarithmic;
+                rush.playOnAwake = false;
+            }
         }
         private void Update()
         {
             if (path == null) return;
             if (walker == null) walker = FindFirstObjectByType<FirstPersonWalker>();
-            if (walker == null || walker.MenuOpen) return;
+            if (walker == null) return;
+            if (walker.MenuOpen)
+            {
+                if (rush != null && rush.isPlaying) rush.Pause();
+                return;
+            }
             if (!riding)
             {
                 if (Keyboard.current == null || !Keyboard.current.eKey.wasPressedThisFrame ||
                     Cursor.lockState != CursorLockMode.Locked || !TryBegin(walker)) return;
             }
+            if (rush != null && !rush.isPlaying && riding) rush.UnPause();
             Advance(Time.deltaTime);
         }
         public Vector3 Launch => transform.TransformPoint(path[0]-Vector3.up*1.12f);
@@ -43,6 +62,7 @@ namespace Ermo
             if (path == null || riding || player == null || Vector3.Distance(player.transform.position,Launch) > 2.1f || !player.BeginTraversal(true)) return false;
             walker = player; entry = transform.InverseTransformPoint(player.transform.position);
             distance = diveTime = 0; speed = 2; riding = true; diving = false; transitionStarted = false;
+            if (rush != null) { rush.time = 0; rush.Play(); }
             return true;
         }
         public void Advance(float dt)
@@ -57,6 +77,7 @@ namespace Ermo
             Vector3 p = Vector3.Lerp(path[index-1],path[index],t)-Vector3.up*1.08f;
             p = Vector3.Lerp(entry,p,Mathf.SmoothStep(0,1,distance/1.5f));
             Pose(p,tangent,Mathf.Lerp(1.65f,.38f,Mathf.SmoothStep(0,1,distance/1.5f)));
+            if (rush != null) rush.transform.position = transform.TransformPoint(p);
             distance += speed*dt;
             if (distance >= distances[distances.Length-1])
             {
@@ -75,6 +96,7 @@ namespace Ermo
             float eye = Mathf.Lerp(.25f,1.65f,Mathf.SmoothStep(0,1,Mathf.InverseLerp(.45f,1,t)));
             Vector3 forward = path[path.Length-1]-path[path.Length-2]; forward.y = 0;
             Pose(p,forward,eye);
+            if (rush != null) rush.transform.position = transform.TransformPoint(p);
             bool submerged = p.y+eye < surface;
             var passage = walker.GetComponent<WaterPassage>();
             passage?.SetSlideImmersion(submerged);
@@ -85,7 +107,8 @@ namespace Ermo
                     new PhaseDestination { scenePath = AtacarejoWorld.ScenePath, useSceneSpawn = true },Color.black);
             if (t >= 1)
             {
-                riding = false; passage?.SetSlideImmersion(false); walker.EndTraversal();
+                riding = false; if (rush != null) rush.Stop();
+                passage?.SetSlideImmersion(false); walker.EndTraversal();
             }
         }
         private void Pose(Vector3 local, Vector3 tangent, float eye)
@@ -97,6 +120,7 @@ namespace Ermo
         }
         private void OnDisable()
         {
+            if (rush != null) rush.Stop();
             if (!riding || walker == null) return;
             walker.GetComponent<WaterPassage>()?.SetSlideImmersion(false);
             walker.EndTraversal(); riding = false;

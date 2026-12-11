@@ -300,7 +300,26 @@ namespace Ermo
             builder.Beam(right+new Vector3(0,0,2.6f)+Vector3.up*.45f,right+new Vector3(0,0,2.6f)+Vector3.up*1.2f,.07f,Color.white);
         }
 
-        // Wire fences run in 48 m stretches, so they continue across chunk borders.
+        private struct FencePost
+        {
+            public Vector3 basePoint;
+            public Vector3 lean;
+            public float height, width, depth, yaw, taper;
+            public Color color;
+            public bool strainer;
+            public float worldX, worldZ;
+
+            // Wires attach along the same crooked axis as the timber, not to a perfect vertical.
+            public Vector3 PointAt(float height)
+            {
+                float t = Mathf.Clamp01(height/Mathf.Max(this.height,.01f));
+                return basePoint+Vector3.up*height+lean*t;
+            }
+        }
+
+        // Wire fences run in loose 48 m stretches. The first post of each stretch is a
+        // heavier strainer; the stakes between it are uneven in spacing, size and lean,
+        // the way a hand-built country fence grows crooked over the years.
         private static void BuildFences(Transform root, ChunkRecord record, WorldSettings settings,
             WorldSampler sampler, WorldPalette palette)
         {
@@ -308,37 +327,158 @@ namespace Ermo
             var posts = new MeshBuilder();
             var wires = new MeshBuilder();
             float size = settings.chunkSize, startZ = record.z*size, endZ = startZ+size;
-            float minX = record.x*size-2, maxX = (record.x+1)*size+2;
+            float minX = record.x*size, maxX = (record.x+1)*size;
             float offset = settings.roadWidth*.5f+2.4f;
+            const float stretchLength = 48f, border = 12f;
+            var line = new List<FencePost>();
             for (int side = -1; side <= 1; side += 2)
             for (int lane = Mathf.FloorToInt(record.x*size/WorldSampler.RoadSpacing)-1;
                 lane <= Mathf.CeilToInt((record.x+1)*size/WorldSampler.RoadSpacing)+1; lane++)
             {
-                bool hasPrevious = false;
-                float previousZ = 0;
-                Vector3 previous = Vector3.zero;
-                for (float z = Mathf.Ceil(startZ/6f)*6f; z <= endZ+.01f; z += 6f)
+                line.Clear();
+                int firstStretch = Mathf.FloorToInt((startZ-border)/stretchLength);
+                int lastStretch = Mathf.FloorToInt((endZ+border)/stretchLength);
+                for (int stretch = firstStretch; stretch <= lastStretch; stretch++)
+                    AddFenceStretch(line,stretch,lane,side,settings,sampler,root,record,startZ,endZ,
+                        minX,maxX,offset,stretchLength,border);
+
+                // Half-open ownership keeps posts, braces and wires from doubling at chunk seams.
+                foreach (var post in line)
                 {
-                    int stretch = Mathf.FloorToInt(z/48f);
-                    var rng = WorldHash.Random(settings.seed,stretch,side,"fence-stretch");
-                    float x = sampler.RoadX(z,lane)+side*offset;
-                    bool inside = x >= minX && x <= maxX;
-                    bool open = rng.NextDouble() >= settings.fenceDensity
-                        || NearDriveway(record,settings,sampler,x,z,3.5f);
-                    if (!inside || open) { hasPrevious = false; continue; }
-                    Vector3 ground = new Vector3(x,sampler.MeshHeight(x,z),z)-root.position;
-                    posts.Box(ground+Vector3.up*.7f,new Vector3(.16f,1.4f,.16f),Color.white);
-                    if (hasPrevious && Mathf.Abs(z-previousZ) < 7.5f)
-                        for (int wireIndex = 0; wireIndex < 3; wireIndex++)
-                        {
-                            float h = .55f+wireIndex*.37f;
-                            wires.Beam(previous+Vector3.up*h,ground+Vector3.up*h,.04f,Color.white);
-                        }
-                    previous = ground; previousZ = z; hasPrevious = true;
+                    if (post.worldX < minX || post.worldX >= maxX || post.worldZ < startZ || post.worldZ >= endZ)
+                        continue;
+                    AddFencePost(posts,post,settings,sampler,root,side);
+                }
+                for (int i = 0; i+1 < line.Count; i++)
+                {
+                    var a = line[i]; var b = line[i+1];
+                    float span = b.worldZ-a.worldZ;
+                    if (span <= 0 || span > 9f) continue;
+                    float midX = (a.worldX+b.worldX)*.5f, midZ = (a.worldZ+b.worldZ)*.5f;
+                    if (midX < minX || midX >= maxX || midZ < startZ || midZ >= endZ) continue;
+                    if (NearDriveway(record,settings,sampler,midX,midZ,3.5f)) continue;
+                    AddFenceWires(wires,a,b,settings,side,lane);
                 }
             }
             if (!posts.Empty) MeshObject("Ermo fence posts",root,posts.ToMesh("Ermo fence posts"),palette.wood,true);
             if (!wires.Empty) MeshObject("Ermo fence wire",root,wires.ToMesh("Ermo fence wire"),palette.wire,true);
+        }
+
+        private static void AddFenceStretch(List<FencePost> line, int stretch, int lane, int side,
+            WorldSettings settings, WorldSampler sampler, Transform root, ChunkRecord record,
+            float startZ, float endZ, float minX, float maxX, float offset, float stretchLength, float border)
+        {
+            var rng = WorldHash.Random(settings.seed,stretch,side,"fence-stretch-v2");
+            if (rng.NextDouble() >= settings.fenceDensity) return;
+            float from = stretch*stretchLength, to = from+stretchLength;
+            bool strainer = true;
+            for (float z = from; z < to-.01f; strainer = false)
+            {
+                // Every stretch consumes the same draws, so chunks agree on each post.
+                float width, depth, height;
+                if (strainer)
+                {
+                    width = Range(rng,.17f,.25f); depth = Range(rng,.14f,.22f); height = Range(rng,1.5f,1.9f);
+                }
+                else
+                {
+                    bool heavy = rng.NextDouble() < .18;
+                    if (heavy)
+                    {
+                        width = Range(rng,.12f,.19f); depth = Range(rng,.11f,.17f); height = Range(rng,1.35f,1.75f);
+                    }
+                    else
+                    {
+                        width = Range(rng,.055f,.115f); depth = Range(rng,.05f,.105f); height = Range(rng,1.12f,1.58f);
+                    }
+                }
+                Vector3 lean = new Vector3(Range(rng,-.10f,.10f),0,Range(rng,-.12f,.10f));
+                if (rng.NextDouble() < .18) lean *= 1.8f;
+                float yaw = Range(rng,0,Mathf.PI);
+                float taper = Range(rng,.62f,.98f);
+                float tint = Range(rng,.72f,1f);
+                Color color = new Color(tint,tint*Range(rng,.9f,1f),tint*Range(rng,.78f,.95f));
+                float x = sampler.RoadX(z,lane)+side*offset+Range(rng,-.14f,.14f);
+                bool relevant = z >= startZ-border && z <= endZ+border
+                    && x >= minX-border && x <= maxX+border;
+                if (relevant && !NearDriveway(record,settings,sampler,x,z,3.5f)
+                    && (line.Count == 0 || z-line[line.Count-1].worldZ >= 2.1f))
+                {
+                    float ground = sampler.MeshHeight(x,z);
+                    line.Add(new FencePost
+                    {
+                        basePoint = new Vector3(x,ground,z)-root.position,
+                        lean = lean, height = height, width = width, depth = depth, yaw = yaw,
+                        taper = taper, color = color, strainer = strainer, worldX = x, worldZ = z
+                    });
+                }
+                float gap = Range(rng,3.4f,5.8f);
+                if (rng.NextDouble() < .18) gap += Range(rng,.5f,1.9f);
+                z += gap;
+            }
+        }
+
+        private static void AddFencePost(MeshBuilder posts, FencePost post,
+            WorldSettings settings, WorldSampler sampler, Transform root, int side)
+        {
+            Vector3 bottom = post.basePoint+Vector3.down*.08f;
+            Vector3 top = post.basePoint+Vector3.up*post.height+post.lean;
+            FencePostMesh(posts,bottom,top,post.width,post.depth,post.yaw,post.taper,post.color);
+            if (!post.strainer) return;
+            // Some strainers get a rough diagonal escora, as on older country fences.
+            var rng = WorldHash.Random(settings.seed,Mathf.FloorToInt(post.worldZ),side,"fence-brace-v2");
+            if (rng.NextDouble() > .45f) return;
+            float length = Range(rng,.9f,1.45f);
+            float footX = post.worldX+Range(rng,-.10f,.10f), footZ = post.worldZ+length;
+            Vector3 topBrace = post.PointAt(post.height*Range(rng,.58f,.8f));
+            Vector3 foot = new Vector3(footX,sampler.MeshHeight(footX,footZ),footZ)-root.position;
+            posts.Beam(topBrace,foot,Mathf.Min(post.width,post.depth)*.55f,post.color*.9f);
+        }
+
+        private static void FencePostMesh(MeshBuilder builder, Vector3 bottom, Vector3 top, float width,
+            float depth, float yaw, float taper, Color color)
+        {
+            Vector3 dir = (top-bottom).normalized;
+            Vector3 right = new Vector3(Mathf.Cos(yaw),0,Mathf.Sin(yaw));
+            right -= dir*Vector3.Dot(right,dir);
+            if (right.sqrMagnitude < .0001f) right = Vector3.right;
+            right.Normalize();
+            Vector3 forward = Vector3.Cross(dir,right).normalized;
+            Vector3 a = right*(width*.5f), b = forward*(depth*.5f);
+            Vector3 at = a*taper, bt = b*taper;
+            Vector3 b0 = a+b, b1 = -a+b, b2 = -a-b, b3 = a-b;
+            Vector3 t0 = at+bt, t1 = -at+bt, t2 = -at-bt, t3 = at-bt;
+            builder.Quad(bottom+b0,top+t0,top+t1,bottom+b1,color);
+            builder.Quad(bottom+b1,top+t1,top+t2,bottom+b2,color);
+            builder.Quad(bottom+b2,top+t2,top+t3,bottom+b3,color);
+            builder.Quad(bottom+b3,top+t3,top+t0,bottom+b0,color);
+        }
+
+        private static void AddFenceWires(MeshBuilder wires, FencePost a, FencePost b,
+            WorldSettings settings, int side, int lane)
+        {
+            var rng = WorldHash.Random(settings.seed,Mathf.FloorToInt(a.worldZ*4f),side*37+lane,"fence-wire-v2");
+            float thickness = Range(rng,.022f,.034f);
+            for (int strand = 0; strand < 4; strand++)
+            {
+                float baseHeight = .47f+strand*.255f;
+                float ha = Mathf.Min(baseHeight+Range(rng,-.035f,.035f),a.height*.94f);
+                float hb = Mathf.Min(baseHeight+Range(rng,-.035f,.035f),b.height*.94f);
+                Vector3 start = a.PointAt(ha), end = b.PointAt(hb);
+                float sag = Range(rng,.012f,.048f);
+                float tint = Range(rng,.72f,1f);
+                Color color = new Color(tint,tint*.96f,tint*.9f);
+                Vector3 previous = start;
+                const int segments = 2;
+                for (int i = 1; i <= segments; i++)
+                {
+                    float t = i/(float)segments;
+                    Vector3 point = Vector3.Lerp(start,end,t);
+                    point.y -= sag*4f*t*(1f-t);
+                    wires.Beam(previous,point,thickness,color);
+                    previous = point;
+                }
+            }
         }
 
         private static bool NearDriveway(ChunkRecord record, WorldSettings settings, WorldSampler sampler,

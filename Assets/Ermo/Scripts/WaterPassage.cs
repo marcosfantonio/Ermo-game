@@ -18,6 +18,8 @@ namespace Ermo
         private FirstPersonWalker walker;
         private GameObject sourceEnvironment;
         private WaterTowerAccess ladder, candidate;
+        private PoolLadderAccess poolLadder, poolCandidate;
+        private PassageState stateAfterClimb = PassageState.Exploring;
         private float climbHeight, elapsed, entryPitch, sourceYaw;
         private Vector3 entryPosition, deepPosition, destinationDeep;
         private Vector3 previousWaterPosition;
@@ -55,10 +57,20 @@ namespace Ermo
             if (State == PassageState.Diving || State == PassageState.Emerging) { TickCrossing(); return; }
             if (State == PassageState.WaterWorld)
             {
+                candidate = null;
+                if (!walker.TraversalActive)
+                {
+                    poolCandidate = NearPoolLadder(walker.transform.position);
+                    if (poolCandidate != null && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
+                    {
+                        AttachPoolLadder(poolCandidate); return;
+                    }
+                }
                 if (!walker.TraversalActive && WaterWorld.Instance != null)
                     SetSlideImmersion(WaterWorld.Instance.IsWater(walker.View.transform.position));
                 TickWaterSteps(); return;
             }
+            poolCandidate = null;
             candidate = null;
             foreach (var tower in WaterTowerAccess.Live)
             {
@@ -134,23 +146,54 @@ namespace Ermo
 
         private void LateUpdate() { if (walker != null) previousHead = walker.View.transform.position; }
 
+        private PoolLadderAccess NearPoolLadder(Vector3 position)
+        {
+            foreach (var access in PoolLadderAccess.Live)
+                if (access.NearLadder(position)) return access;
+            return null;
+        }
+
         public bool AttachLadder(WaterTowerAccess tower)
         {
             if (tower == null || !tower.NearLadder(walker.transform.position) || !walker.BeginTraversal(false)) return false;
-            ladder = tower; State = PassageState.Climbing;
+            ladder = tower; poolLadder = null; State = PassageState.Climbing;
+            stateAfterClimb = PassageState.Exploring;
             mantling = false; climbStepDistance = 0;
             climbHeight = Mathf.Clamp(tower.transform.InverseTransformPoint(walker.transform.position).y,.05f,WaterTowerAccess.RimHeight);
             return true;
         }
 
+        public bool AttachPoolLadder(PoolLadderAccess access)
+        {
+            if (access == null || !access.NearLadder(walker.transform.position) || !walker.BeginTraversal(false)) return false;
+            poolLadder = access; ladder = null; State = PassageState.Climbing;
+            stateAfterClimb = PassageState.WaterWorld;
+            SetSlideImmersion(false);
+            mantling = false; climbStepDistance = 0;
+            climbHeight = Mathf.Clamp(access.transform.InverseTransformPoint(walker.transform.position).y,.05f,access.RimHeight);
+            return true;
+        }
+
+        private void ReleaseLadder(bool jump = false)
+        {
+            walker.EndTraversal(jump); State = stateAfterClimb;
+            ladder = null; poolLadder = null; poolCandidate = null;
+        }
+
+        private bool OnLadder => ladder != null || poolLadder != null;
+        private Transform LadderTransform => ladder != null ? ladder.transform : poolLadder.transform;
+        private float LadderRim => ladder != null ? WaterTowerAccess.RimHeight : poolLadder.RimHeight;
+        private Vector3 LadderPoint(float height) => ladder != null ? ladder.LadderPoint(height) : poolLadder.LadderPoint(height);
+        private Vector3 LadderTop => ladder != null ? ladder.TopLanding : poolLadder.TopLanding;
+
         private void TickLadder()
         {
-            if (ladder == null) { walker.EndTraversal(); State = PassageState.Exploring; return; }
+            if (!OnLadder) { walker.EndTraversal(); State = stateAfterClimb; return; }
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
             if (keyboard.eKey.wasPressedThisFrame || keyboard.spaceKey.wasPressedThisFrame)
             {
-                walker.EndTraversal(keyboard.spaceKey.wasPressedThisFrame); State = PassageState.Exploring; ladder = null; return;
+                ReleaseLadder(keyboard.spaceKey.wasPressedThisFrame); return;
             }
             float input = (keyboard.wKey.isPressed ? 1 : 0)-(keyboard.sKey.isPressed ? 1 : 0);
             AdvanceClimb(input,Time.deltaTime);
@@ -158,29 +201,29 @@ namespace Ermo
 
         public void AdvanceClimb(float input, float dt)
         {
-            if (State != PassageState.Climbing || ladder == null) return;
+            if (State != PassageState.Climbing || !OnLadder) return;
             float previousHeight = climbHeight;
-            climbHeight = Mathf.Clamp(climbHeight+input*2.4f*dt/ladder.transform.lossyScale.y,.05f,WaterTowerAccess.RimHeight+.18f);
+            climbHeight = Mathf.Clamp(climbHeight+input*2.4f*dt/LadderTransform.lossyScale.y,.05f,LadderRim+.18f);
             if (!mantling && input != 0)
             {
-                climbStepDistance += Mathf.Abs(climbHeight-previousHeight)*ladder.transform.lossyScale.y;
+                climbStepDistance += Mathf.Abs(climbHeight-previousHeight)*LadderTransform.lossyScale.y;
                 if (climbStepDistance >= .55f)
                 {
                     climbStepDistance %= .55f;
-                    Effects.PlayLadderStep();
+                    Effects?.PlayLadderStep();
                 }
             }
-            Vector3 target = mantling ? ladder.TopLanding : ladder.LadderPoint(climbHeight);
+            Vector3 target = mantling ? LadderTop : LadderPoint(climbHeight);
             walker.MoveOnLadder(Vector3.ClampMagnitude(target-walker.transform.position,dt*6));
             if (mantling && Vector3.Distance(walker.transform.position,target) < .06f)
             {
-                walker.EndTraversal(); State = PassageState.Exploring; ladder = null;
+                ReleaseLadder();
             }
-            else if (!mantling && input > 0 && climbHeight >= WaterTowerAccess.RimHeight+.17f && Vector3.Distance(walker.transform.position,target) < .08f)
+            else if (!mantling && input > 0 && climbHeight >= LadderRim+.17f && Vector3.Distance(walker.transform.position,target) < .08f)
                 mantling = true;
             else if (input < 0 && climbHeight <= .06f)
             {
-                walker.EndTraversal(); State = PassageState.Exploring; ladder = null;
+                ReleaseLadder();
             }
         }
 
@@ -255,9 +298,11 @@ namespace Ermo
 
         private void OnGUI()
         {
-            if (walker == null || walker.MenuOpen || (candidate == null && State != PassageState.Climbing)) return;
+            if (walker == null || walker.MenuOpen ||
+                (candidate == null && poolCandidate == null && State != PassageState.Climbing)) return;
             if (prompt == null) prompt = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 16 };
-            string text = State == PassageState.Climbing ? "W / S subir e descer • E soltar • Espaço saltar" : "E — usar escada";
+            string text = State == PassageState.Climbing ? "W / S subir e descer • E soltar • Espaço saltar"
+                : poolCandidate != null ? "E — subir pela escada da piscina" : "E — usar escada";
             GUI.Box(new Rect((Screen.width-430)*.5f,Screen.height*.78f,430,36),text,prompt);
         }
     }
