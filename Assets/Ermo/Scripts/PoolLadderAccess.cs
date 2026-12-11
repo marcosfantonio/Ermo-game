@@ -9,9 +9,38 @@ namespace Ermo
     {
         public static readonly List<PoolLadderAccess> Live = new List<PoolLadderAccess>();
         public float RimHeight { get; private set; } = .77f;
-        public float RungOffset = .55f, DeckOffset = .78f;
+        public float RungOffset = .44f, DeckOffset = .78f;
+        public float[] StepHeights { get; private set; } = new float[0];
 
-        public void Initialize(float rimHeight) { RimHeight = Mathf.Max(.2f,rimHeight); }
+        public void Initialize(float rimHeight, float[] steps = null)
+        {
+            RimHeight = Mathf.Max(.2f,rimHeight);
+            if (steps == null || steps.Length == 0)
+                steps = new[] { RimHeight-.55f, RimHeight-.286f, RimHeight-.022f };
+            var sorted = new List<float>(steps.Length);
+            foreach (float step in steps) sorted.Add(Mathf.Clamp(step,.05f,RimHeight-.01f));
+            sorted.Sort();
+            StepHeights = sorted.ToArray();
+        }
+
+        // The moulded ladder has real treads, not a continuous rail. Each E press
+        // climbs to the next tread instead of sliding up at an arbitrary speed.
+        public bool TryNextStep(float height, bool up, out float step)
+        {
+            step = height;
+            if (up)
+            {
+                foreach (float candidate in StepHeights)
+                    if (candidate > height+.015f) { step = candidate; return true; }
+            }
+            else
+            {
+                for (int i = StepHeights.Length-1; i >= 0; i--)
+                    if (StepHeights[i] < height-.015f) { step = StepHeights[i]; return true; }
+            }
+            return false;
+        }
+
         public Vector3 LadderPoint(float height) => transform.TransformPoint(new Vector3(0,height,RungOffset));
         public Vector3 TopLanding => transform.TransformPoint(new Vector3(0,RimHeight+.10f,-DeckOffset));
 

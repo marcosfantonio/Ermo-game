@@ -15,7 +15,7 @@ namespace Ermo
             public float deck;
             public float depth = PoolDepth;
             // Deep pools get a raised wading shelf on their western side; the
-            // northern exit stairs still descend to the deepest floor.
+            // northern exit spur ends at the supplied treaded pool ladder.
             public float shallowDepth = PoolDepth;
             public bool hasShallowShelf;
             public int shape;

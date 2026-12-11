@@ -3,8 +3,8 @@
 ## Água, rádios e tobogãs
 
 - Piscinas usam água **turquesa vívida e translúcida**: o piso de mosaico aparece sob a película, com ondas suaves, Fresnel, brilho solar e reflexão cúbica HDR local. A superfície não é um mosaico pintado nem SSR/reflexão planar. A água não aparece na própria captura.
-- As piscinas têm **profundidades variadas**: a lagoa de chegada continua rasa (0,77 m), os toboáguas deságuam em 2,82 m, há bacias de mergulho de **2,2–3,0 m** com prateleira rasa de 0,55–0,90 m na lateral oeste e variações rasas de **0,55–1,0 m**. O mergulho retorna à altura de nado e a prateleira permite entrar e sair em pé.
-- Cada piscina tem uma **escada metálica real** no lado sul: corrimãos, degraus transversais, apoio sobre a borda e **E para subir** (W/S durante a subida, E solta, Espaço solta com salto). O prompt aparece apenas quando o jogador está dentro d'água junto à escada.
+- As piscinas têm **profundidades variadas**: a lagoa de chegada continua rasa (0,77 m), os toboáguas deságuam em 2,82 m, há bacias de mergulho de **2,2–3,0 m** com prateleira rasa de 0,55–0,90 m na lateral oeste e variações rasas de **0,55–1,0 m**. O mergulho retorna à altura de nado e a prateleira rasa permite ficar em pé na parte mais rasa.
+- Cada piscina tem uma **escada de degraus** na saída norte reservada, feita no modelo `Escadapiscina.blend` e dividida nas collections **Metal** (corrimãos) e **Plastico** (degraus). A antiga escada de blocos submersos e a escada metálica procedural foram removidas. O FBX de execução é `Assets/Ermo/Resources/Ermo/escada_piscina.fbx`. O apoio fica sobre a borda, os degraus entram na água e **E sobe um degrau por vez** (segurar E/W continua a subida; S desce; Espaço solta com salto). O prompt aparece apenas quando o jogador está dentro d'água junto à escada.
 - A escada de acesso aos tobogãs foi refeita como uma escada de verdade: degraus mais fundos, espelhos fechados, longarinas contínuas dos dois lados, corrimãos, balaústres e **postes de sustentação até o piso**, além de patamares alinhados ao último degrau. Nada flutua.
 - Nos tobogãs, a película de água é transparente, com reflexos Fresnel, ondulações irregulares e espuma discreta nas bordas/queda, sem listras brancas periódicas. A queda segue uma curva descendente até a piscina.
 - As calhas, quedas, cascata de pedra e fontes usam `Assets/Ermo/Audio/cachoeira.wav` em loop espacial. O som de água corrente é distribuído **por dentro de toda a extensão do tobogã** e uma fonte acompanha o banhista durante a descida.
@@ -47,7 +47,7 @@ O gramado é o fundo contínuo do mundo. Pavimentação fica nas faixas orgânic
 ## Regras de distribuição
 
 - A lagoa de chegada não recebe brinquedos ou decoração em seu centro.
-- Piscinas têm recorte real no chão, fundo e paredes de mosaico separados, borda clara, prateleira rasa nas bacias fundas e escadas de saída proporcionais à profundidade (espelhos de até **20 cm**), além da escada metálica de subida no lado sul.
+- Piscinas têm recorte real no chão, fundo e paredes de mosaico separados, borda clara e prateleira rasa nas bacias fundas. A saída é a **escada de degraus com corrimãos metálicos** na borda norte, sem blocos submersos adicionais.
 - Cada saída tem um caminho reservado até o passeio principal. Candidatos de piscina que bloqueiam essas conexões são rejeitados.
 - Mesas/sombrinhas e duplas de espreguiçadeiras são propostas nas bordas, voltadas para a água e com afastamentos variáveis, não em uma grade uniforme.
 - As reservas são discos de **1,9 m** para grupos de mobiliário, **1,7 m** para palmeiras e **1,05 m** para arbustos. Grupos têm **0,65 m** adicionais entre si e mantêm a borda da piscina desobstruída. As copas podem se sobrepor acima da circulação, como nas fotos.
@@ -57,7 +57,7 @@ O gramado é o fundo contínuo do mundo. Pavimentação fica nas faixas orgânic
 
 ## Testes
 
-**Ermo → Validate Balneario Layout** verifica 128 seeds de chegada e 128 endereços distantes: determinismo, quatro temas, quantidades variáveis, profundidades fundas/rasas com prateleira, escadas de subida, som distribuído nas calhas, coordenadas negativas, circulação, afastamentos e continuidade dos passeios nas bordas.
+**Ermo → Validate Balneario Layout** verifica 128 seeds de chegada e 128 endereços distantes: determinismo, quatro temas, quantidades variáveis, profundidades fundas/rasas com prateleira, escada de degraus na saída norte, som distribuído nas calhas, coordenadas negativas, circulação, afastamentos e continuidade dos passeios nas bordas.
 
 Em uma cópia isolada do projeto:
 
@@ -65,6 +65,6 @@ Em uma cópia isolada do projeto:
 Unity -batchmode -nographics -projectPath <copia> -executeMethod Ermo.Editor.BalnearioValidation.RunBatch -logFile <log>
 ```
 
-O teste físico verifica fundos sem tampa, prateleira rasa, escada de piscina (alcance, subida, apoio no deck e retorno ao estado de caminhada), saída caminhando, caminhada entre setores, rampa de praça elevada, viagem distante, descarregamento, origem flutuante e reconstrução da origem. Sem `-nographics`, também captura `Logs/ErmoBalnearioArrival.png`, `Logs/ErmoBalnearioOverview.png`, `Logs/ErmoBalnearioStairs.png` e `Logs/ErmoBalnearioLadder.png`; a vista aérea usa uma distância de névoa maior só para inspeção. O teste completo `ErmoPlayModeValidation.RunBatch` continua verificando a travessia rural → água, efeitos e captura Dreamcore.
+O teste físico verifica fundos sem tampa, prateleira rasa, escada de piscina (alcance, degraus, subida passo a passo, apoio no deck e retorno ao estado de caminhada), caminhada entre setores, rampa de praça elevada, viagem distante, descarregamento, origem flutuante e reconstrução da origem. Sem `-nographics`, também captura `Logs/ErmoBalnearioArrival.png`, `Logs/ErmoBalnearioOverview.png`, `Logs/ErmoBalnearioStairs.png` e `Logs/ErmoBalnearioLadder.png`; a vista aérea usa uma distância de névoa maior só para inspeção. O teste completo `ErmoPlayModeValidation.RunBatch` continua verificando a travessia rural → água, efeitos e captura Dreamcore.
 
 Ainda não há natação livre, reflexos planares das construções, fluido físico ou controlador dedicado de descida nos toboáguas. Quiosques são cenográficos. A água dos reservatórios não foi alterada.

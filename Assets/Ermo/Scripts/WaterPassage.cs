@@ -24,6 +24,8 @@ namespace Ermo
         private Vector3 entryPosition, deepPosition, destinationDeep;
         private Vector3 previousWaterPosition;
         private float climbStepDistance;
+        private float poolStepFrom, poolStepTo, poolStepElapsed, poolStepDuration, poolStepPause;
+        private bool poolStepActive;
         private readonly StepCadence waterCadence = new StepCadence();
         private GUIStyle prompt;
         private Vector3 previousHead;
@@ -170,6 +172,7 @@ namespace Ermo
             stateAfterClimb = PassageState.WaterWorld;
             SetSlideImmersion(false);
             mantling = false; climbStepDistance = 0;
+            poolStepActive = false; poolStepPause = 0;
             climbHeight = Mathf.Clamp(access.transform.InverseTransformPoint(walker.transform.position).y,.05f,access.RimHeight);
             return true;
         }
@@ -178,6 +181,7 @@ namespace Ermo
         {
             walker.EndTraversal(jump); State = stateAfterClimb;
             ladder = null; poolLadder = null; poolCandidate = null;
+            mantling = false; poolStepActive = false; poolStepPause = 0;
         }
 
         private bool OnLadder => ladder != null || poolLadder != null;
@@ -191,6 +195,15 @@ namespace Ermo
             if (!OnLadder) { walker.EndTraversal(); State = stateAfterClimb; return; }
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
+            if (poolLadder != null)
+            {
+                // E grips and climbs the treaded pool ladder; Space releases.
+                if (keyboard.spaceKey.wasPressedThisFrame) { ReleaseLadder(true); return; }
+                bool up = keyboard.eKey.isPressed || keyboard.wKey.isPressed;
+                float poolInput = (up ? 1 : 0)-(keyboard.sKey.isPressed ? 1 : 0);
+                AdvanceClimb(poolInput,Time.deltaTime);
+                return;
+            }
             if (keyboard.eKey.wasPressedThisFrame || keyboard.spaceKey.wasPressedThisFrame)
             {
                 ReleaseLadder(keyboard.spaceKey.wasPressedThisFrame); return;
@@ -202,6 +215,7 @@ namespace Ermo
         public void AdvanceClimb(float input, float dt)
         {
             if (State != PassageState.Climbing || !OnLadder) return;
+            if (poolLadder != null) { AdvanceTreadedClimb(input,dt); return; }
             float previousHeight = climbHeight;
             climbHeight = Mathf.Clamp(climbHeight+input*2.4f*dt/LadderTransform.lossyScale.y,.05f,LadderRim+.18f);
             if (!mantling && input != 0)
@@ -225,6 +239,49 @@ namespace Ermo
             {
                 ReleaseLadder();
             }
+        }
+
+        private void AdvanceTreadedClimb(float input, float dt)
+        {
+            if (mantling)
+            {
+                walker.MoveOnLadder(Vector3.ClampMagnitude(LadderTop-walker.transform.position,dt*6));
+                if (Vector3.Distance(walker.transform.position,LadderTop) < .06f) ReleaseLadder();
+                return;
+            }
+            if (poolStepActive)
+            {
+                poolStepElapsed += dt;
+                float t = Mathf.Clamp01(poolStepElapsed/poolStepDuration);
+                climbHeight = Mathf.Lerp(poolStepFrom,poolStepTo,t*t*(3-2*t));
+                walker.MoveOnLadder(Vector3.ClampMagnitude(LadderPoint(climbHeight)-walker.transform.position,dt*6));
+                if (t < 1) return;
+                poolStepActive = false;
+                poolStepPause = .10f;
+                Effects?.PlayLadderStep();
+                return;
+            }
+            if (poolStepPause > 0) { poolStepPause -= dt; if (input != 0) return; }
+            if (input > 0)
+            {
+                if (poolLadder.TryNextStep(climbHeight,true,out float next)) BeginPoolStep(next);
+                else mantling = true; // no higher tread: pull up over the coping
+            }
+            else if (input < 0)
+            {
+                if (poolLadder.TryNextStep(climbHeight,false,out float next)) BeginPoolStep(next);
+                else ReleaseLadder();
+            }
+        }
+
+        private void BeginPoolStep(float next)
+        {
+            poolStepFrom = climbHeight; poolStepTo = next;
+            poolStepElapsed = 0;
+            // Slow, deliberate tread-to-tread motion; long first reaches still
+            // resolve in under half a second.
+            poolStepDuration = Mathf.Clamp(Mathf.Abs(next-climbHeight)/1.15f,.16f,.55f);
+            poolStepActive = true;
         }
 
         public bool BeginDive(WaterTowerAccess tower)
@@ -301,7 +358,8 @@ namespace Ermo
             if (walker == null || walker.MenuOpen ||
                 (candidate == null && poolCandidate == null && State != PassageState.Climbing)) return;
             if (prompt == null) prompt = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 16 };
-            string text = State == PassageState.Climbing ? "W / S subir e descer • E soltar • Espaço saltar"
+            string text = State == PassageState.Climbing
+                ? (poolLadder != null ? "E / W — subir degrau • S — descer • Espaço — soltar" : "W / S subir e descer • E soltar • Espaço saltar")
                 : poolCandidate != null ? "E — subir pela escada da piscina" : "E — usar escada";
             GUI.Box(new Rect((Screen.width-430)*.5f,Screen.height*.78f,430,36),text,prompt);
         }

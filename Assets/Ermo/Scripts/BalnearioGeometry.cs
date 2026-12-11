@@ -15,13 +15,18 @@ namespace Ermo
         private readonly Material paving, tile, coping, stone, grass, wood, thatch, white, metal, leaf, shrub, orange, blue, yellow, red, water;
         private readonly System.Random random;
         private readonly AudioClip cascadeClip;
+        private readonly GameObject poolLadderModel;
         private readonly List<Vector2> radioPositions = new List<Vector2>();
         private const float RadioMinDistance = 20f;
+        private const float PoolLadderScale = .22f;
+        // Tread heights below the deck, measured on the supplied Blender model.
+        private static readonly float[] PoolLadderTreadDrops = { .55f, .286f, .022f };
         public BalnearioGeometry(Transform parent, BalnearioLayout plan, List<Object> resources,
             Dictionary<string,Material> shared = null, List<Object> paletteResources = null, AudioClip cascade = null)
         {
             root = parent; layout = plan; owned = resources; random = new System.Random(plan.seed);
             cascadeClip = cascade;
+            poolLadderModel = Resources.Load<GameObject>("Ermo/escada_piscina");
             sharedMaterials = shared ?? new Dictionary<string,Material>(); materialResources = paletteResources ?? resources;
             paving = Material("Warm non-slip paving",new Color(.93f,.83f,.61f),"paving");
             paving.SetFloat("_DepthBias",-3);
@@ -299,18 +304,8 @@ namespace Ermo
             MeshObject("Blue mosaic pool walls",root,wallV,wallT,tile,true);
             MeshObject("Continuous ivory coping",root,rimV,rimT,coping);
             if (pool.hasShallowShelf && pool.shallowDepth < pool.depth-.25f) BuildShallowShelf(pool);
-            // Keep every riser walkable, including the deeper flume landing basins.
-            Vector2 edge = pool.outline[16], inward = (pool.center-edge).normalized;
-            var steps = Group("Pool exit / submerged steps",At(edge,pool.Floor),Mathf.Atan2(inward.x,inward.y)*Mathf.Rad2Deg);
-            int stepCount = Mathf.CeilToInt(pool.depth/.20f);
-            float riser = pool.depth/stepCount, stairLength = stepCount*.42f;
-            for (int i = 0; i < stepCount; i++)
-                Box("Non-slip pool step",steps,new Vector3(0,(stepCount-i)*riser*.5f,.22f+i*.42f),new Vector3(2.2f,(stepCount-i)*riser,.46f),coping);
-            foreach (float x in new[] { -.96f,.96f })
-            {
-                Pole("Pool handrail",steps,new Vector3(x,pool.depth+.8f,.1f),new Vector3(x,.85f,stairLength),.035f,metal);
-                Pole("Handrail post",steps,new Vector3(x,0,stairLength),new Vector3(x,.85f,stairLength),.035f,metal);
-            }
+            // The reserved northern exit is the supplied treaded ladder; there
+            // are no longer submerged stair blocks competing with it.
             BuildPoolLadder(pool);
         }
         private void BuildShallowShelf(BalnearioLayout.Pool pool)
@@ -340,24 +335,46 @@ namespace Ermo
         }
         private void BuildPoolLadder(BalnearioLayout.Pool pool)
         {
-            Vector2 edge = pool.outline[48], inward = (pool.center-edge).normalized;
+            Vector2 edge = pool.outline[16], inward = (pool.center-edge).normalized;
             var ladder = Group("Pool ladder",At(edge,pool.Floor),Mathf.Atan2(inward.x,inward.y)*Mathf.Rad2Deg);
-            float top = pool.depth+.98f;
-            foreach (float x in new[] { -.42f,.42f })
+            if (poolLadderModel != null)
             {
-                Pole("Stainless ladder rail",ladder,new Vector3(x,0,.16f),new Vector3(x,top,.16f),.045f,metal);
-                // Short curved-over grab ends resting on the coping.
-                Pole("Ladder grab end",ladder,new Vector3(x,top,.16f),new Vector3(x,top+.04f,-.46f),.045f,metal);
-                Box("Ladder deck anchor",ladder,new Vector3(x,pool.depth+.02f,-.30f),new Vector3(.20f,.045f,.52f),metal,false);
+                // Supplied metal/plastic ladder, mounted at the coping. The
+                // imported model's treads sit on -X, which must face pool +Z.
+                var model = Object.Instantiate(poolLadderModel,ladder,false);
+                model.name = "Moulded pool ladder — metal / plastic";
+                model.transform.localPosition = new Vector3(0,pool.depth,0);
+                model.transform.localRotation = Quaternion.Euler(0,-90,0);
+                model.transform.localScale = Vector3.one*PoolLadderScale;
+                foreach (var renderer in model.GetComponentsInChildren<MeshRenderer>())
+                {
+                    bool plasticTread = renderer.name.IndexOf("Degrais",System.StringComparison.OrdinalIgnoreCase) >= 0;
+                    renderer.sharedMaterial = plasticTread ? white : metal;
+                    renderer.shadowCastingMode = ShadowCastingMode.On;
+                    renderer.receiveShadows = true;
+                }
             }
-            Pole("Ladder top grab",ladder,new Vector3(-.42f,top,.16f),new Vector3(.42f,top,.16f),.045f,metal);
-            int rungs = Mathf.Max(3,Mathf.FloorToInt(pool.depth/.30f));
-            for (int i = 0; i <= rungs; i++)
+            else
             {
-                float y = Mathf.Lerp(.16f,pool.depth+.05f,i/(float)rungs);
-                Pole("Ladder rung",ladder,new Vector3(-.42f,y,.16f),new Vector3(.42f,y,.16f),.034f,metal);
+                // Asset-free fallback so a missing import never removes the exit.
+                float top = pool.depth+.98f;
+                foreach (float x in new[] { -.42f,.42f })
+                {
+                    Pole("Stainless ladder rail",ladder,new Vector3(x,0,.16f),new Vector3(x,top,.16f),.045f,metal);
+                    Pole("Ladder grab end",ladder,new Vector3(x,top,.16f),new Vector3(x,top+.04f,-.46f),.045f,metal);
+                    Box("Ladder deck anchor",ladder,new Vector3(x,pool.depth+.02f,-.30f),new Vector3(.20f,.045f,.52f),metal,false);
+                }
+                Pole("Ladder top grab",ladder,new Vector3(-.42f,top,.16f),new Vector3(.42f,top,.16f),.045f,metal);
+                int rungs = Mathf.Max(3,Mathf.FloorToInt(pool.depth/.30f));
+                for (int i = 0; i <= rungs; i++)
+                {
+                    float y = Mathf.Lerp(.16f,pool.depth+.05f,i/(float)rungs);
+                    Pole("Ladder rung",ladder,new Vector3(-.42f,y,.16f),new Vector3(.42f,y,.16f),.034f,metal);
+                }
             }
-            ladder.gameObject.AddComponent<PoolLadderAccess>().Initialize(pool.depth);
+            var treads = new float[PoolLadderTreadDrops.Length];
+            for (int i = 0; i < treads.Length; i++) treads[i] = pool.depth-PoolLadderTreadDrops[i];
+            ladder.gameObject.AddComponent<PoolLadderAccess>().Initialize(pool.depth,treads);
         }
         private void Fence(Vector3 a, Vector3 b)
         {

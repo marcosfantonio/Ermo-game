@@ -105,7 +105,7 @@ namespace Ermo.Editor
                     Require(Mathf.Abs(shelfHit.point.y-(world.transform.position.y+pool.deck-pool.shallowDepth)) < .05f,
                         "Wading shelf is not raised to its shallow depth.");
                 }
-                // Test the actual character capsule, stairs and graded connection, not just mesh presence.
+                // Test the actual character capsule, ladder and graded connection, not just mesh presence.
                 var settings = AssetDatabase.LoadAssetAtPath<WorldSettings>("Assets/Ermo/Settings/MeadowWorld.asset");
                 var playerObject = new GameObject("Balneario validation walker",typeof(CharacterController));
                 var player = playerObject.AddComponent<FirstPersonWalker>(); player.Initialize(settings);
@@ -116,7 +116,11 @@ namespace Ermo.Editor
                 var ladders = world.GetComponentsInChildren<PoolLadderAccess>();
                 Require(ladders.Length >= 2,"Arrival pools have no real climbing ladders.");
                 foreach (var ladder in ladders)
+                {
                     Require(ladder.NearLadder(ladder.LadderPoint(.05f)),"Pool ladder cannot be reached from the water.");
+                    Require(ladder.StepHeights.Length >= 3 &&
+                        ladder.StepHeights[0] < ladder.StepHeights[ladder.StepHeights.Length-1],"Pool ladder has no climbable treads.");
+                }
                 int flumeAudio = 0;
                 foreach (var child in world.GetComponentsInChildren<Transform>())
                     if (child.name == "Flume water flow") flumeAudio++;
@@ -153,7 +157,7 @@ namespace Ermo.Editor
                         "Pool ladder mantle missed the deck.");
                 }
                 UnityEngine.Object.Destroy(passage);
-                Debug.Log("ERMO BALNEARIO LADDERS PASSED: reachable rung, shallow/deep climb, mantle and state restore.");
+                Debug.Log("ERMO BALNEARIO LADDERS PASSED: reachable tread, shallow/deep climb, mantle and state restore.");
                 foreach (var radio in world.GetComponentsInChildren<BalnearioRadio>())
                 {
                     var source = radio.GetComponent<AudioSource>();
@@ -165,16 +169,9 @@ namespace Ermo.Editor
                 player.SetTraversalPose(world.transform.TransformPoint(new Vector3(deepPool.center.x,deepPool.Floor+.05f,deepPool.center.y)),0,0);
                 for (int i = 0; i < 360; i++) player.MoveCharacter(Vector3.zero,1f/60);
                 Require(Mathf.Abs(player.transform.position.y-world.transform.position.y-(deepPool.Surface-1.25f)) < .15f,"Deep pool buoyancy did not return player to the surface.");
-                float deepExit = deepPool.outline[16].y;
-                for (int i = 0; i < 600 && player.transform.position.z < world.transform.position.z+deepExit+2; i++) player.MoveCharacter(Vector3.forward*3,1f/60);
-                Require(player.transform.position.z > world.transform.position.z+deepExit+1 && player.Grounded,"Cannot leave deep pool through its stairs.");
                 player.SetTraversalPose(world.Arrival,0,0);
                 for (int i = 0; i < 60; i++) player.MoveCharacter(Vector3.zero,1f/60);
                 Require(player.Grounded,"Arrival floor does not support player.");
-                float exitZ = world.Layout.pools[0].outline[16].y;
-                for (int i = 0; i < 600 && player.transform.position.z < exitZ+2; i++) player.MoveCharacter(Vector3.forward*3,1f/60);
-                Require(player.transform.position.z > exitZ+1 && Mathf.Abs(player.transform.position.y-world.transform.position.y-.22f) < .12f,
-                    "Player cannot walk up the pool exit steps.");
                 world.Follow(player.transform);
                 var far = new Vector2Int(13,-9);
                 var farLayout = new BalnearioLayout(world.Seed,far);
@@ -225,15 +222,18 @@ namespace Ermo.Editor
                     var shotLadders = world.GetComponentsInChildren<PoolLadderAccess>();
                     if (shotLadders.Length > 0)
                     {
-                        Vector3 ladder = world.transform.InverseTransformPoint(shotLadders[0].transform.position);
-                        Capture(world,ladder+new Vector3(3.5f,2.2f,-3.5f),ladder+new Vector3(0,.8f,0),"Logs/ErmoBalnearioLadder.png");
+                        // Shoot from inside the pool so the treads, not only the rails, are visible.
+                        Vector3 ladder = shotLadders[0].transform.position;
+                        Vector3 inward = shotLadders[0].transform.forward;
+                        Capture(world,world.transform.InverseTransformPoint(ladder+inward*3f+Vector3.up*1.35f),
+                            world.transform.InverseTransformPoint(ladder+Vector3.up*.45f),"Logs/ErmoBalnearioLadder.png");
                     }
                 }
                 foreach (string shaderPath in new[] { "Ermo/BalnearioSurface", "Ermo/Water/PoolWater", "Ermo/Water/SlideWater", "Ermo/Water/ReservoirWater" })
                     foreach (var message in ShaderUtil.GetShaderMessages(Resources.Load<Shader>(shaderPath)))
                         Require(message.severity != UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error,message.message);
                 UnityEngine.Object.Destroy(playerObject);
-                Debug.Log("ERMO BALNEARIO PHYSICS PASSED: uncapped pools, walkable exits, climbable ladders, continuous flume water sound, arrival grounding, distant streaming, bounded resident sectors, floating origin, eviction and deterministic return.");
+                Debug.Log("ERMO BALNEARIO PHYSICS PASSED: uncapped pools, treaded ladder exits, continuous flume water sound, arrival grounding, distant streaming, bounded resident sectors, floating origin, eviction and deterministic return.");
                 Finish(null);
             }
             catch (Exception error) { Finish(error.ToString()); }
