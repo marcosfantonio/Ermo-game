@@ -29,6 +29,9 @@ namespace Ermo.Editor
         public static void RunBatch()
         {
             if (!Application.isBatchMode) throw new InvalidOperationException("This test is for a separate batch editor only.");
+            // The smoke test validates the authored experience, independent of
+            // whatever preset a previous manual session left in PlayerPrefs.
+            GraphicsPresets.Set(GraphicsPreset.Ermos);
             ErmoTools.Validate();
             EditorSceneManager.OpenScene("Assets/Ermo/Scenes/Sitios.unity");
             ErmoScenePreview.Refresh();
@@ -127,10 +130,11 @@ namespace Ermo.Editor
                 if (world.LoadedCount < diameter * diameter) return;
                 var display = UnityEngine.Object.FindFirstObjectByType<PixelDisplay>();
                 if (world.Settings.cameraProfile.preset != CyberShotPreset.Dreamcore || !world.Settings.cameraProfile.limitCaptureCadence ||
-                    world.Settings.cameraProfile.captureFps != 30 || world.Settings.fogStyle != FogStyle.ExponentialDistance ||
+                    Mathf.Abs(world.Settings.cameraProfile.captureFps - CyberShotProfile.GameplayCaptureFps) > .001f ||
+                    world.Settings.fogStyle != FogStyle.ExponentialDistance ||
                     !world.Settings.foundFootage || world.Settings.legacyVhs || world.Settings.pixelGrid ||
                     display.ReducedMotion || player.ReducedMotion || !display.EffectsEnabled)
-                    throw new InvalidOperationException("Gameplay must keep Dreamcore / 30 fps / digital optics / distance fog permanently active.");
+                    throw new InvalidOperationException("Gameplay must keep Dreamcore / 29.97 fps / digital optics / distance fog permanently active.");
                 if (display == null || display.OutputCamera == null || !display.OutputCamera.isActiveAndEnabled ||
                     display.OutputCamera.targetTexture != null || display.OutputCamera.targetDisplay != 0 ||
                     display.OutputCamera.cullingMask == 0)
@@ -200,6 +204,7 @@ namespace Ermo.Editor
                 player.SetTraversalPose(towerUnderTest.transform.TransformPoint(new Vector3(0,13.2f,0)),75,0);
                 for (int i = 0; i < 150 && !towerUnderTest.ContainsHead(player.View.transform.position); i++) player.MoveCharacter(Vector3.zero,1f/60);
                 var passage = screen.GetComponent<WaterPassage>();
+                if (world != null) SessionState.SetString(Key+".sourceSeed",world.Settings.seed);
                 if (!towerUnderTest.ContainsHead(player.View.transform.position) || !passage.BeginDive(towerUnderTest) || passage.BeginDive(towerUnderTest))
                     throw new InvalidOperationException("Open-water entry / one-shot portal guard failed.");
                 SessionState.SetFloat(Key+".portalStarted",Time.time);
@@ -216,13 +221,19 @@ namespace Ermo.Editor
                         if (!passage.Effects.HasAudio || passage.Effects.Entries != 1)
                             throw new InvalidOperationException("Submersion audio or entry splash did not initialize.");
                     }
-                    if (Time.time > SessionState.GetFloat(Key+".portalStarted",0)+7)
+                    // The destination is loaded on demand now, so allow the
+                    // synchronous arrival sector to finish building.
+                    if (Time.time > SessionState.GetFloat(Key+".portalStarted",0)+20)
                         throw new InvalidOperationException("Water passage did not finish emerging.");
                     return;
                 }
-                if (passage.gameObject.scene.path != WaterWorld.ScenePath || world.gameObject.activeInHierarchy || player.TraversalActive || passage.Immersion != 0)
+                // The rural scene is unloaded on demand, so the old world may
+                // already be null. Either null or inactive means it is gone.
+                if (passage.gameObject.scene.path != WaterWorld.ScenePath || (world != null && world.gameObject.activeInHierarchy) ||
+                    player.TraversalActive || passage.Immersion != 0)
                     throw new InvalidOperationException("Player/capture rig scene transfer or source-world suspension failed.");
-                if (WaterWorld.Instance.Seed != world.Settings.seed || !WaterWorld.Instance.IsWater(player.transform.position))
+                if (WaterWorld.Instance.Seed != SessionState.GetString(Key+".sourceSeed","") ||
+                    !WaterWorld.Instance.IsWater(player.transform.position))
                     throw new InvalidOperationException("Balneario must match the source seed and emerge inside its main pool.");
                 if (passage.Effects.Exits != 1 || passage.Effects.Wetness < .5f)
                     throw new InvalidOperationException("Emergence must play one exit splash and leave a wet lens.");
@@ -244,7 +255,7 @@ namespace Ermo.Editor
                 if (effects.Wetness != 0 || effects.MuffleCutoff < 20000)
                     throw new InvalidOperationException("Wet lens did not dry / underwater muffling did not clear.");
                 Debug.Log("ERMO IMMERSION PASSED: entry/exit splash audio, underwater low-pass, bubble overlay, wet lens, pause and drying.");
-                Debug.Log("ERMO WATER PASSAGE PASSED: climbable ladder and rim, open reservoir, preloaded scene transfer, continuous dive/inversion/emergence, one player, walkable water destination and preserved digital capture.");
+                Debug.Log("ERMO WATER PASSAGE PASSED: climbable ladder and rim, open reservoir, on-demand scene transfer, continuous dive/inversion/emergence, one player, walkable water destination and preserved digital capture.");
                 SessionState.SetInt(Key+".phase",1); EditorApplication.isPlaying = false; return;
             }
             if (phase == 4)
@@ -274,7 +285,7 @@ namespace Ermo.Editor
                 if (captures <= 0 || captures > Mathf.CeilToInt(elapsed*30)+2 ||
                     (rendered > elapsed*40 && Mathf.Abs(captures/elapsed-30) > 3))
                     throw new InvalidOperationException($"Capture-only cadence mismatch: {captures} captures, {rendered} game frames in {elapsed:0.00}s.");
-                Debug.Log($"ERMO CADENCE PASSED: {captures} captured / {rendered} rendered frames in {elapsed:0.00}s; game logic not capped.");
+                Debug.Log($"ERMO CADENCE PASSED: {captures} captured / {rendered} rendered frames in {elapsed:0.00}s; engine capped at 30 fps, capture at 29.97 fps.");
                 var card = GameObject.CreatePrimitive(PrimitiveType.Quad); card.name = "Cyber-shot temporary meter card";
                 card.transform.SetParent(player.View.transform,false); card.transform.localPosition = Vector3.forward*.6f;
                 card.transform.localScale = Vector3.one*5;
@@ -306,8 +317,10 @@ namespace Ermo.Editor
         }
         private static void StartWaterPassageTest(FirstPersonWalker player, PixelDisplay screen)
         {
-            if (WaterWorld.Instance == null || WaterTowerAccess.Live.Count == 0)
-                throw new InvalidOperationException("Water scene was not preloaded or no generated tower has an access component.");
+            // The Balneário is no longer preloaded: this test drives the tower
+            // and the following phase triggers the on-demand load.
+            if (WaterTowerAccess.Live.Count == 0)
+                throw new InvalidOperationException("No generated tower has an access component.");
             var tower = WaterTowerAccess.Live[0];
             towerUnderTest = tower;
             var topWater = tower.transform.Find("Reservoir water — no collision lid").GetComponent<Renderer>().sharedMaterial;

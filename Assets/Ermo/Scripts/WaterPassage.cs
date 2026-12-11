@@ -4,8 +4,9 @@ using UnityEngine.SceneManagement;
 
 namespace Ermo
 {
-    // Preloads one additive destination; the same player, camera, capture/history
-    // and output/UI survive the crossing. No loading screen, second player or fade.
+    // Loads one additive destination on demand; the same player, camera,
+    // capture/history and output/UI survive the crossing. No loading screen,
+    // second player or fade.
     [DefaultExecutionOrder(40)]
     public sealed class WaterPassage : MonoBehaviour
     {
@@ -17,6 +18,10 @@ namespace Ermo
         private static AsyncOperation preload;
         private FirstPersonWalker walker;
         private GameObject sourceEnvironment;
+        private WorldSettings worldSettings;
+        private Scene sourceScene;
+        private bool sourceReleased;
+        private bool waterLoadStarted;
         private WaterTowerAccess ladder, candidate;
         private PoolLadderAccess poolLadder, poolCandidate;
         private PassageState stateAfterClimb = PassageState.Exploring;
@@ -36,13 +41,36 @@ namespace Ermo
 
         public void Initialize(FirstPersonWalker player, GameObject source, WorldSettings settings)
         {
-            walker = player; sourceEnvironment = source;
+            walker = player; sourceEnvironment = source; worldSettings = settings;
+            sourceScene = source != null ? source.scene : default;
             Effects = gameObject.AddComponent<WaterImmersionEffects>(); Effects.Initialize(settings);
             previousHead = player.View.transform.position;
             previousWaterPosition = player.transform.position;
-            WaterWorld.RequestSeed(settings.seed,settings.waterfallClip);
+            // The Balneário is no longer preloaded with the Sítios. It is only
+            // requested when the player actually jumps into a water tower.
+        }
+
+        // Loads the water phase on first use. The dive routine keeps the
+        // player under the surface until the destination is ready, so there
+        // is never a loading screen or a teleport into missing colliders.
+        private void EnsureWaterLoaded()
+        {
+            if (waterLoadStarted || worldSettings == null) return;
+            waterLoadStarted = true;
+            WaterWorld.RequestSeed(worldSettings.seed, worldSettings.waterfallClip);
             if (WaterWorld.Instance == null && (preload == null || preload.isDone))
-                preload = SceneManager.LoadSceneAsync(WaterWorld.ScenePath,LoadSceneMode.Additive);
+                preload = SceneManager.LoadSceneAsync(WaterWorld.ScenePath, LoadSceneMode.Additive);
+        }
+
+        // The rural phase is not kept alive behind the water phase. The player
+        // rig already lives in the destination scene at this point.
+        private void ReleaseSourceScene()
+        {
+            if (sourceReleased) return;
+            sourceReleased = true;
+            if (!sourceScene.IsValid() || !sourceScene.isLoaded) return;
+            if (sourceScene == gameObject.scene) return;
+            SceneManager.UnloadSceneAsync(sourceScene);
         }
 
         private void Update()
@@ -89,6 +117,7 @@ namespace Ermo
         public void JumpToWaterWorld()
         {
             if (State == PassageState.WaterWorld || State == PassageState.Emerging || jumpingToWaterWorld || walker == null) return;
+            EnsureWaterLoaded();
             StartCoroutine(JumpToWaterWorldRoutine());
         }
 
@@ -123,6 +152,7 @@ namespace Ermo
             previousWaterPosition = walker.transform.position;
             waterCadence.Reset();
             Physics.SyncTransforms();
+            ReleaseSourceScene();
             jumpingToWaterWorld = false;
         }
 
@@ -287,6 +317,8 @@ namespace Ermo
         public bool BeginDive(WaterTowerAccess tower)
         {
             if (State != PassageState.Exploring || tower == null || !walker.BeginTraversal(true)) return false;
+            // Jumping into the tower water is the only trigger for the load.
+            EnsureWaterLoaded();
             ladder = tower; candidate = null; elapsed = 0; State = PassageState.Diving;
             entryPosition = walker.transform.position; entryPitch = walker.LookPitch; sourceYaw = walker.transform.eulerAngles.y;
             // The lower water is a second, real mesh surface. End the source-side
@@ -351,6 +383,7 @@ namespace Ermo
             walker.transform.rotation = Quaternion.Euler(0,sourceYaw,0);
             walker.SetTraversalPose(destinationDeep,-entryPitch,180);
             elapsed = 0; State = PassageState.Emerging;
+            ReleaseSourceScene();
         }
 
         private void OnGUI()

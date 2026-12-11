@@ -17,7 +17,7 @@ MonoBehaviour:
   fourThree: 1
   pointUpscale: 0
   limitCaptureCadence: 1
-  captureFps: 30
+  captureFps: 29.97
   luminanceNoise: 0.014
   chromaNoise: 0.004
   sharpening: 0.55

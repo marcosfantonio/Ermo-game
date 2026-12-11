@@ -60,6 +60,23 @@ namespace Ermo
             foreach (var key in remove) { Destroy(loaded[key]); loaded.Remove(key); }
         }
 
+        // A live graphics-preset change may shorten the view distance. Existing
+        // chunks outside the new ring are released and the wanted list rebuilt.
+        public void RefreshSettings()
+        {
+            if (player == null || Settings == null) return;
+            RefreshWanted();
+            // The normal streaming path keeps one extra ring to avoid churn
+            // while walking. A preset change should free it immediately so a
+            // lower preset really reduces memory and draw calls.
+            int radius = Settings.viewDistance;
+            remove.Clear();
+            foreach (var pair in loaded)
+                if (Mathf.Abs(pair.Key.x - lastChunk.x) > radius || Mathf.Abs(pair.Key.y - lastChunk.y) > radius)
+                    remove.Add(pair.Key);
+            foreach (var key in remove) { Destroy(loaded[key]); loaded.Remove(key); }
+        }
+
         private void Load(Vector2Int coordinate)
         {
             var record = Store.Load(coordinate);

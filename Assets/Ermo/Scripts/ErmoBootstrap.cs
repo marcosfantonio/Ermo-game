@@ -24,7 +24,7 @@ namespace Ermo
         private Material sky;
         private string seedInput;
         private bool showInfo = true;
-        private GUIStyle small, pauseTitle, pauseText;
+        private GUIStyle small;
         private float startedAt;
         private const float IntroFadeDuration = 2.2f;
 
@@ -39,8 +39,10 @@ namespace Ermo
                 Debug.LogError("Ermo: scene references are missing. Open Assets/Ermo/Scenes/Sitios.unity.");
                 enabled = false; return;
             }
-            seedInput = settings.seed;
+            seedInput = string.IsNullOrEmpty(GameSession.RequestedSeed) ? settings.seed : GameSession.RequestedSeed;
             StartWorld(seedInput);
+            GraphicsPresets.Changed -= OnGraphicsChanged;
+            GraphicsPresets.Changed += OnGraphicsChanged;
         }
 
         private void StartWorld(string seed)
@@ -50,6 +52,7 @@ namespace Ermo
             if (playerRig != null) { playerRig.SetActive(false); Destroy(playerRig); }
             if (session != null) { session.SetActive(false); Destroy(session); }
             if (sky != null) Destroy(sky);
+            GraphicsPresets.Forget(runtimeSettings);
             if (runtimeSettings != null) Destroy(runtimeSettings);
             if (runtimeCameraProfile != null) Destroy(runtimeCameraProfile);
             runtimeSettings = Instantiate(settings);
@@ -57,6 +60,8 @@ namespace Ermo
             runtimeCameraProfile.ApplyTo(runtimeSettings);
             runtimeSettings.fogStyle = FogStyle.ExponentialDistance;
             runtimeSettings.seed = seed.Trim(); seedInput = runtimeSettings.seed;
+            GraphicsPresets.Apply(runtimeSettings);
+            GameSession.Remember(runtimeSettings.seed);
             session = new GameObject("Ermo — " + seedInput); session.transform.SetParent(transform, false);
             playerRig = new GameObject("Player and digital capture rig"); playerRig.transform.SetParent(session.transform,false);
             var player = new GameObject("Walker"); player.transform.SetParent(playerRig.transform, false);
@@ -72,8 +77,18 @@ namespace Ermo
             player.AddComponent<RuralAudio>().Initialize(walker,world,runtimeSettings);
             playerRig.AddComponent<WaterPassage>().Initialize(walker,session,runtimeSettings);
             display = playerRig.AddComponent<PixelDisplay>(); display.Initialize(walker.View, runtimeSettings, lensShader, outputCamera);
+            PauseMenu.Attach(player.transform.gameObject, walker, "S Í T I O S");
             PhaseHotkeys.CompletePendingBalnearioEntry(playerRig.GetComponent<WaterPassage>());
             startedAt = Time.unscaledTime;
+        }
+
+        private void OnGraphicsChanged()
+        {
+            if (runtimeSettings == null) return;
+            GraphicsPresets.Apply(runtimeSettings);
+            world?.RefreshSettings();
+            walker?.RefreshViewDistance();
+            ErmoAtmosphere.Apply(runtimeSettings);
         }
 
         private void ConfigureAtmosphere()
@@ -93,13 +108,7 @@ namespace Ermo
         private void Update()
         {
             if (walker == null || Keyboard.current == null) return;
-            var keyboard = Keyboard.current;
-            if (keyboard.escapeKey.wasPressedThisFrame || keyboard.f1Key.wasPressedThisFrame)
-            {
-                walker.MenuOpen = !walker.MenuOpen;
-                FirstPersonWalker.LockCursor(!walker.MenuOpen);
-            }
-            if (keyboard.hKey.wasPressedThisFrame && !walker.MenuOpen) showInfo = !showInfo;
+            if (Keyboard.current.hKey.wasPressedThisFrame && !walker.MenuOpen) showInfo = !showInfo;
         }
 
         private void OnGUI()
@@ -118,26 +127,7 @@ namespace Ermo
                 if (Time.unscaledTime - startedAt < 14)
                     GUI.Label(new Rect(28, height - 62, 650, 48), "WASD  caminhar    SHIFT  correr    ESPAÇO  pular    MOUSE  olhar\nESC / F1  pausa    H  interface", small);
             }
-            if (!walker.MenuOpen) { DrawIntroFade(width, height); return; }
-            DrawPauseOverlay(width, height);
             DrawIntroFade(width, height);
-        }
-
-        // Paused phase shows only its name, the same way the atacarejo does.
-        private void DrawPauseOverlay(float width, float height)
-        {
-            if (pauseTitle == null)
-            {
-                pauseTitle = new GUIStyle(GUI.skin.label) { fontSize = 26, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-                pauseText = new GUIStyle(GUI.skin.label) { fontSize = 14, alignment = TextAnchor.MiddleCenter };
-            }
-            GUI.color = new Color(0f, 0f, 0f, .6f);
-            GUI.DrawTexture(new Rect(0, 0, width, height), Texture2D.whiteTexture);
-            GUI.color = Color.white;
-            bool inBalneario = walker.GetComponentInParent<WaterPassage>()?.InWaterWorld ?? false;
-            string phase = inBalneario ? "B A L N E Á R I O" : "S Í T I O S";
-            GUI.Label(new Rect(0, height * .42f, width, 40), phase, pauseTitle);
-            GUI.Label(new Rect(0, height * .42f + 44, width, 24), "Esc  continuar", pauseText);
         }
 
         private void DrawIntroFade(float width, float height)
@@ -153,11 +143,20 @@ namespace Ermo
 
         private void OnDestroy()
         {
-            if (playerRig != null && playerRig.transform.parent == null) Destroy(playerRig);
-            if (runtimeSettings != null) Destroy(runtimeSettings);
-            if (runtimeCameraProfile != null) Destroy(runtimeCameraProfile);
+            GraphicsPresets.Changed -= OnGraphicsChanged;
+            // When the player rig was adopted by the Balneário scene, this
+            // rural scene is being unloaded and the rig must keep living with
+            // its runtime settings. Only clean up what still belongs here.
+            bool detached = playerRig != null && playerRig.scene != gameObject.scene;
+            if (!detached)
+            {
+                if (playerRig != null) Destroy(playerRig);
+                GraphicsPresets.Forget(runtimeSettings);
+                if (runtimeSettings != null) Destroy(runtimeSettings);
+                if (runtimeCameraProfile != null) Destroy(runtimeCameraProfile);
+                FirstPersonWalker.LockCursor(false);
+            }
             if (sky != null) Destroy(sky);
-            FirstPersonWalker.LockCursor(false);
         }
     }
 }

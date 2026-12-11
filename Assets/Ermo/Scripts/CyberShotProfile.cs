@@ -8,7 +8,8 @@ namespace Ermo
     [CreateAssetMenu(menuName = "Ermo/Cyber-shot Camera Profile")]
     public sealed class CyberShotProfile : ScriptableObject
     {
-        public const float GameplayCaptureFps = 30;
+        // NTSC video cadence of the period, not 24p cinema.
+        public const float GameplayCaptureFps = 29.97f;
         public static CyberShotProfile CreateGameplayProfile()
         {
             var source = Resources.Load<CyberShotProfile>("Ermo/Camera/ERMO Dreamcore");
@@ -24,9 +25,9 @@ namespace Ermo
         public int captureHeight = 480;
         public bool fourThree = true;
         public bool pointUpscale;
-        [Tooltip("Authoring reference only. Gameplay always captures at 30 fps with cadence enabled.")]
+        [Tooltip("Authoring reference only. Gameplay always captures at 29.97 fps with cadence enabled.")]
         public bool limitCaptureCadence;
-        [Range(8, 60)] public float captureFps = 30;
+        [Range(8, 60)] public float captureFps = 29.97f;
         [Header("CCD and electronic processing")]
         [Range(0, .08f)] public float luminanceNoise = .014f;
         [Range(0, .04f)] public float chromaNoise = .004f;

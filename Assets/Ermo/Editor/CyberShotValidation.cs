@@ -29,8 +29,9 @@ namespace Ermo.Editor
                     Require(config.renderHeight == 480 && config.cameraProfile == profile && !config.legacyVhs,"Preset touched wrong configuration.");
                     TestAutomatic(profile);
                 }
-                Require(gameplay.preset == CyberShotPreset.Dreamcore && gameplay.limitCaptureCadence && gameplay.captureFps == 30,
-                    "Gameplay must use Dreamcore with mandatory 30 fps capture.");
+                Require(gameplay.preset == CyberShotPreset.Dreamcore && gameplay.limitCaptureCadence &&
+                    Mathf.Abs(gameplay.captureFps - CyberShotProfile.GameplayCaptureFps) < .001f,
+                    "Gameplay must use Dreamcore with mandatory 29.97 fps capture.");
                 Require(Mathf.Abs(gameplay.handheld.idleMotionGain-1.05f) < .0001f,"Idle motion must be increased by exactly 5 percent.");
                 Require(gameplay.captureHeight == 480 && gameplay.fourThree,"Gameplay must still default to 640x480.");
                 Require(gameplay.handheld.walkMotionGain > 1 && gameplay.handheld.runMotionGain > gameplay.handheld.walkMotionGain,

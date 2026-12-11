@@ -53,6 +53,13 @@ namespace Ermo
             LockCursor(true);
         }
 
+        // The graphics presets can change the view distance at runtime.
+        public void RefreshViewDistance()
+        {
+            if (View == null || settings == null) return;
+            View.farClipPlane = settings.chunkSize * settings.viewDistance;
+        }
+
         public static void LockCursor(bool locked)
         {
             Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;

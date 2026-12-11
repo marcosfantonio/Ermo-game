@@ -43,6 +43,12 @@ namespace Ermo
                 outputObject.transform.SetParent(transform, false);
                 OutputCamera = outputObject.AddComponent<Camera>();
             }
+            // In the Sítios the display camera is authored in the scene, so it
+            // would be destroyed when that scene is unloaded on the way to the
+            // Balneário. Adopt it into the rig, which is what survives the
+            // crossing, so the output is never lost.
+            if (!OutputCamera.transform.IsChildOf(transform))
+                OutputCamera.transform.SetParent(transform, false);
             OutputCamera.targetDisplay = 0;
             // Keep the output camera renderable for Unity/URP, but do not draw
             // the world a second time. Layer 31 is reserved for volumes and

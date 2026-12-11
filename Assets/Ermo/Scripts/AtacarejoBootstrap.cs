@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace Ermo
 {
@@ -26,7 +25,6 @@ namespace Ermo
         CyberShotProfile runtimeProfile;
         FirstPersonWalker walker;
         bool ownsPlayer;
-        GUIStyle pauseTitle, pauseText;
 
         public PhaseDestination NextPhase => nextPhase;
         public WorldSettings Settings => runtimeSettings != null ? runtimeSettings : settings;
@@ -43,6 +41,7 @@ namespace Ermo
             walker = FindAnyObjectByType<FirstPersonWalker>();
             if (walker == null) { walker = CreatePlayer(); ownsPlayer = true; }
             if (walker.GetComponent<AtacarejoUse>() == null) walker.gameObject.AddComponent<AtacarejoUse>();
+            PauseMenu.Attach(walker.gameObject, walker, "A T A C A R E J O");
             world.Begin(walker, Settings, arrival, arrivalYaw, nextPhase);
         }
 
@@ -53,6 +52,8 @@ namespace Ermo
             runtimeSettings = Instantiate(settings);
             runtimeProfile = CyberShotProfile.CreateGameplayProfile();
             runtimeProfile.ApplyTo(runtimeSettings);
+            GraphicsPresets.Apply(runtimeSettings);
+            GameSession.Remember(runtimeSettings.seed);
             var rig = new GameObject("Jogador e câmera");
             var body = new GameObject("Walker");
             body.transform.SetParent(rig.transform, false);
@@ -64,33 +65,9 @@ namespace Ermo
             return player;
         }
 
-        // Esc / F1 pauses, like in the meadow (only for a player we built).
-        void Update()
-        {
-            if (!ownsPlayer || walker == null || Keyboard.current == null) return;
-            var keyboard = Keyboard.current;
-            if (!keyboard.escapeKey.wasPressedThisFrame && !keyboard.f1Key.wasPressedThisFrame) return;
-            walker.MenuOpen = !walker.MenuOpen;
-            FirstPersonWalker.LockCursor(!walker.MenuOpen);
-        }
-
-        void OnGUI()
-        {
-            if (!ownsPlayer || walker == null || !walker.MenuOpen) return;
-            if (pauseTitle == null)
-            {
-                pauseTitle = new GUIStyle(GUI.skin.label) { fontSize = 26, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-                pauseText = new GUIStyle(GUI.skin.label) { fontSize = 14, alignment = TextAnchor.MiddleCenter };
-            }
-            GUI.color = new Color(0f, 0f, 0f, .6f);
-            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
-            GUI.color = Color.white;
-            GUI.Label(new Rect(0, Screen.height * .42f, Screen.width, 40), "A T A C A R E J O", pauseTitle);
-            GUI.Label(new Rect(0, Screen.height * .42f + 44, Screen.width, 24), "Esc  continuar", pauseText);
-        }
-
         void OnDestroy()
         {
+            GraphicsPresets.Forget(runtimeSettings);
             if (runtimeSettings != null) Destroy(runtimeSettings);
             if (runtimeProfile != null) Destroy(runtimeProfile);
             if (ownsPlayer) FirstPersonWalker.LockCursor(false);
