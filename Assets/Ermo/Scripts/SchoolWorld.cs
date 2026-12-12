@@ -1,0 +1,881 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
+
+namespace Ermo
+{
+    // The school itself: builds 24 m chunks around the player a few tiles per
+    // frame, keeps a floating origin and sets the dark green atmosphere. The
+    // layout is a pure function of the grid, so walking back rebuilds exactly
+    // the same corridors. It also roda o sino, a sala bagunçada e o final.
+    public sealed class SchoolWorld : MonoBehaviour
+    {
+        public const string ScenePath = "Assets/Ermo/Scenes/Escola.unity";
+        public const int ViewRadius = 1;
+        const int StepsPerFrame = 8;
+        const float AheadDistance = 10f;
+        const int RebaseChunks = 4;
+
+        // The eye clears to the fog colour: an unbuilt gap reads as distance,
+        // never as sky and never as a hole.
+        public static readonly Color Darkness = new Color(.028f, .034f, .030f, 1f);
+        public const float FogDensity = .062f;
+        static readonly Color Ambient = new Color(.052f, .060f, .052f);
+
+        sealed class Chunk
+        {
+            public GameObject root;
+            public IEnumerator<int> steps;
+            public bool ready;
+        }
+
+        [SerializeField] SchoolKit kit;
+        [SerializeField] bool useSeedStyle = true;
+        [SerializeField] SchoolLayout.Style style = SchoolLayout.Style.A;
+        [SerializeField] bool showHud = true;
+        [Range(0f, 1.5f)] [SerializeField] float shiftIntensity = 1f;
+        // Além do sino, a sala especial pode nascer quando o jogador entra
+        // num chunk novo durante a exploração normal. A flag existe para o
+        // teste de Play Mode isolar a sequência determinística.
+        bool specialFromChunks = true;
+
+        // Etapa 3: a sala bagunçada aparece entre 2 e 4 badaladas. O sino
+        // automático continua sendo o único relógio; não há acionador manual.
+        public const int SpecialPityBells = 4;
+        public const float SpecialBaseChance = 4f;
+        public const float SpecialChancePerVisit = 2f;
+        public const float SpecialChanceStep = 30f;
+
+        // Rota da exploração: começa em 2% por chunk novo e sobe 0,5% a cada 5
+        // chunks sem sala, até 15%. Continua limitada a uma sala a cada dois
+        // sinos e só depois do primeiro sino, então não substitui o sino.
+        public const float SpecialChunkChance = 2f;
+        public const float SpecialChunkChanceStep = .5f;
+        public const int SpecialChunkStepChunks = 5;
+        public const float SpecialChunkChanceMax = 15f;
+        public const int SpecialChunkMinRing = 1;
+        public const int SpecialChunkCooldownBells = 2;
+        // Uma sala que o jogador não visita desaparece depois de duas
+        // badaladas para não ficar perdida num canto do mapa para sempre.
+        public const int SpecialRoomLifetimeBells = 2;
+
+        readonly Dictionary<Vector2Int, Chunk> chunks = new Dictionary<Vector2Int, Chunk>();
+        readonly List<Vector2Int> wanted = new List<Vector2Int>();
+        GameObject environment;
+        Chunk building;
+        Vector2Int originChunk;
+        Transform player;
+        Vector3 arrivalLayout;
+        float arrivalYaw;
+        int ring;
+        float nextRingAt;
+        bool ringPaused;
+        float ringPausedAt;
+        bool rebuildPending;
+        float rebuildAt;
+        string notice;
+        float noticeUntil;
+        GUIStyle hudStyle;
+
+        PhaseDestination nextPhase;
+        int visits;
+        bool specialActive;
+        bool specialEntered;
+        bool finaleActive;
+        int bellsSinceFound;
+        float specialChance;
+        bool specialSpawning = true;
+        int lastChunkSpecialRing = -1;
+        int chunksSinceChunkSpecial;
+        int specialSpawnRing = -1;
+        SchoolLayout.SpecialPlan specialPlan;
+        Vector2Int specialRoomChunk;
+        Vector2Int specialDoorChunk;
+
+        public static SchoolWorld Instance { get; private set; }
+        public string Seed { get; private set; }
+        public bool Started => player != null;
+        public Vector2Int CurrentChunk { get; private set; }
+        public int LoadedChunkCount => chunks.Count;
+        public SchoolLayout.Style Style => CurrentStyle;
+        public Vector3 Arrival => LayoutToWorld(arrivalLayout);
+        public int Ring => ring;
+        public bool RingPaused => ringPaused;
+        public float NextRingIn => Mathf.Max(0f, nextRingAt - (ringPaused ? ringPausedAt : Time.time));
+        public int BellCount => SchoolBell.All.Count;
+        // Tempo gasto no último rebuild do sino, medido no frame do generate.
+        public float LastRebuildMilliseconds { get; private set; }
+        public bool RebuildPending => rebuildPending;
+        // Interação e F5 ficam bloqueados enquanto a realidade se ajeita.
+        public bool Busy => rebuildPending || SchoolShift.Active || finaleActive;
+
+        public PhaseDestination NextPhase => nextPhase;
+        public int Visits => visits;
+        public bool SpecialActive => specialActive;
+        public bool SpecialEntered => specialEntered;
+        public bool FinaleActive => finaleActive;
+        public int BellsSinceFound => bellsSinceFound;
+        public float SpecialChance => specialChance;
+        public int ChunksSinceChunkSpecial => chunksSinceChunkSpecial;
+        public float ChunkSpecialChance => SpecialChunkChanceAt(chunksSinceChunkSpecial);
+        public int SpecialRoomBellsLeft => specialSpawnRing < 0 ? 0 :
+            Mathf.Max(0, SpecialRoomLifetimeBells - (ring - specialSpawnRing));
+        public Transform Player => player;
+        public SchoolLayout.SpecialPlan SpecialPlan => specialPlan;
+
+        public static float SpecialChanceAt(int completedVisits, int bells) =>
+            Mathf.Min(100f, SpecialBaseChance + completedVisits * SpecialChancePerVisit +
+                             Mathf.Max(0, bells - 1) * SpecialChanceStep);
+
+        public static bool SpecialForcedAt(int bells) => bells >= SpecialPityBells;
+
+        // A rampa conta os chunks tentados desde a última sala encontrada pela
+        // exploração. Os cinco primeiros ficam em 2%; o sexto já entra em 3%.
+        public static float SpecialChunkChanceAt(int chunks) =>
+            Mathf.Min(SpecialChunkChanceMax,
+                SpecialChunkChance + SpecialChunkChanceStep *
+                ((Mathf.Max(0, chunks - 1)) / SpecialChunkStepChunks));
+
+        // Regra pura usada pelo HUD e pelos testes: a exploração só pode
+        // revelar a sala depois do primeiro sino e precisa esperar o
+        // cooldown desde a última sala que nasceu por chunk.
+        public static bool ChunkSpecialAllowedAt(int bells, int lastSpecialRing) =>
+            bells >= SpecialChunkMinRing &&
+            (lastSpecialRing < 0 || bells - lastSpecialRing >= SpecialChunkCooldownBells);
+
+        // A sala some quando o número de badaladas desde o aparecimento chega
+        // ao limite. Uma sala já visitada não expira: nesse caso specialActive
+        // já é falso.
+        public static bool SpecialRoomExpiredAt(int spawnRing, int currentRing, bool entered) =>
+            !entered && spawnRing >= 0 && currentRing - spawnRing >= SpecialRoomLifetimeBells;
+
+        SchoolLayout.Style CurrentStyle
+        {
+            get { return useSeedStyle && Seed != null ? SchoolLayout.StyleOf(Seed) : style; }
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() => Instance = null;
+
+        void Awake() => Instance = this;
+
+        // Called once by SchoolBootstrap with the player and the phase settings.
+        public void Begin(FirstPersonWalker player, WorldSettings settings, Vector3 arrival, float yaw,
+                          PhaseDestination next = null)
+        {
+            arrivalLayout = arrival;
+            arrivalYaw = yaw;
+            nextPhase = next ?? new PhaseDestination();
+            Seed = settings != null ? settings.seed : "ermo-001";
+            ring = 0;
+            visits = 0;
+            specialActive = false;
+            specialEntered = false;
+            finaleActive = false;
+            specialPlan = default;
+            specialRoomChunk = default;
+            specialDoorChunk = default;
+            bellsSinceFound = 0;
+            specialChance = SpecialChanceAt(0, 1);
+            specialSpawning = true;
+            lastChunkSpecialRing = -1;
+            chunksSinceChunkSpecial = 0;
+            specialSpawnRing = -1;
+            SchoolGuide.End();
+            SchoolShift.Reset();
+            rebuildPending = false;
+            LastRebuildMilliseconds = 0f;
+            nextRingAt = Time.time + SchoolLayout.BellInterval(Seed, 0);
+            Generate(Seed, arrivalLayout);
+            this.player = player.transform;
+            var footsteps = player.GetComponent<SchoolFootsteps>();
+            if (footsteps == null) footsteps = player.gameObject.AddComponent<SchoolFootsteps>();
+            footsteps.Begin(player, settings);
+            var lightAudio = GetComponent<SchoolLightAudio>();
+            if (lightAudio == null) lightAudio = gameObject.AddComponent<SchoolLightAudio>();
+            lightAudio.Begin(player, settings);
+            ApplyAtmosphere(player.View);
+            player.SetSlidePose(Arrival, arrivalYaw, 30f, 1.12f);
+            Physics.SyncTransforms();
+        }
+
+        // ---- Atmosphere --------------------------------------------------
+
+        void ApplyAtmosphere(Camera eye)
+        {
+            RenderSettings.skybox = null;
+            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientLight = Ambient;
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Exponential;
+            RenderSettings.fogColor = Darkness;
+            RenderSettings.fogDensity = FogDensity;
+            RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
+            RenderSettings.customReflectionTexture = DarkCubemap();
+            DynamicGI.UpdateEnvironment();
+            if (eye == null) return;
+            eye.clearFlags = CameraClearFlags.SolidColor;
+            eye.backgroundColor = Darkness;
+        }
+
+        static Cubemap darkCubemap;
+
+        static Cubemap DarkCubemap()
+        {
+            if (darkCubemap != null) return darkCubemap;
+            darkCubemap = new Cubemap(4, TextureFormat.RGBA32, false) { name = "Reflexo escuro da escola" };
+            var pixels = new Color[16];
+            for (int i = 0; i < pixels.Length; i++) pixels[i] = Darkness;
+            foreach (CubemapFace face in System.Enum.GetValues(typeof(CubemapFace)))
+                if (face != CubemapFace.Unknown) darkCubemap.SetPixels(pixels, face);
+            darkCubemap.Apply();
+            return darkCubemap;
+        }
+
+        // Only a whisper of directional light: the ceiling would shadow it
+        // anyway. The fluorescents do the real lighting.
+        static Light CreateFillLight(Transform parent)
+        {
+            var go = new GameObject("Luz geral fraca");
+            go.transform.SetParent(parent, false);
+            go.transform.rotation = Quaternion.Euler(70f, -18f, 0f);
+            var light = go.AddComponent<Light>();
+            light.type = LightType.Directional;
+            light.color = new Color(.68f, .78f, .64f);
+            light.intensity = .05f;
+            light.shadows = LightShadows.None;
+            return light;
+        }
+
+        // ---- Streaming ---------------------------------------------------
+
+        void Generate(string seed, Vector3 focus)
+        {
+            if (environment != null) { environment.SetActive(false); Destroy(environment); }
+            foreach (var chunk in chunks.Values) Dispose(chunk);
+            chunks.Clear();
+            wanted.Clear();
+            building = null;
+            Seed = seed;
+            environment = new GameObject("Escola / " + seed);
+            environment.transform.SetParent(transform, false);
+            RenderSettings.sun = CreateFillLight(environment.transform);
+            BuildAround(focus);
+        }
+
+        // Finishes the chunk holding this plan point and its neighbours now.
+        void BuildAround(Vector3 layout)
+        {
+            var chunk = SchoolLayout.ChunkOf(layout.x, layout.z);
+            RefreshWanted(chunk);
+            for (int x = -1; x <= 1; x++)
+            for (int z = -1; z <= 1; z++)
+                CompleteNow(chunk + new Vector2Int(x, z));
+        }
+
+        Chunk BeginChunk(Vector2Int coordinate)
+        {
+            var chunk = new Chunk { root = new GameObject("Setor " + coordinate) };
+            chunk.root.transform.SetParent(environment.transform, false);
+            chunk.root.transform.localPosition = Offset(coordinate - originChunk);
+            chunk.root.SetActive(false);
+            var plan = new SchoolLayout(Seed, coordinate, CurrentStyle, ring, specialPlan);
+            chunk.steps = new SchoolBuilder(chunk.root.transform, plan, kit, Seed).BuildSteps().GetEnumerator();
+            chunks.Add(coordinate, chunk);
+            return chunk;
+        }
+
+        void CompleteNow(Vector2Int coordinate)
+        {
+            if (!chunks.TryGetValue(coordinate, out var chunk)) chunk = BeginChunk(coordinate);
+            if (chunk.ready) return;
+            while (chunk.steps.MoveNext()) { }
+            Finish(chunk);
+            if (building == chunk) building = null;
+        }
+
+        static void Finish(Chunk chunk)
+        {
+            chunk.steps.Dispose();
+            chunk.steps = null;
+            chunk.ready = true;
+            chunk.root.SetActive(true);
+        }
+
+        void Update()
+        {
+            if (!Started) return;
+            SchoolShift.Tick();
+            if (finaleActive) return;
+            if (rebuildPending && Time.time >= rebuildAt) RebuildNow();
+            TickStreaming();
+            CheckSpecialEntry();
+            var keyboard = Keyboard.current;
+            if (keyboard != null && keyboard.f3Key.wasPressedThisFrame) showHud = !showHud;
+            if (keyboard != null && keyboard.f5Key.wasPressedThisFrame && !TryRing() && !Busy)
+                Notice("Sino pausado: volte para o meio do corredor.");
+
+            // Congela o contador enquanto o jogador está numa sala ou no vão
+            // de uma porta; ao voltar, devolve o tempo parado e dá 1,5 s de
+            // folga antes do próximo toque.
+            bool safe = CanRing();
+            if (!safe)
+            {
+                if (!ringPaused) { ringPaused = true; ringPausedAt = Time.time; }
+            }
+            else if (ringPaused)
+            {
+                ringPaused = false;
+                nextRingAt += Time.time - ringPausedAt;
+                if (nextRingAt < Time.time + 1.5f) nextRingAt = Time.time + 1.5f;
+            }
+            if (!ringPaused && Time.time >= nextRingAt) TryRing();
+        }
+
+        // O sino só toca com o jogador no miolo de um corredor. Salas,
+        // paredes e vãos de porta ficam fora da faixa; como o corredor é
+        // imutável, o piso debaixo dele continua lá depois da redistribuição.
+        public bool CanRing()
+        {
+            if (player == null) return false;
+            return SchoolLayout.IsCorridorInterior(LayoutPosition(player.position));
+        }
+
+        // Caminho seguro usado pelo F5, pelo relógio e pelos testes.
+        public bool TryRing()
+        {
+            if (!Started || Busy || !CanRing()) return false;
+            RingNow();
+            return true;
+        }
+
+        // O sino toca agora, mas a reconstrução espera o dropout escuro subir.
+        // Assim o frame longo acontece com a tela já escura, e não no instante
+        // do toque. As portas fecham juntas para ninguém ficar dentro de um vão
+        // quando os blocos mudarem.
+        void RingNow()
+        {
+            ring++;
+            ringPaused = false;
+            ExpireSpecialRoomIfNeeded();
+            nextRingAt = Time.time + SchoolLayout.BellInterval(Seed, ring);
+            RollSpecialRoom();
+            foreach (var door in SchoolDoor.All) door.CloseImmediate();
+            SchoolShift.Begin(shiftIntensity);
+            SchoolShiftAudio.Play(player.position);
+            rebuildAt = Time.time + SchoolShift.RebuildDelay;
+            rebuildPending = true;
+            foreach (var bell in SchoolBell.All)
+                if (Vector3.Distance(bell.transform.position, player.position) < 90f)
+                    SchoolBellAudio.Ring(bell.transform.position);
+            Debug.Log($"[Escola] Sino {ring}: deslocamento iniciado.");
+        }
+
+        // ---- Sala bagunçada (Etapa 3) ------------------------------------
+
+        // Se o jogador viu a porta mas não entrou, a sala desaparece depois de
+        // algumas badaladas. Assim o sorteio volta a valer e ela pode nascer
+        // em outro lugar, em vez de ficar perdida para sempre.
+        void ExpireSpecialRoomIfNeeded()
+        {
+            if (!specialActive || specialEntered) return;
+            if (!SpecialRoomExpiredAt(specialSpawnRing, ring, false)) return;
+            Debug.Log($"[Escola] Sala bagunçada {specialPlan.Visit}/3 não foi visitada " +
+                      $"em {SpecialRoomLifetimeBells} sinos; desaparecendo.");
+            specialActive = false;
+            specialPlan = default;
+            specialRoomChunk = default;
+            specialDoorChunk = default;
+            specialSpawnRing = -1;
+            SchoolGuide.End();
+        }
+
+        // Sorteia a sala a cada badalada. O alvo é aparecer entre 2 e 4
+        // badaladas: 4%, 34%, 64% e garantia na quarta. As visitas seguintes
+        // começam um pouco mais altas (6% e 8%).
+        void RollSpecialRoom()
+        {
+            if (!specialSpawning) return;
+            if (visits >= 3 || finaleActive || specialActive) return;
+            bellsSinceFound++;
+            specialChance = SpecialChanceAt(visits, bellsSinceFound);
+            bool force = SpecialForcedAt(bellsSinceFound);
+            if (force) specialChance = 100f;
+            uint roll = WorldHash.Of(Seed + "/escola/bagunçada/" + ring + "/" + visits + "/" +
+                                     bellsSinceFound);
+            bool appear = force || roll % 100u < (uint)Mathf.RoundToInt(specialChance);
+            if (!appear)
+            {
+                specialPlan = default;
+                return;
+            }
+            if (!TryChooseSpecialPlan(out var plan))
+            {
+                specialPlan = default;
+                Debug.LogWarning("[Escola] Sala bagunçada sorteada, mas nenhum bloco livre no chunk.");
+                return;
+            }
+            ActivateSpecialPlan(plan);
+            Debug.Log($"[Escola] Sala bagunçada {plan.Visit}/3 no bloco " +
+                      $"{plan.BlockX},{plan.BlockZ} (lado {plan.Side}, badalada {bellsSinceFound}).");
+        }
+
+        // A rota da exploração só sorteia quando o jogador cruza para um chunk
+        // novo. Se já existe uma sala ativa (ou uma instância recém-visitada
+        // ainda carregada), nenhuma outra nasce.
+        void RollSpecialFromChunk(bool force = false)
+        {
+            if (!force && (!specialSpawning || !specialFromChunks)) return;
+            if (!Started || specialActive || finaleActive || visits >= 3) return;
+            if (SchoolSpecialRoom.Current != null) return;
+            if (!CanRing()) return;
+            if (!force && !ChunkSpecialAllowedAt(ring, lastChunkSpecialRing)) return;
+
+            chunksSinceChunkSpecial++;
+            float chance = SpecialChunkChanceAt(chunksSinceChunkSpecial);
+            if (!force)
+            {
+                uint roll = WorldHash.Of(Seed + "/escola/bagunçada/chunk/" +
+                                         CurrentChunk.x + "," + CurrentChunk.y + "/" +
+                                         visits + "/" + ring + "/" + chunksSinceChunkSpecial);
+                if (roll % 100u >= (uint)Mathf.RoundToInt(chance)) return;
+            }
+
+            if (!TryChooseSpecialPlan(CurrentChunk, out var plan))
+            {
+                Debug.LogWarning("[Escola] Sala bagunçada sorteada no chunk " + CurrentChunk +
+                                 ", mas nenhum bloco livre.");
+                return;
+            }
+            ActivateSpecialPlan(plan);
+            lastChunkSpecialRing = ring;
+            chunksSinceChunkSpecial = 0;
+            RebuildLoadedChunks();
+            Debug.Log($"[Escola] Sala bagunçada {plan.Visit}/3 surgiu explorando o chunk " +
+                      $"{CurrentChunk} no bloco {plan.BlockX},{plan.BlockZ} " +
+                      $"(lado {plan.Side}, {chance:F1}% por chunk).");
+        }
+
+        void ActivateSpecialPlan(SchoolLayout.SpecialPlan plan)
+        {
+            specialPlan = plan;
+            specialActive = true;
+            specialEntered = false;
+            specialSpawnRing = ring;
+            SetSpecialChunks(plan);
+        }
+
+        // Escolhe um bloco do chunk atual. Portas de salas normais que caírem
+        // no mesmo tile são descartadas pelo SchoolLayout; ainda assim,
+        // prefere blocos fechados para a sala "nascer" de uma parede.
+        bool TryChooseSpecialPlan(out SchoolLayout.SpecialPlan plan)
+        {
+            if (player == null) { plan = default; return false; }
+            Vector3 here = LayoutPosition(player.position);
+            return TryChooseSpecialPlan(SchoolLayout.ChunkOf(here.x, here.z), out plan);
+        }
+
+        bool TryChooseSpecialPlan(Vector2Int chunk, out SchoolLayout.SpecialPlan plan)
+        {
+            plan = default;
+            if (player == null || visits >= 3) return false;
+            Vector3 here = LayoutPosition(player.position);
+            var normalByChunk = new Dictionary<Vector2Int, SchoolLayout>();
+
+            SchoolLayout Normal(Vector2Int c)
+            {
+                if (!normalByChunk.TryGetValue(c, out var p))
+                {
+                    p = new SchoolLayout(Seed, c, CurrentStyle, ring);
+                    normalByChunk.Add(c, p);
+                }
+                return p;
+            }
+
+            bool NormalDoor(Vector2Int cell)
+            {
+                var c = SchoolLayout.ChunkOf(cell.x * SchoolLayout.Tile, cell.y * SchoolLayout.Tile);
+                foreach (var item in Normal(c).Items)
+                    if (item.Door &&
+                        SchoolLayout.CellOf(item.World.x, item.World.z) == cell) return true;
+                return false;
+            }
+
+            int firstBx = Mathf.FloorToInt((chunk.x * SchoolLayout.ChunkSize - 2f) /
+                                           SchoolLayout.ModuleSize);
+            int lastBx = Mathf.FloorToInt((chunk.x * SchoolLayout.ChunkSize +
+                                           SchoolLayout.ChunkSize - 2f) / SchoolLayout.ModuleSize);
+            int firstBz = Mathf.FloorToInt((chunk.y * SchoolLayout.ChunkSize - 2f) /
+                                           SchoolLayout.ModuleSize);
+            int lastBz = Mathf.FloorToInt((chunk.y * SchoolLayout.ChunkSize +
+                                           SchoolLayout.ChunkSize - 2f) / SchoolLayout.ModuleSize);
+            bool found = false;
+            int bestScore = int.MaxValue;
+            uint bestTie = uint.MaxValue;
+            int bestBx = 0, bestBz = 0, bestSide = 0, bestYaw = 0, bestCorridorYaw = 0;
+            Vector3 bestDoor = default;
+            Vector2 player2 = new Vector2(here.x, here.z);
+
+            for (int bx = firstBx; bx <= lastBx; bx++)
+            for (int bz = firstBz; bz <= lastBz; bz++)
+            {
+                if (SchoolLayout.ChunkOfBlock(bx, bz) != chunk) continue;
+                for (int side = 0; side < 4; side++)
+                {
+                    Vector3 door = SchoolLayout.BlockDoor(bx, bz, side,
+                                                         out int yaw, out int corridorYaw);
+                    Vector2Int cell = SchoolLayout.DoorCell(door, yaw);
+                    if (!SchoolLayout.IsOpen(cell.x, cell.y) ||
+                        SchoolLayout.IsCrossing(cell.x, cell.y)) continue;
+
+                    bool occupied = false;
+                    for (int other = 0; other < 4; other++)
+                    {
+                        Vector3 otherDoor = SchoolLayout.BlockDoor(bx, bz, other, out int otherYaw, out _);
+                        if (NormalDoor(SchoolLayout.DoorCell(otherDoor, otherYaw)))
+                        {
+                            occupied = true;
+                            break;
+                        }
+                    }
+
+                    Vector3 anchor = SchoolLayout.DoorAnchor(door, yaw);
+                    float distance = Vector2.Distance(player2, new Vector2(anchor.x, anchor.z));
+                    int score = (occupied ? 1000 : 0) + Mathf.RoundToInt(distance * 10f);
+                    uint tie = WorldHash.Of(Seed + ":especial:" + ring + ":" + visits + ":" +
+                                            bx + ":" + bz + ":" + side);
+                    if (found && (score > bestScore || score == bestScore && tie >= bestTie)) continue;
+                    found = true;
+                    bestScore = score;
+                    bestTie = tie;
+                    bestBx = bx; bestBz = bz; bestSide = side;
+                    bestYaw = yaw; bestCorridorYaw = corridorYaw; bestDoor = door;
+                }
+            }
+
+            if (!found) return false;
+            plan = new SchoolLayout.SpecialPlan(true, bestBx, bestBz, bestSide,
+                                                Mathf.Min(visits + 1, 3), bestDoor,
+                                                bestYaw, bestCorridorYaw);
+            return true;
+        }
+
+        void SetSpecialChunks(SchoolLayout.SpecialPlan plan)
+        {
+            specialRoomChunk = SchoolLayout.ChunkOfBlock(plan.BlockX, plan.BlockZ);
+            Vector2Int cell = SchoolLayout.DoorCell(plan.Door, plan.Yaw);
+            specialDoorChunk = SchoolLayout.ChunkOf(cell.x * SchoolLayout.Tile,
+                                                    cell.y * SchoolLayout.Tile);
+        }
+
+        // A sala pode cair num chunk que já foi construído enquanto o jogador
+        // se aproximava. Reconstruímos todos os chunks carregados: assim os
+        // vizinhos também aplicam a reserva dos quatro lados do bloco e nenhum
+        // deles mantém uma porta antiga para dentro da sala especial.
+        void RebuildLoadedChunks()
+        {
+            var loaded = new List<Vector2Int>(chunks.Keys);
+            foreach (var coordinate in loaded) RebuildChunk(coordinate);
+            Physics.SyncTransforms();
+        }
+
+        void RebuildChunk(Vector2Int coordinate)
+        {
+            if (!chunks.TryGetValue(coordinate, out var chunk)) return;
+            if (building == chunk) building = null;
+            Dispose(chunk);
+            chunks.Remove(coordinate);
+            CompleteNow(coordinate);
+        }
+
+        // Usado pelos testes de Play Mode para chegar direto aos três estados
+        // sem esperar o sino. O jogador nunca chama isto.
+        public bool DebugSpawnSpecialRoom()
+        {
+            if (!Started || visits >= 3 || finaleActive || specialActive) return false;
+            if (!TryChooseSpecialPlan(out var plan)) return false;
+            ActivateSpecialPlan(plan);
+            specialChance = 100f;
+            bellsSinceFound = 0;
+            Generate(Seed, LayoutPosition(player.position));
+            EnsureSafe();
+            Debug.Log($"[Escola] Depuração: sala bagunçada {plan.Visit}/3 no bloco " +
+                      $"{plan.BlockX},{plan.BlockZ} lado {plan.Side}.");
+            return true;
+        }
+
+        // Caminho de teste da rota da exploração: força o sorteio do chunk
+        // atual e respeita a regra de nunca existir duas salas ao mesmo tempo.
+        public bool DebugSpawnSpecialFromChunk()
+        {
+            if (!Started || visits >= 3 || finaleActive || specialActive) return false;
+            if (SchoolSpecialRoom.Current != null) return false;
+            if (!TryChooseSpecialPlan(CurrentChunk, out var plan)) return false;
+            ActivateSpecialPlan(plan);
+            lastChunkSpecialRing = ring;
+            chunksSinceChunkSpecial = 0;
+            RebuildLoadedChunks();
+            specialChance = 100f;
+            bellsSinceFound = 0;
+            Debug.Log($"[Escola] Depuração: sala bagunçada {plan.Visit}/3 pela exploração, " +
+                      $"bloco {plan.BlockX},{plan.BlockZ} lado {plan.Side}.");
+            return true;
+        }
+
+        public void DebugSetSpecialSpawning(bool enabled) => specialSpawning = enabled;
+
+        void CheckSpecialEntry()
+        {
+            if (!specialActive || specialEntered || Busy || player == null) return;
+            // A sala é sempre a sala_A (8 x 8 m); a porta fica na origem local.
+            Vector3 here = LayoutPosition(player.position);
+            Vector3 local = Quaternion.Euler(0f, -specialPlan.Yaw, 0f) * (here - specialPlan.Door);
+            bool inside = local.x > 1.05f && local.x < 7.55f &&
+                          local.z > -5.55f && local.z < 1.55f;
+            if (inside) EnterSpecialRoom();
+        }
+
+        void EnterSpecialRoom()
+        {
+            if (!specialActive || specialEntered || finaleActive) return;
+            specialEntered = true;
+            specialActive = false;
+            specialPlan = default;
+            specialSpawnRing = -1;
+            visits++;
+            if (SchoolSpecialRoom.Current != null) SchoolSpecialRoom.Current.MarkEntered();
+            SchoolGuide.End();
+            Debug.Log($"[Escola] Sala bagunçada: visita {visits}/3.");
+            if (visits >= 3)
+            {
+                StartCoroutine(Finale());
+                return;
+            }
+            bellsSinceFound = 0;
+            specialChance = SpecialChanceAt(visits, 1);
+        }
+
+        IEnumerator Finale()
+        {
+            finaleActive = true;
+            var walker = player != null ? player.GetComponent<FirstPersonWalker>() : null;
+            if (walker != null) walker.InputLocked = true;
+            SchoolGuide.End();
+            SchoolShift.Begin(1.5f, 3.4f);
+            SchoolShiftAudio.Play(player.position);
+            for (int i = 0; i < 5; i++)
+            {
+                SchoolBellAudio.Ring(player.position, .55f, .74f + i * .018f);
+                yield return new WaitForSeconds(.34f);
+            }
+            yield return new WaitForSeconds(.15f);
+            if (!PhaseTransition.Go(nextPhase, Color.black))
+            {
+                Debug.LogError("Escola: não foi possível carregar a próxima fase: " +
+                               (nextPhase != null ? nextPhase.ToString() : "null"));
+                if (walker != null) walker.InputLocked = false;
+                finaleActive = false;
+                // Deixa a terceira visita acontecer de novo quando a próxima
+                // cena estiver configurada, em vez de travar a fase.
+                visits = 2;
+                bellsSinceFound = 0;
+                specialChance = SpecialChanceAt(visits, 1);
+            }
+        }
+
+        void RebuildNow()
+        {
+            rebuildPending = false;
+            float started = Time.realtimeSinceStartup;
+            Generate(Seed, LayoutPosition(player.position));
+            EnsureSafe();
+            LastRebuildMilliseconds = (Time.realtimeSinceStartup - started) * 1000f;
+            Debug.Log($"[Escola] Sino {ring}: rebuild {LastRebuildMilliseconds:F0} ms.");
+        }
+
+        // Rede de segurança para um toque forçado (build antigo ou teletransporte):
+        // se a reconstrução pegou o jogador dentro de um bloco ou abaixo do piso,
+        // devolve-o ao eixo do corredor mais próximo.
+        void EnsureSafe()
+        {
+            Vector3 feet = LayoutPosition(player.position);
+            bool insideBlock = SchoolLayout.DistanceToCorridorAxis(feet.x, feet.z) > 1.55f;
+            if (feet.y > -1f && !insideBlock) return;
+
+            float half = SchoolLayout.ModuleSize * .5f;
+            float dx = Mathf.Abs(Mathf.Repeat(feet.x + half, SchoolLayout.ModuleSize) - half);
+            float dz = Mathf.Abs(Mathf.Repeat(feet.z + half, SchoolLayout.ModuleSize) - half);
+            Vector3 target = dx <= dz
+                ? new Vector3(Mathf.Round(feet.x / SchoolLayout.ModuleSize) * SchoolLayout.ModuleSize, .1f, feet.z)
+                : new Vector3(feet.x, .1f, Mathf.Round(feet.z / SchoolLayout.ModuleSize) * SchoolLayout.ModuleSize);
+
+            var controller = player.GetComponent<CharacterController>();
+            bool collision = controller != null && controller.enabled;
+            if (collision) controller.enabled = false;
+            player.position = LayoutToWorld(target);
+            if (collision) controller.enabled = true;
+            Physics.SyncTransforms();
+            Debug.LogWarning($"[Escola] Sino {ring}: jogador estava fora do corredor ({feet:F2}); reposicionado.");
+        }
+
+        void Notice(string text)
+        {
+            notice = text;
+            noticeUntil = Time.time + 2.5f;
+        }
+
+        void TickStreaming()
+        {
+            Vector3 feet = transform.InverseTransformPoint(player.position);
+            Vector2Int local = SchoolLayout.ChunkOf(feet.x, feet.z);
+            Vector2Int chunk = originChunk + local;
+            bool enteredChunk = chunk != CurrentChunk;
+            if (enteredChunk) RefreshWanted(chunk);
+            // A exploração normal também pode revelar a sala especial. O
+            // sorteio só acontece na troca de chunk e fica bloqueado durante
+            // o rebuild do sino para não duplicar a chance do mesmo toque.
+            if (enteredChunk && !Busy) RollSpecialFromChunk();
+            CompleteNow(chunk);
+            FinishAhead(feet, chunk);
+            if (Mathf.Abs(local.x) > RebaseChunks || Mathf.Abs(local.y) > RebaseChunks) Rebase(local);
+
+            while (building == null && wanted.Count > 0)
+            {
+                Vector2Int next = wanted[0];
+                wanted.RemoveAt(0);
+                if (!chunks.ContainsKey(next)) building = BeginChunk(next);
+            }
+            if (building == null) return;
+            for (int step = 0; step < StepsPerFrame; step++)
+            {
+                if (building.steps.MoveNext()) continue;
+                Finish(building);
+                building = null;
+                break;
+            }
+        }
+
+        // A chunk the player can reach within 10 m is finished now, floor and
+        // all, so no corridor edge is ever walked into empty.
+        void FinishAhead(Vector3 feet, Vector2Int chunk)
+        {
+            float dx = feet.x - (chunk.x - originChunk.x) * SchoolLayout.ChunkSize;
+            float dz = feet.z - (chunk.y - originChunk.y) * SchoolLayout.ChunkSize;
+            int x0 = dx + SchoolLayout.HalfChunk < AheadDistance ? -1 : 0;
+            int x1 = SchoolLayout.HalfChunk - dx < AheadDistance ? 1 : 0;
+            int z0 = dz + SchoolLayout.HalfChunk < AheadDistance ? -1 : 0;
+            int z1 = SchoolLayout.HalfChunk - dz < AheadDistance ? 1 : 0;
+            for (int x = x0; x <= x1; x++)
+            for (int z = z0; z <= z1; z++)
+                if (x != 0 || z != 0) CompleteNow(chunk + new Vector2Int(x, z));
+        }
+
+        void RefreshWanted(Vector2Int center)
+        {
+            CurrentChunk = center;
+            wanted.Clear();
+            var far = new List<Vector2Int>();
+            foreach (var key in chunks.Keys)
+            {
+                bool pinned = specialActive &&
+                              (key == specialRoomChunk || key == specialDoorChunk);
+                if (!pinned &&
+                    (Mathf.Abs(key.x - center.x) > ViewRadius ||
+                     Mathf.Abs(key.y - center.y) > ViewRadius)) far.Add(key);
+            }
+            foreach (var key in far)
+            {
+                if (building == chunks[key]) building = null;
+                Dispose(chunks[key]);
+                chunks.Remove(key);
+            }
+            for (int x = -ViewRadius; x <= ViewRadius; x++)
+            for (int z = -ViewRadius; z <= ViewRadius; z++)
+            {
+                var key = center + new Vector2Int(x, z);
+                if (!chunks.ContainsKey(key)) wanted.Add(key);
+            }
+            wanted.Sort((a, b) => (a - center).sqrMagnitude.CompareTo((b - center).sqrMagnitude));
+        }
+
+        // Keeps coordinates small on long walks: shifts the school back under
+        // the player instead of letting positions grow.
+        void Rebase(Vector2Int delta)
+        {
+            Vector3 shift = Offset(delta);
+            var controller = player.GetComponent<CharacterController>();
+            bool collision = controller != null && controller.enabled;
+            if (collision) controller.enabled = false;
+            player.position -= transform.TransformVector(shift);
+            foreach (var chunk in chunks.Values) chunk.root.transform.localPosition -= shift;
+            originChunk += delta;
+            if (collision) controller.enabled = true;
+            Physics.SyncTransforms();
+        }
+
+        static void Dispose(Chunk chunk)
+        {
+            chunk.steps?.Dispose();
+            if (chunk.root != null) { chunk.root.SetActive(false); Destroy(chunk.root); }
+        }
+
+        // ---- Plan coordinates --------------------------------------------
+
+        public static Vector3 Offset(Vector2Int chunk) =>
+            new Vector3(chunk.x * SchoolLayout.ChunkSize, 0f, chunk.y * SchoolLayout.ChunkSize);
+
+        public Vector3 LayoutPosition(Vector3 world) => transform.InverseTransformPoint(world) + Offset(originChunk);
+        public Vector3 LayoutToWorld(Vector3 layout) => transform.TransformPoint(layout - Offset(originChunk));
+        public bool IsChunkReady(Vector2Int chunk) => chunks.TryGetValue(chunk, out var ready) && ready.ready;
+
+        // ---- Debug ------------------------------------------------------
+
+        void OnGUI()
+        {
+            if (!Started || !showHud) return;
+            if (hudStyle == null)
+                hudStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, normal = { textColor = new Color(.75f, .9f, .72f) } };
+            Vector3 here = LayoutPosition(player.position);
+            Vector2Int cell = SchoolLayout.CellOf(here.x, here.z);
+            string bell = ringPaused ? "sino pausado (volte ao eixo do corredor)"
+                                     : $"próximo em {NextRingIn:F0} s";
+            string rebuild = LastRebuildMilliseconds > 0f ? $"{LastRebuildMilliseconds:F0} ms" : "—";
+            int rampProgress = chunksSinceChunkSpecial <= 0 ? 0 :
+                ((chunksSinceChunkSpecial - 1) % SpecialChunkStepChunks) + 1;
+            string chunkRoute;
+            if (ring < SpecialChunkMinRing)
+                chunkRoute = "após 1º sino";
+            else if (!ChunkSpecialAllowedAt(ring, lastChunkSpecialRing))
+            {
+                int wait = SpecialChunkCooldownBells - (ring - lastChunkSpecialRing);
+                chunkRoute = $"próximo em {wait} sino{(wait == 1 ? "" : "s")}";
+            }
+            else if (ChunkSpecialChance >= SpecialChunkChanceMax)
+                chunkRoute = "máx";
+            else
+                chunkRoute = $"{rampProgress}/{SpecialChunkStepChunks} p/ " +
+                             $"+{SpecialChunkChanceStep:F1}%";
+            string special = finaleActive ? "final" :
+                specialActive ? $"sala especial {specialPlan.Visit}/3 " +
+                    $"(some em {SpecialRoomBellsLeft} sino{(SpecialRoomBellsLeft == 1 ? "" : "s")})" :
+                $"bagunçada sino {specialChance:F0}% ({bellsSinceFound}/{SpecialPityBells})  " +
+                $"chunk {ChunkSpecialChance:F1}% ({chunkRoute})";
+            string extra = notice != null && Time.time < noticeUntil ? "\n" + notice : "";
+            GUI.Label(new Rect(10, 10, 720, 180),
+                $"ESCOLA  seed {Seed}  estilo {CurrentStyle}  sino {ring} ({bell})\n" +
+                $"célula {cell.x},{cell.y}   chunk {CurrentChunk.x},{CurrentChunk.y}   carregados {chunks.Count}   rebuild {rebuild}\n" +
+                $"visitas {visits}/3   {special}   ({here.x:F1}, {here.z:F1})   F3 esconde o HUD" + extra, hudStyle);
+        }
+
+        void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+            SchoolGuide.End();
+            SchoolShift.Reset();
+            foreach (var chunk in chunks.Values) Dispose(chunk);
+            chunks.Clear();
+        }
+    }
+}

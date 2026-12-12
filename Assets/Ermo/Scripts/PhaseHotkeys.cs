@@ -6,12 +6,14 @@ using UnityEngine.SceneManagement;
 namespace Ermo
 {
     // Development shortcuts available in every phase: 1 = sítios, 2 = balneário,
-    // 3 = atacarejo. The balneário is additive to the sítios, so entering it
-    // from the atacarejo first loads the sítios and then uses its water passage.
+    // 3 = atacarejo, 4 = escola. The balneário is additive to the sítios, so
+    // entering it from the atacarejo first loads the sítios and then uses its
+    // water passage.
     public sealed class PhaseHotkeys : MonoBehaviour
     {
         private const string Sitios = "Assets/Ermo/Scenes/Sitios.unity";
         private const string Atacarejo = AtacarejoWorld.ScenePath;
+        private const string Escola = SchoolWorld.ScenePath;
         private static bool pendingBalnearioEntry;
         private FirstPersonWalker walker;
 
@@ -19,11 +21,13 @@ namespace Ermo
 
         private void Update()
         {
-            if (walker == null || walker.MenuOpen || PhaseTransition.Busy || Keyboard.current == null) return;
+            if (walker == null || walker.MenuOpen || walker.InputLocked ||
+                PhaseTransition.Busy || Keyboard.current == null) return;
             var keyboard = Keyboard.current;
             if (Pressed(keyboard.digit1Key, keyboard.numpad1Key)) Load(Sitios);
             else if (Pressed(keyboard.digit2Key, keyboard.numpad2Key)) EnterBalneario();
             else if (Pressed(keyboard.digit3Key, keyboard.numpad3Key)) Load(Atacarejo);
+            else if (Pressed(keyboard.digit4Key, keyboard.numpad4Key)) Load(Escola);
         }
 
         private void EnterBalneario()

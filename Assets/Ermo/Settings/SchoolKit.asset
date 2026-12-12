@@ -1,0 +1,32 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5c401000000000000000000000000003, type: 3}
+  m_Name: SchoolKit
+  m_EditorClassIdentifier: 
+  corredorA: {fileID: 5024081868527031448, guid: e797793698fbc5ab087eff7def43e3be, type: 3}
+  corredorB: {fileID: 1222428354526850201, guid: 2b0a7d4bdf8434f319df842db244794d, type: 3}
+  corredorC: {fileID: 3843042976969667118, guid: 67e625a0fbc9af9c183bba36f8e0d029, type: 3}
+  corredorAPorta: {fileID: 6048305247028581013, guid: 0802fa5aa4fa89f26a64ff16c2ba2613, type: 3}
+  corredorBPorta: {fileID: 5632346294329377455, guid: 445d33b2347b9105f8f383440afcb2c6, type: 3}
+  corredorCPorta: {fileID: 6921806473124989652, guid: a97e3d6184a242927998cf02e15a9def, type: 3}
+  cruzamentoA: {fileID: 7125910941161512001, guid: 8a7e556ad4d6ca834ab3b75f5cdb2ca5, type: 3}
+  cruzamentoB: {fileID: 4128481251332888612, guid: ae48e71367d62f7e78c0fe8c6768b2f3, type: 3}
+  cruzamentoC: {fileID: 2581543411108701219, guid: e2d4f9cc555e52f56ab3a1fd17206622, type: 3}
+  salaA: {fileID: 4491246882858328490, guid: 69b96cb918fa362c59a383e5263cadd5, type: 3}
+  salaB: {fileID: 8838917598751976923, guid: a16f6d6cb543eb22b95562880582734c, type: 3}
+  porta: {fileID: 5884851541570635560, guid: f882056e4a9859ef9a4b7f2aa4644dce, type: 3}
+  marcoSala: {fileID: 289449779466653770, guid: 43f4deed5dd1a6ed78466e8686ed5c6f, type: 3}
+  sino: {fileID: 344918227549073260, guid: 68ac77cfaba71f2f8b2d995926437524, type: 3}
+  mesaAluno: {fileID: 4852191162846540721, guid: 837d6942ce22c9f1585e66f9360cd56a, type: 3}
+  cadeiraAluno: {fileID: 956108554097773171, guid: 626a4bec7c9809655936746ef8bc8d57, type: 3}
+  mesaProfessor: {fileID: 1528555940635780900, guid: 647fb6c895e2ec4c090e120c63ac75b1, type: 3}
+  mesaSecretaria: {fileID: 4402372996100242972, guid: b3890ac70006b0ccdb5ce1a25783b1c4, type: 3}

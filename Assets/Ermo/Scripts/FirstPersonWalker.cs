@@ -7,6 +7,9 @@ namespace Ermo
     public sealed class FirstPersonWalker : MonoBehaviour
     {
         public bool MenuOpen { get; set; }
+        // Usado pelo final da escola: a náusea toma a tela, mas o jogador não
+        // pode continuar andando durante a transição.
+        public bool InputLocked { get; set; }
         public bool ReducedMotion => false;
         public Camera View { get; private set; }
         public Transform ViewOrientation { get; private set; }
@@ -47,6 +50,7 @@ namespace Ermo
             var phaseHotkeys = gameObject.AddComponent<PhaseHotkeys>();
             phaseHotkeys.Initialize(this);
             yaw = 0; pitch = 30;
+            InputLocked = false;
             wakeStartedAt = Time.unscaledTime;
             ViewOrientation.localPosition = Vector3.up * 1.12f;
             ViewOrientation.localRotation = Quaternion.Euler(pitch, 0, 0);
@@ -81,7 +85,7 @@ namespace Ermo
             }
 
             var keyboard = Keyboard.current; var mouse = Mouse.current;
-            if (keyboard == null || MenuOpen || Cursor.lockState != CursorLockMode.Locked) return;
+            if (keyboard == null || MenuOpen || InputLocked || Cursor.lockState != CursorLockMode.Locked) return;
             if (TraversalActive && TraversalLocksLook) return;
             Vector2 delta = mouse != null ? mouse.delta.ReadValue() * .075f : Vector2.zero;
             LookDeltaDegrees = delta;

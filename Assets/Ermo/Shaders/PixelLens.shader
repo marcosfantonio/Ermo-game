@@ -20,6 +20,10 @@ Shader "Ermo/Pixel Lens"
             float _ChromaNoise, _WhiteClip, _EdgeSoftness, _FocusBlur, _CaptureFrame;
             float3 _WhiteBalance;
             float _WaterImmersion, _WaterWetness, _WaterEffectTime, _WaterSplash;
+            // Deslocamento do sino da escola: valores globais escritos por
+            // SchoolShift. Ficam fora do material para a fase não precisar
+            // conhecer o PixelDisplay.
+            float _ErmoShiftAmount, _ErmoShiftPhase, _ErmoShiftFlash, _ErmoShiftRoll;
             struct Attributes { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
             struct Varyings { float4 vertex : SV_POSITION; float2 uv : TEXCOORD0; };
             Varyings Vert(Attributes input)
@@ -27,6 +31,38 @@ Shader "Ermo/Pixel Lens"
                 Varyings output; output.vertex = UnityObjectToClipPos(input.vertex); output.uv = input.uv; return output;
             }
             float Hash(float2 p) { return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453); }
+            // Warp do sino: rolagem curta, onda radial, rasgos horizontais e
+            // um leve balanço vertical. Some por completo quando o shift = 0.
+            float2 ShiftUV(float2 uv)
+            {
+                if (_ErmoShiftAmount <= .001 && _ErmoShiftFlash <= .001) return uv;
+                float2 p = uv*2-1;
+                float roll = _ErmoShiftRoll;
+                float c = cos(roll), s = sin(roll);
+                p = float2(p.x*c-p.y*s, p.x*s+p.y*c);
+                float r = length(p);
+                p += p/max(r,.0001)*sin(r*16-_ErmoShiftPhase*9)*.018*_ErmoShiftAmount;
+                float row = floor(uv.y*90);
+                float tear = Hash(float2(row,floor(_ErmoShiftPhase*18)));
+                p.x += (tear-.5)*.05*step(.84,tear)*_ErmoShiftAmount;
+                p.y += sin(uv.x*9+_ErmoShiftPhase*2.3)*.006*_ErmoShiftAmount;
+                return .5+.5*p;
+            }
+            // Grade do sino: dessatura, separa verde/magenta e fecha a vinheta;
+            // o flash escuro cobre a reconstrução dos chunks.
+            float3 ShiftGrade(float3 color, float2 uv)
+            {
+                if (_ErmoShiftAmount <= .001 && _ErmoShiftFlash <= .001) return color;
+                float luma = dot(color,float3(.299,.587,.114));
+                color = lerp(color,luma.xxx,.45*_ErmoShiftAmount);
+                color = (color-.5)*(1+.30*_ErmoShiftAmount)+.5;
+                color.g *= 1+.08*_ErmoShiftAmount;
+                color.r *= 1-.06*_ErmoShiftAmount;
+                float2 q = uv*2-1;
+                color *= 1-smoothstep(.25,1.7,dot(q,q))*.45*_ErmoShiftAmount;
+                color = lerp(color,float3(.004,.006,.005),_ErmoShiftFlash);
+                return color;
+            }
             float3 LensDrop(float2 uv)
             {
                 float2 grid = float2(7,5);
@@ -72,7 +108,7 @@ Shader "Ermo/Pixel Lens"
                 float3 drop = LensDrop(sensorUV);
                 uv += drop.xy;
                 uv += float2(sin(sensorUV.y*31+_WaterEffectTime*8),cos(sensorUV.x*27-_WaterEffectTime*7))*.012*_WaterSplash;
-                float2 shift = p*r*abs(_MainTex_TexelSize.xy)*_Chromatic;
+                float2 shift = p*r*abs(_MainTex_TexelSize.xy)*(_Chromatic+_ErmoShiftAmount*2.2);
                 float3 color = tex2D(_MainTex,SafeUV(uv)).rgb;
                 color.r = tex2D(_MainTex,SafeUV(uv+shift)).r;
                 color.b = tex2D(_MainTex,SafeUV(uv-shift)).b;
@@ -101,6 +137,7 @@ Shader "Ermo/Pixel Lens"
                 float2 pixel = abs(_MainTex_TexelSize.xy);
                 float2 coord = floor(input.uv*_MainTex_TexelSize.zw);
                 if (_Strength <= 0) return half4(tex2D(_MainTex,SafeUV(input.uv)).rgb,1);
+                input.uv = ShiftUV(input.uv);
                 if (_FoundFootage > .5 && _LegacyVhs < .5)
                 {
                     // Optical barrel distortion and restrained radial chromatic
@@ -157,7 +194,7 @@ Shader "Ermo/Pixel Lens"
                     float3 drop = LensDrop(input.uv);
                     grade = lerp(grade,grade*.88+float3(.075,.085,.09),drop.z*.45);
                     grade += _WaterSplash*.035;
-                    return half4(GammaToLinearSpace(saturate(grade)),1);
+                    return half4(GammaToLinearSpace(saturate(ShiftGrade(grade,input.uv))),1);
                 }
                 if (_LegacyVhs > .5)
                 {
@@ -177,7 +214,7 @@ Shader "Ermo/Pixel Lens"
                     color += (Hash(coord+float2(frame*17,frame*3))-.5)*.055*_TapeStrength;
                     float2 edge = input.uv*(1-input.uv);
                     color *= lerp(1,.91+smoothstep(0,.12,sqrt(edge.x*edge.y))*.09,_TapeStrength);
-                    return half4(saturate(color),1);
+                    return half4(saturate(ShiftGrade(color,input.uv)),1);
                 }
                 // Port of memory_optics.gdshader: 640x360 before integer upscale.
                 float2 p = input.uv*2-1;
@@ -198,7 +235,7 @@ Shader "Ermo/Pixel Lens"
                 float pattern = fmod(coord.x,2)+2*fmod(coord.y,2);
                 color += (pattern/3-.5)*_Dither/31*_Strength;
                 color *= 1-smoothstep(.3,1.8,r)*_Vignette*_Strength;
-                return half4(color,1);
+                return half4(ShiftGrade(color,input.uv),1);
             }
             ENDHLSL
         }
@@ -214,6 +251,7 @@ Shader "Ermo/Pixel Lens"
             float4 _MainTex_TexelSize;
             float _DigitalCompression, _FlatQuantization, _DetailQuantization, _ChromaSubsampling;
             float _TemporalLoss, _CameraMotion, _HistoryValid;
+            float _ErmoShiftAmount, _ErmoShiftBypass;
             struct Attributes { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
             struct Varyings { float4 vertex : SV_POSITION; float2 uv : TEXCOORD0; };
             Varyings Vert(Attributes input)
@@ -225,6 +263,9 @@ Shader "Ermo/Pixel Lens"
             float Luma(float3 color) { return dot(color,float3(.299,.587,.114)); }
             half4 Compress(Varyings input) : SV_Target
             {
+                // Durante o dropout do sino a compressão só levantaria os pretos;
+                // o frame escuro precisa sair inteiro para cobrir o rebuild.
+                if (_ErmoShiftBypass > .5) return tex2D(_MainTex,SafeUV(input.uv));
                 if (_DigitalCompression <= 0) return tex2D(_MainTex,SafeUV(input.uv));
                 float2 pixel = abs(_MainTex_TexelSize.xy);
                 float2 coord = floor(input.uv*_MainTex_TexelSize.zw);
@@ -244,6 +285,9 @@ Shader "Ermo/Pixel Lens"
                 if (_HistoryValid > .5) previous = LinearToGammaSpace(max(tex2D(_HistoryTex,SafeUV(input.uv)).rgb,0));
                 float difference = abs(y-Luma(previous));
                 float motion = saturate(_CameraMotion+difference*8)*_HistoryValid;
+                // O codec não deve arrastar o frame anterior para dentro do
+                // deslocamento; sem histórico, a troca de salas lê limpa.
+                motion *= saturate(1-_ErmoShiftAmount*2);
                 float quantum = max(.001,lerp(_FlatQuantization,_DetailQuantization,detail)*(1+motion*.65));
                 // Only retain low-amplitude residuals. Reject cuts/occlusions;
                 // this is codec detail loss, not a long-exposure ghost overlay.
