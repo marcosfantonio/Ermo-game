@@ -1,0 +1,1486 @@
+{
+  "assets": [
+    {
+      "file": "corredor_A",
+      "prefab": "CorredorA",
+      "folder": "Corredor",
+      "kind": "corredor",
+      "door": false,
+      "style": "A",
+      "materials": [
+        "branco_parede",
+        "piso_brilhante",
+        "forro",
+        "luz",
+        "rodape_azul"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        -2.0,
+        -0.1,
+        -2.0
+      ],
+      "max": [
+        2.0,
+        3.1,
+        2.0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            -0.05,
+            0
+          ],
+          "size": [
+            4,
+            0.1,
+            4
+          ]
+        },
+        {
+          "center": [
+            -1.75,
+            1.5,
+            0
+          ],
+          "size": [
+            0.5,
+            3.0,
+            4
+          ]
+        },
+        {
+          "center": [
+            1.75,
+            1.5,
+            0
+          ],
+          "size": [
+            0.5,
+            3.0,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "file": "corredor_A_porta",
+      "prefab": "CorredorAPorta",
+      "folder": "Corredor",
+      "kind": "corredor",
+      "door": true,
+      "style": "A",
+      "materials": [
+        "branco_parede",
+        "piso_brilhante",
+        "forro",
+        "luz",
+        "rodape_azul",
+        "marco"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        -2.0,
+        -0.1,
+        -2.0
+      ],
+      "max": [
+        2.0,
+        3.1,
+        2.0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            -0.05,
+            0
+          ],
+          "size": [
+            4,
+            0.1,
+            4
+          ]
+        },
+        {
+          "center": [
+            -1.75,
+            1.5,
+            0
+          ],
+          "size": [
+            0.5,
+            3.0,
+            4
+          ]
+        },
+        {
+          "center": [
+            1.75,
+            1.5,
+            -1.3
+          ],
+          "size": [
+            0.5,
+            3.0,
+            1.4
+          ]
+        },
+        {
+          "center": [
+            1.75,
+            1.5,
+            1.3
+          ],
+          "size": [
+            0.5,
+            3.0,
+            1.4
+          ]
+        },
+        {
+          "center": [
+            1.75,
+            2.63,
+            0
+          ],
+          "size": [
+            0.5,
+            0.74,
+            1.2
+          ]
+        }
+      ]
+    },
+    {
+      "file": "corredor_B",
+      "prefab": "CorredorB",
+      "folder": "Corredor",
+      "kind": "corredor",
+      "door": false,
+      "style": "B",
+      "materials": [
+        "branco_parede",
+        "piso_bege",
+        "piso_bege2",
+        "telhado",
+        "viga",
+        "luz",
+        "verde_parede",
+        "verde_porta"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        -2.0,
+        -0.1,
+        -2.0
+      ],
+      "max": [
+        2.0,
+        3.5,
+        2.0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            -0.05,
+            0
+          ],
+          "size": [
+            4,
+            0.1,
+            4
+          ]
+        },
+        {
+          "center": [
+            -1.75,
+            1.7,
+            0
+          ],
+          "size": [
+            0.5,
+            3.4,
+            4
+          ]
+        },
+        {
+          "center": [
+            1.75,
+            1.7,
+            0
+          ],
+          "size": [
+            0.5,
+            3.4,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "file": "corredor_B_porta",
+      "prefab": "CorredorBPorta",
+      "folder": "Corredor",
+      "kind": "corredor",
+      "door": true,
+      "style": "B",
+      "materials": [
+        "branco_parede",
+        "piso_bege",
+        "piso_bege2",
+        "telhado",
+        "viga",
+        "luz",
+        "verde_parede",
+        "marco",
+        "verde_porta"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        -2.0,
+        -0.1,
+        -2.0
+      ],
+      "max": [
+        2.0,
+        3.5,
+        2.0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            -0.05,
+            0
+          ],
+          "size": [
+            4,
+            0.1,
+            4
+          ]
+        },
+        {
+          "center": [
+            -1.75,
+            1.7,
+            0
+          ],
+          "size": [
+            0.5,
+            3.4,
+            4
+          ]
+        },
+        {
+          "center": [
+            1.75,
+            1.7,
+            -1.3
+          ],
+          "size": [
+            0.5,
+            3.4,
+            1.4
+          ]
+        },
+        {
+          "center": [
+            1.75,
+            1.7,
+            1.3
+          ],
+          "size": [
+            0.5,
+            3.4,
+            1.4
+          ]
+        },
+        {
+          "center": [
+            1.75,
+            2.83,
+            0
+          ],
+          "size": [
+            0.5,
+            1.14,
+            1.2
+          ]
+        }
+      ]
+    },
+    {
+      "file": "corredor_C",
+      "prefab": "CorredorC",
+      "folder": "Corredor",
+      "kind": "corredor",
+      "door": false,
+      "style": "C",
+      "materials": [
+        "azulejo",
+        "granito1",
+        "granito2",
+        "forro_pvc",
+        "luz",
+        "azulejo_azul",
+        "branco_parede",
+        "vidro"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        -2.0,
+        -0.1,
+        -2.0
+      ],
+      "max": [
+        2.0,
+        3.3,
+        2.0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            -0.05,
+            0
+          ],
+          "size": [
+            4,
+            0.1,
+            4
+          ]
+        },
+        {
+          "center": [
+            -1.75,
+            1.6,
+            0
+          ],
+          "size": [
+            0.5,
+            3.2,
+            4
+          ]
+        },
+        {
+          "center": [
+            1.75,
+            1.6,
+            0
+          ],
+          "size": [
+            0.5,
+            3.2,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "file": "corredor_C_porta",
+      "prefab": "CorredorCPorta",
+      "folder": "Corredor",
+      "kind": "corredor",
+      "door": true,
+      "style": "C",
+      "materials": [
+        "azulejo",
+        "granito1",
+        "granito2",
+        "forro_pvc",
+        "luz",
+        "azulejo_azul",
+        "branco_parede",
+        "marco",
+        "vidro"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        -2.0,
+        -0.1,
+        -2.0
+      ],
+      "max": [
+        2.0,
+        3.3,
+        2.0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            -0.05,
+            0
+          ],
+          "size": [
+            4,
+            0.1,
+            4
+          ]
+        },
+        {
+          "center": [
+            -1.75,
+            1.6,
+            0
+          ],
+          "size": [
+            0.5,
+            3.2,
+            4
+          ]
+        },
+        {
+          "center": [
+            1.75,
+            1.6,
+            -1.3
+          ],
+          "size": [
+            0.5,
+            3.2,
+            1.4
+          ]
+        },
+        {
+          "center": [
+            1.75,
+            1.6,
+            1.3
+          ],
+          "size": [
+            0.5,
+            3.2,
+            1.4
+          ]
+        },
+        {
+          "center": [
+            1.75,
+            2.73,
+            0
+          ],
+          "size": [
+            0.5,
+            0.94,
+            1.2
+          ]
+        }
+      ]
+    },
+    {
+      "file": "cruzamento_A",
+      "prefab": "CruzamentoA",
+      "folder": "Cruzamento",
+      "kind": "cruzamento",
+      "door": false,
+      "style": "A",
+      "materials": [
+        "branco_parede",
+        "piso_brilhante",
+        "forro",
+        "luz",
+        "rodape_azul"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        -2.0,
+        -0.1,
+        -2.0
+      ],
+      "max": [
+        2.0,
+        3.1,
+        2.0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            -0.05,
+            0
+          ],
+          "size": [
+            4,
+            0.1,
+            4
+          ]
+        },
+        {
+          "center": [
+            -1.75,
+            1.5,
+            -1.75
+          ],
+          "size": [
+            0.5,
+            3.0,
+            0.5
+          ]
+        },
+        {
+          "center": [
+            1.75,
+            1.5,
+            -1.75
+          ],
+          "size": [
+            0.5,
+            3.0,
+            0.5
+          ]
+        },
+        {
+          "center": [
+            -1.75,
+            1.5,
+            1.75
+          ],
+          "size": [
+            0.5,
+            3.0,
+            0.5
+          ]
+        },
+        {
+          "center": [
+            1.75,
+            1.5,
+            1.75
+          ],
+          "size": [
+            0.5,
+            3.0,
+            0.5
+          ]
+        }
+      ]
+    },
+    {
+      "file": "cruzamento_B",
+      "prefab": "CruzamentoB",
+      "folder": "Cruzamento",
+      "kind": "cruzamento",
+      "door": false,
+      "style": "B",
+      "materials": [
+        "branco_parede",
+        "piso_bege",
+        "piso_bege2",
+        "telhado",
+        "viga",
+        "luz",
+        "verde_parede"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        -2.0,
+        -0.1,
+        -2.0
+      ],
+      "max": [
+        2.0,
+        3.5,
+        2.0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            -0.05,
+            0
+          ],
+          "size": [
+            4,
+            0.1,
+            4
+          ]
+        },
+        {
+          "center": [
+            -1.75,
+            1.7,
+            -1.75
+          ],
+          "size": [
+            0.5,
+            3.4,
+            0.5
+          ]
+        },
+        {
+          "center": [
+            1.75,
+            1.7,
+            -1.75
+          ],
+          "size": [
+            0.5,
+            3.4,
+            0.5
+          ]
+        },
+        {
+          "center": [
+            -1.75,
+            1.7,
+            1.75
+          ],
+          "size": [
+            0.5,
+            3.4,
+            0.5
+          ]
+        },
+        {
+          "center": [
+            1.75,
+            1.7,
+            1.75
+          ],
+          "size": [
+            0.5,
+            3.4,
+            0.5
+          ]
+        }
+      ]
+    },
+    {
+      "file": "cruzamento_C",
+      "prefab": "CruzamentoC",
+      "folder": "Cruzamento",
+      "kind": "cruzamento",
+      "door": false,
+      "style": "C",
+      "materials": [
+        "azulejo",
+        "granito1",
+        "granito2",
+        "forro_pvc",
+        "luz",
+        "azulejo_azul",
+        "branco_parede"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        -2.0,
+        -0.1,
+        -2.0
+      ],
+      "max": [
+        2.0,
+        3.3,
+        2.0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            -0.05,
+            0
+          ],
+          "size": [
+            4,
+            0.1,
+            4
+          ]
+        },
+        {
+          "center": [
+            -1.75,
+            1.6,
+            -1.75
+          ],
+          "size": [
+            0.5,
+            3.2,
+            0.5
+          ]
+        },
+        {
+          "center": [
+            1.75,
+            1.6,
+            -1.75
+          ],
+          "size": [
+            0.5,
+            3.2,
+            0.5
+          ]
+        },
+        {
+          "center": [
+            -1.75,
+            1.6,
+            1.75
+          ],
+          "size": [
+            0.5,
+            3.2,
+            0.5
+          ]
+        },
+        {
+          "center": [
+            1.75,
+            1.6,
+            1.75
+          ],
+          "size": [
+            0.5,
+            3.2,
+            0.5
+          ]
+        }
+      ]
+    },
+    {
+      "file": "sala_A",
+      "prefab": "SalaA",
+      "folder": "Sala",
+      "kind": "sala",
+      "door": false,
+      "style": "A",
+      "materials": [
+        "branco_parede",
+        "piso_brilhante",
+        "forro",
+        "luz",
+        "rodape_azul",
+        "vidro",
+        "lousa",
+        "marco"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        0.0,
+        -0.1,
+        -6.0
+      ],
+      "max": [
+        8.0,
+        3.1,
+        2.0
+      ],
+      "colliders": [
+        {
+          "center": [
+            4,
+            -0.05,
+            -2.0
+          ],
+          "size": [
+            8,
+            0.1,
+            8
+          ]
+        },
+        {
+          "center": [
+            0.05,
+            1.5,
+            -3.3
+          ],
+          "size": [
+            0.1,
+            3.0,
+            5.4
+          ]
+        },
+        {
+          "center": [
+            0.05,
+            1.5,
+            1.3
+          ],
+          "size": [
+            0.1,
+            3.0,
+            1.4
+          ]
+        },
+        {
+          "center": [
+            0.05,
+            2.63,
+            0
+          ],
+          "size": [
+            0.1,
+            0.74,
+            1.2
+          ]
+        },
+        {
+          "center": [
+            7.95,
+            1.5,
+            -2.0
+          ],
+          "size": [
+            0.1,
+            3.0,
+            8
+          ]
+        },
+        {
+          "center": [
+            4,
+            1.5,
+            -5.95
+          ],
+          "size": [
+            8,
+            3.0,
+            0.1
+          ]
+        },
+        {
+          "center": [
+            4,
+            1.5,
+            1.95
+          ],
+          "size": [
+            8,
+            3.0,
+            0.1
+          ]
+        }
+      ]
+    },
+    {
+      "file": "sala_B",
+      "prefab": "SalaB",
+      "folder": "Sala",
+      "kind": "sala",
+      "door": false,
+      "style": "B",
+      "materials": [
+        "branco_parede",
+        "piso_bege",
+        "piso_bege2",
+        "forro",
+        "luz",
+        "verde_parede",
+        "vidro"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        0.0,
+        -0.1,
+        -2.0
+      ],
+      "max": [
+        8.0,
+        3.1,
+        2.0
+      ],
+      "colliders": [
+        {
+          "center": [
+            4,
+            -0.05,
+            0.0
+          ],
+          "size": [
+            8,
+            0.1,
+            4
+          ]
+        },
+        {
+          "center": [
+            0.05,
+            1.5,
+            -1.3
+          ],
+          "size": [
+            0.1,
+            3.0,
+            1.4
+          ]
+        },
+        {
+          "center": [
+            0.05,
+            1.5,
+            1.3
+          ],
+          "size": [
+            0.1,
+            3.0,
+            1.4
+          ]
+        },
+        {
+          "center": [
+            0.05,
+            2.63,
+            0
+          ],
+          "size": [
+            0.1,
+            0.74,
+            1.2
+          ]
+        },
+        {
+          "center": [
+            7.95,
+            1.5,
+            0.0
+          ],
+          "size": [
+            0.1,
+            3.0,
+            4
+          ]
+        },
+        {
+          "center": [
+            4,
+            1.5,
+            -1.95
+          ],
+          "size": [
+            8,
+            3.0,
+            0.1
+          ]
+        },
+        {
+          "center": [
+            4,
+            1.5,
+            1.95
+          ],
+          "size": [
+            8,
+            3.0,
+            0.1
+          ]
+        }
+      ]
+    },
+    {
+      "file": "porta",
+      "prefab": "Porta",
+      "folder": "Detalhe",
+      "kind": "porta",
+      "door": true,
+      "style": "",
+      "materials": [
+        "verde_porta",
+        "metal_sino"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        -0.048,
+        0.02,
+        -0.03
+      ],
+      "max": [
+        0.048,
+        2.2,
+        1.16
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            1.11,
+            0.565
+          ],
+          "size": [
+            0.05,
+            2.18,
+            1.19
+          ]
+        }
+      ]
+    },
+    {
+      "file": "marco_sala",
+      "prefab": "MarcoSala",
+      "folder": "Detalhe",
+      "kind": "marco_sala",
+      "door": false,
+      "style": "",
+      "materials": [
+        "marco"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        0.295,
+        0.15,
+        -0.66
+      ],
+      "max": [
+        0.36,
+        2.32,
+        0.66
+      ],
+      "colliders": []
+    },
+    {
+      "file": "batente",
+      "prefab": "Batente",
+      "folder": "Detalhe",
+      "kind": "batente",
+      "door": false,
+      "style": "",
+      "materials": [
+        "marco"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        1.445,
+        0.0,
+        -0.66
+      ],
+      "max": [
+        2.355,
+        2.26,
+        0.66
+      ],
+      "colliders": []
+    },
+    {
+      "file": "sino",
+      "prefab": "Sino",
+      "folder": "Detalhe",
+      "kind": "sino",
+      "door": false,
+      "style": "",
+      "materials": [
+        "sino_preto",
+        "sino_etiqueta",
+        "sino_latao",
+        "sino_vermelho",
+        "metal_sino"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        0.0,
+        -0.3,
+        -0.17
+      ],
+      "max": [
+        0.2234,
+        0.2,
+        0.177
+      ],
+      "colliders": []
+    },
+    {
+      "file": "cadeira_aluno",
+      "prefab": "CadeiraAluno",
+      "folder": "Mobilia",
+      "kind": "mobilia",
+      "door": false,
+      "style": "",
+      "materials": [
+        "mobilia_madeira",
+        "mobilia_metal"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        -0.2516,
+        -0.0002,
+        -0.2652
+      ],
+      "max": [
+        0.2645,
+        0.9001,
+        0.2647
+      ],
+      "colliders": [
+        {
+          "center": [
+            0.0065,
+            0.4499,
+            -0.0002
+          ],
+          "size": [
+            0.5161,
+            0.9003,
+            0.5299
+          ]
+        }
+      ]
+    },
+    {
+      "file": "mesa_aluno",
+      "prefab": "MesaAluno",
+      "folder": "Mobilia",
+      "kind": "mobilia",
+      "door": false,
+      "style": "",
+      "materials": [
+        "mobilia_madeira",
+        "mobilia_metal"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        -0.4235,
+        0.0001,
+        -0.2982
+      ],
+      "max": [
+        0.4204,
+        0.7503,
+        0.2853
+      ],
+      "colliders": [
+        {
+          "center": [
+            -0.0016,
+            0.3752,
+            -0.0064
+          ],
+          "size": [
+            0.8439,
+            0.7502,
+            0.5835
+          ]
+        }
+      ]
+    },
+    {
+      "file": "mesa_professor",
+      "prefab": "MesaProfessor",
+      "folder": "Mobilia",
+      "kind": "mobilia",
+      "door": false,
+      "style": "",
+      "materials": [
+        "mobilia_madeira",
+        "mobilia_metal",
+        "mobilia_branco",
+        "mobilia_preto"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        -0.5083,
+        -0.0005,
+        -1.0254
+      ],
+      "max": [
+        0.5093,
+        0.9992,
+        1.0342
+      ],
+      "colliders": [
+        {
+          "center": [
+            0.0005,
+            0.4993,
+            0.0044
+          ],
+          "size": [
+            1.0176,
+            0.9998,
+            2.0597
+          ]
+        }
+      ]
+    },
+    {
+      "file": "mesa_secretaria",
+      "prefab": "MesaSecretaria",
+      "folder": "Mobilia",
+      "kind": "mobilia",
+      "door": false,
+      "style": "",
+      "materials": [
+        "wood",
+        "metal",
+        "black",
+        "paper",
+        "folders1",
+        "folders2",
+        "folders3",
+        "material",
+        "coffee",
+        "plant_green",
+        "pencil2",
+        "pencil1"
+      ],
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "min": [
+        -0.9056,
+        -0.0,
+        -0.7115
+      ],
+      "max": [
+        0.8985,
+        1.4153,
+        0.7115
+      ],
+      "colliders": [
+        {
+          "center": [
+            -0.0035,
+            0.7077,
+            -0.0
+          ],
+          "size": [
+            1.8041,
+            1.4153,
+            1.4231
+          ]
+        }
+      ]
+    }
+  ],
+  "palette": [
+    {
+      "name": "azulejo",
+      "hex": "f6f8f9"
+    },
+    {
+      "name": "azulejo_azul",
+      "hex": "3c8f62"
+    },
+    {
+      "name": "black",
+      "hex": "242424"
+    },
+    {
+      "name": "branco_parede",
+      "hex": "f1f2f1"
+    },
+    {
+      "name": "coffee",
+      "hex": "492c20"
+    },
+    {
+      "name": "folders1",
+      "hex": "187429"
+    },
+    {
+      "name": "folders2",
+      "hex": "861412"
+    },
+    {
+      "name": "folders3",
+      "hex": "3b368d"
+    },
+    {
+      "name": "forro",
+      "hex": "f6f6f3"
+    },
+    {
+      "name": "forro_pvc",
+      "hex": "f3f5f5"
+    },
+    {
+      "name": "granito1",
+      "hex": "adafac"
+    },
+    {
+      "name": "granito2",
+      "hex": "a0a29e"
+    },
+    {
+      "name": "lousa",
+      "hex": "22382c"
+    },
+    {
+      "name": "luz",
+      "hex": "ffffff"
+    },
+    {
+      "name": "marco",
+      "hex": "89898e"
+    },
+    {
+      "name": "material",
+      "hex": "5c7ae7"
+    },
+    {
+      "name": "metal",
+      "hex": "505050"
+    },
+    {
+      "name": "metal_sino",
+      "hex": "7a6a4e"
+    },
+    {
+      "name": "mobilia_branco",
+      "hex": "d9dad5"
+    },
+    {
+      "name": "mobilia_madeira",
+      "hex": "8b6a4a"
+    },
+    {
+      "name": "mobilia_metal",
+      "hex": "5f6468"
+    },
+    {
+      "name": "mobilia_preto",
+      "hex": "1b1b1b"
+    },
+    {
+      "name": "paper",
+      "hex": "e7e7e7"
+    },
+    {
+      "name": "pencil1",
+      "hex": "c9b628"
+    },
+    {
+      "name": "pencil2",
+      "hex": "e76476"
+    },
+    {
+      "name": "piso_bege",
+      "hex": "e7e3da"
+    },
+    {
+      "name": "piso_bege2",
+      "hex": "e2ded4"
+    },
+    {
+      "name": "piso_brilhante",
+      "hex": "eff1f1"
+    },
+    {
+      "name": "plant_green",
+      "hex": "2fcf21"
+    },
+    {
+      "name": "rodape_azul",
+      "hex": "2e7d4f"
+    },
+    {
+      "name": "sino_etiqueta",
+      "hex": "d9d3bd"
+    },
+    {
+      "name": "sino_latao",
+      "hex": "a67c3d"
+    },
+    {
+      "name": "sino_preto",
+      "hex": "1b1a18"
+    },
+    {
+      "name": "sino_vermelho",
+      "hex": "9e2b23"
+    },
+    {
+      "name": "telhado",
+      "hex": "c4c7c8"
+    },
+    {
+      "name": "verde_parede",
+      "hex": "89c490"
+    },
+    {
+      "name": "verde_porta",
+      "hex": "76b381"
+    },
+    {
+      "name": "vidro",
+      "hex": "6c7c89"
+    },
+    {
+      "name": "viga",
+      "hex": "f7f7f6"
+    },
+    {
+      "name": "wood",
+      "hex": "9c6138"
+    }
+  ],
+  "emissive": [
+    {
+      "name": "luz",
+      "strength": 2.2
+    }
+  ]
+}
