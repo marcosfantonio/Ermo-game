@@ -24,7 +24,6 @@ namespace Ermo
             // deduplicated on a coarse grid; used only for edge scoring.
             public List<Vector2> footprint;
             public Vector3 face, inward;
-            public float topStep;
             public bool valid;
         }
         static readonly Model[] models = new Model[3];
@@ -62,6 +61,13 @@ namespace Ermo
             Quaternion rotation = Quaternion.Euler(0,yaw,0);
             Vector3 facePlan = new Vector3(data.face.x,0f,data.face.z);
             Vector3 position = new Vector3(edgePoint.x,BalnearioLayout.LowerDeck,edgePoint.y)-rotation*facePlan;
+            // The bordered face is only the alignment plane; nudge the model
+            // toward the water until the tube tip sits clearly inside the pool
+            // instead of stopping on the coping.
+            Vector3 tipPlan = data.centres[data.centres.Count-1];
+            float tipDepth = Vector3.Dot(rotation*new Vector3(tipPlan.x-data.face.x,0f,tipPlan.z-data.face.z),
+                worldInward);
+            if (tipDepth < 1.1f) position += worldInward*(1.1f-tipDepth);
             position.y = BalnearioLayout.LowerDeck;
             instance.transform.localPosition = position;
             instance.transform.localRotation = rotation;
@@ -80,7 +86,7 @@ namespace Ermo
             if (flow.sqrMagnitude < .0001f) flow = Vector3.forward;
             flow.Normalize();
             approach = path[0]-flow*1.6f;
-            approach.y = BalnearioLayout.LowerDeck+data.topStep+.06f;
+            approach.y = path[0].y+.06f;
             approachYaw = Mathf.Atan2(flow.x,flow.z)*Mathf.Rad2Deg;
 
             Prepare(instance,FindSlider(instance));
@@ -121,6 +127,7 @@ namespace Ermo
 
                 Matrix4x4 bordaToRoot = template.transform.worldToLocalMatrix*bordaFilter.transform.localToWorldMatrix;
                 Vector3[] borda = bordaFilter.sharedMesh.vertices;
+                if (borda.Length == 0) { model.centres = null; return model; }
                 bool first = true; Bounds bounds = new Bounds();
                 for (int i = 0; i < borda.Length; i++)
                 {
@@ -131,6 +138,13 @@ namespace Ermo
                 Vector3 centre = bounds.center;
                 Vector3 tip = model.centres[model.centres.Count-1];
                 Vector3 inward = new Vector3(tip.x-centre.x,0f,tip.z-centre.z);
+                if (inward.sqrMagnitude < .0001f)
+                {
+                    // A ring-shaped borda can share its centre with the tip;
+                    // the end of the ride line still gives the water direction.
+                    Vector3 previous = model.centres[model.centres.Count-2];
+                    inward = new Vector3(tip.x-previous.x,0f,tip.z-previous.z);
+                }
                 if (inward.sqrMagnitude < .0001f) { model.centres = null; return model; }
                 inward.Normalize();
                 // The water-facing face is the borda's extreme plane toward
@@ -144,16 +158,13 @@ namespace Ermo
                 model.inward = inward;
                 model.face = centre+inward*half;
                 model.footprint = Footprint(filters,tube,pathFilter,bordaFilter,centre,inward,half);
-                foreach (var filter in filters)
-                {
-                    string name = filter.gameObject.name;
-                    if (!name.StartsWith("Escadas") && !name.Contains("degraus")) continue;
-                    Matrix4x4 toRoot = template.transform.worldToLocalMatrix*filter.transform.localToWorldMatrix;
-                    if (filter.sharedMesh == null) continue;
-                    foreach (Vector3 p in filter.sharedMesh.vertices)
-                        model.topStep = Mathf.Max(model.topStep,toRoot.MultiplyPoint3x4(p).y);
-                }
-                model.valid = model.footprint.Count > 0 && model.topStep > 1f;
+                // If the borda plane is unusual, the deck-side filter can
+                // discard every sample; keep the body samples rather than
+                // rejecting the whole attraction.
+                if (model.footprint.Count == 0)
+                    model.footprint = Footprint(filters,tube,pathFilter,bordaFilter,centre,inward,
+                        float.PositiveInfinity);
+                model.valid = model.centres.Count >= 4 && model.footprint.Count > 0;
             }
             finally
             {
@@ -217,6 +228,10 @@ namespace Ermo
                 Quaternion rotation = Quaternion.Euler(0,yaw,0);
                 Vector3 root = new Vector3(edge.x,0f,edge.y)-rotation*new Vector3(data.face.x,0f,data.face.z);
                 Vector3 tip = data.centres[data.centres.Count-1];
+                Vector3 waterward = new Vector3(direction.x,0f,direction.y);
+                float tipDepth = Vector3.Dot(rotation*new Vector3(tip.x-data.face.x,0f,tip.z-data.face.z),
+                    waterward);
+                root += waterward*Mathf.Max(0f,1.1f-tipDepth);
                 Vector3 tipWorld = root+rotation*new Vector3(tip.x,0f,tip.z);
                 Vector2 tipPlan = new Vector2(tipWorld.x,tipWorld.z);
                 if (!pool.Contains(tipPlan) || pool.OnShallowShelf(tipPlan)) continue;
@@ -252,17 +267,17 @@ namespace Ermo
             return edgeIndex >= 0;
         }
 
-        static Transform FindTransform(GameObject root,string name)
-        {
-            foreach (var child in root.GetComponentsInChildren<Transform>(true))
-                if (child.name == name) return child;
-            return null;
-        }
-
         static MeshFilter FindFilter(GameObject root,string name)
         {
-            var transform = FindTransform(root,name);
-            return transform != null ? transform.GetComponent<MeshFilter>() : null;
+            MeshFilter partial = null;
+            foreach (var filter in root.GetComponentsInChildren<MeshFilter>(true))
+            {
+                string candidate = filter.gameObject.name;
+                if (candidate == name) return filter;
+                if (partial == null && candidate.IndexOf(name,System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    partial = filter;
+            }
+            return partial;
         }
 
         static MeshFilter FindSlider(GameObject root)

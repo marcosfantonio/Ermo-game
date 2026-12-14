@@ -36,9 +36,9 @@ namespace Ermo
         private bool showJournal;
         private RodoviariaClue latestClue;
         private float latestClueAt = -1000f;
-        private GUIStyle title, label, small, note, paCaption, paLine;
+        private GUIStyle label, small, note, paCaption, paLine;
         private float startedAt;
-        private Vector2 menuScroll, journalScroll;
+        private Vector2 journalScroll;
         private const float IntroFadeDuration = 2.4f;
         private static readonly string[] ClueTrail =
         {
@@ -102,6 +102,7 @@ namespace Ermo
             playerObject.AddComponent<CharacterController>();
             walker = playerObject.AddComponent<FirstPersonWalker>();
             walker.Initialize(runtimeSettings);
+            PauseMenu.Attach(playerObject, walker, "RODOVIÁRIA");
             playerObject.AddComponent<RodoviariaInteraction>().Initialize(walker.View, world);
             audio = playerObject.AddComponent<RodoviariaAudio>();
             audio.Initialize(walker, runtimeSettings, world);
@@ -160,11 +161,6 @@ namespace Ermo
         {
             if (walker == null || Keyboard.current == null) return;
             var keyboard = Keyboard.current;
-            if (keyboard.escapeKey.wasPressedThisFrame || keyboard.f1Key.wasPressedThisFrame)
-            {
-                walker.MenuOpen = !walker.MenuOpen;
-                FirstPersonWalker.LockCursor(!walker.MenuOpen);
-            }
             if (keyboard.hKey.wasPressedThisFrame && !walker.MenuOpen) showInfo = !showInfo;
             if (keyboard.jKey.wasPressedThisFrame && !walker.MenuOpen) showJournal = !showJournal;
         }
@@ -178,9 +174,8 @@ namespace Ermo
         private void OnGUI()
         {
             if (walker == null) return;
-            if (title == null)
+            if (label == null)
             {
-                title = new GUIStyle(GUI.skin.label) { fontSize = 27, fontStyle = FontStyle.Bold };
                 label = new GUIStyle(GUI.skin.label) { fontSize = 14, wordWrap = true };
                 small = new GUIStyle(GUI.skin.label) { fontSize = 12 };
                 note = new GUIStyle(GUI.skin.label) { fontSize = 12, wordWrap = true };
@@ -195,61 +190,11 @@ namespace Ermo
             if (!walker.MenuOpen && showInfo && Time.unscaledTime - startedAt < 16f && !world.Completed)
                 GUI.Label(new Rect(28, height - 62, 760, 48),
                     "WASD  caminhar    SHIFT  correr    ESPAÇO  pular    MOUSE  olhar    E  examinar / ler\nCTRL  agachar    ESC / F1  opções    H  interface    J  caderno de pistas", small);
-            if (!walker.MenuOpen)
-            {
-                DrawClueHud(width, height);
-                DrawClock(width, height);
-                DrawBoarding(width, height);
-                DrawAnnouncement(width, height);
-                DrawIntroFade(width, height);
-                DrawRide(width, height);
-                return;
-            }
-
-            GUI.color = Color.white;
-            float panelHeight = Mathf.Min(560, height - 24);
-            var box = new Rect((width - 500) / 2, Mathf.Max(12, (height - panelHeight) / 2), 500, panelHeight);
-            GUI.Box(box, GUIContent.none);
-            GUILayout.BeginArea(new Rect(box.x + 24, box.y + 18, box.width - 48, box.height - 32));
-            menuScroll = GUILayout.BeginScrollView(menuScroll);
-            GUILayout.Label("E R M O  /  RODOVIÁRIA", title);
-            GUILayout.Label("A rodoviária sem destino", label);
-            GUILayout.Space(14);
-            GUILayout.Label("Volume", label);
-            runtimeSettings.audioVolume = GUILayout.HorizontalSlider(runtimeSettings.audioVolume, 0f, 1f);
-            GUILayout.Space(10);
-            runtimeSettings.captureFourThree = GUILayout.Toggle(runtimeSettings.captureFourThree,
-                " Enquadramento digital 4:3 (desmarque para widescreen)");
-            GUILayout.Label("ERMO Dreamcore • captura a 30 fps", small);
-            string[] resolutionLabels = { "320×240", "640×480", "800×600", "Nativa" };
-            int[] heights = { 240, 480, 600, 0 };
-            int resolution = System.Array.IndexOf(heights, runtimeSettings.renderHeight);
-            int chosen = GUILayout.SelectionGrid(resolution, resolutionLabels, 4);
-            if (chosen >= 0 && chosen != resolution) runtimeSettings.renderHeight = heights[chosen];
-            runtimeSettings.pixelatedUpscale = GUILayout.Toggle(runtimeSettings.pixelatedUpscale,
-                " Upscale nearest (desmarque para bilinear)");
-            GUILayout.Space(16);
-            if (GUILayout.Button("Continuar caminhando", GUILayout.Height(32)))
-            {
-                walker.MenuOpen = false;
-                FirstPersonWalker.LockCursor(true);
-            }
-            if (GUILayout.Button("Reiniciar a fase", GUILayout.Height(30)))
-            {
-                walker.MenuOpen = false;
-                FirstPersonWalker.LockCursor(true);
-                SceneManager.LoadScene(gameObject.scene.name);
-            }
-            GUILayout.Space(12);
-            GUILayout.Label(world.Completed ? "O quadro foi examinado." : "Ainda há uma lanchonete fechada.", small);
-            if (!world.Completed)
-                GUILayout.Label($"Pistas anotadas: {world.CluesFound}/{world.ClueCount}  •  J abre o caderno", small);
-            for (int n = 1; n <= world.ClueCount; n++)
-                if (TryFindNote(world, n, out var foundNote))
-                    GUILayout.Label("— " + foundNote.Title, small);
-            GUILayout.Label(world.LastError == null ? "Modelos importados • 13 lanchonetes" : "Erro: " + world.LastError, small);
-            GUILayout.EndScrollView();
-            GUILayout.EndArea();
+            if (walker.MenuOpen) return;
+            DrawClueHud(width, height);
+            DrawClock(width, height);
+            DrawBoarding(width, height);
+            DrawAnnouncement(width, height);
             DrawIntroFade(width, height);
             DrawRide(width, height);
         }

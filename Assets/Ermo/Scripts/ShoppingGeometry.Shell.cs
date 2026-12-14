@@ -78,7 +78,13 @@ namespace Ermo
 
             // The lower concourse runs under the gallery: its soffit gets a
             // continuous neon line so the side aisles are not black tunnels.
+            // The west line is cut around the two upper escalator landings;
+            // otherwise it crosses the opening with no wall to sit on.
             NeonBar("Neon sob a galeria oeste", root, new Vector3(-12.4f, 4.18f, -44f),
+                new Vector3(-12.4f, 4.18f, -4.7f), .035f, cyan);
+            NeonBar("Neon sob a galeria oeste", root, new Vector3(-12.4f, 4.18f, -1.3f),
+                new Vector3(-12.4f, 4.18f, 1.3f), .035f, cyan);
+            NeonBar("Neon sob a galeria oeste", root, new Vector3(-12.4f, 4.18f, 4.7f),
                 new Vector3(-12.4f, 4.18f, 44f), .035f, cyan);
             NeonBar("Neon sob a galeria leste", root, new Vector3(12.4f, 4.18f, -44f),
                 new Vector3(12.4f, 4.18f, 44f), .035f, pink);
@@ -128,10 +134,12 @@ namespace Ermo
             var yellow = Neon("yellow", new Color(1f, .74f, .12f), 1.7f);
             var blue = Neon("blue", new Color(.18f, .36f, 1f), 1.7f);
 
+            // The west edge opens at each escalator landing; the short middle
+            // segment keeps the gallery edge and its neon between them.
             FasciaZ(-10.35f, -18f, -4.7f, UpperEdgeTint(0));
-            FasciaZ(-10.35f, -1.3f, 18f, UpperEdgeTint(0));
-            FasciaZ(10.35f, -18f, 1.3f, UpperEdgeTint(1));
-            FasciaZ(10.35f, 4.7f, 18f, UpperEdgeTint(1));
+            FasciaZ(-10.35f, -1.3f, 1.3f, UpperEdgeTint(0));
+            FasciaZ(-10.35f, 4.7f, 18f, UpperEdgeTint(0));
+            FasciaZ(10.35f, -18f, 18f, UpperEdgeTint(1));
             FasciaX(-18.35f, -10.5f, 10.5f, UpperEdgeTint(2));
             FasciaX(18.35f, -10.5f, 10.5f, UpperEdgeTint(3));
 
@@ -236,10 +244,12 @@ namespace Ermo
 
         private void BuildBalconyRailings()
         {
+            // Both parallel escalators land on the west gallery, so the west
+            // railing opens at each landing and closes again between them.
             RailingZ(-ShoppingLayout.AtriumHalfX, -18f, -4.7f, 1f);
-            RailingZ(-ShoppingLayout.AtriumHalfX, -1.3f, 18f, 1f);
-            RailingZ(ShoppingLayout.AtriumHalfX, -18f, 1.3f, -1f);
-            RailingZ(ShoppingLayout.AtriumHalfX, 4.7f, 18f, -1f);
+            RailingZ(-ShoppingLayout.AtriumHalfX, -1.3f, 1.3f, 1f);
+            RailingZ(-ShoppingLayout.AtriumHalfX, 4.7f, 18f, 1f);
+            RailingZ(ShoppingLayout.AtriumHalfX, -18f, 18f, -1f);
             RailingX(-18f, -10.5f, 10.5f, 1f);
             RailingX(18f, -10.5f, 10.5f, -1f);
         }
@@ -295,7 +305,9 @@ namespace Ermo
 
             var stepMaterial = Surface("Escada rolante / degraus " + index, new Color(.56f, .57f, .58f),
                 "steps", 0, 1f, .18f, unique: true);
-            scrolls.Add(new ScrollTarget { material = stepMaterial, speed = new Vector2(0f, index == 0 ? .55f : -.55f) });
+            // UV v grows toward the upper landing, so a negative scroll pulls
+            // the treads up and a positive one pushes them down.
+            scrolls.Add(new ScrollTarget { material = stepMaterial, speed = new Vector2(0f, escalator.down ? .9f : -.9f) });
 
             const int segments = 40;
             var vertices = new List<Vector3>();

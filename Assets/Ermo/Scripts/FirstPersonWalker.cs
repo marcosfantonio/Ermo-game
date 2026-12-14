@@ -7,6 +7,9 @@ namespace Ermo
     public sealed class FirstPersonWalker : MonoBehaviour
     {
         public bool MenuOpen { get; set; }
+        // Velocidade de plataforma (escadas rolantes) somada ao movimento do
+        // jogador; quem move a plataforma define o valor a cada frame.
+        public Vector3 PlatformVelocity { get; set; }
         // Usado pelo final da escola: a náusea toma a tela, mas o jogador não
         // pode continuar andando durante a transição.
         public bool InputLocked { get; set; }
@@ -145,7 +148,8 @@ namespace Ermo
             IsRunning = running;
             float targetSpeed = input.magnitude * (running ? 6.2f : Mathf.Lerp(3.3f,1.7f,crouchAmount));
             smoothedSpeed = Mathf.MoveTowards(smoothedSpeed, targetSpeed, Time.deltaTime * 12);
-            Vector3 movement = (transform.right * input.x + transform.forward * input.y).normalized * smoothedSpeed;
+            Vector3 movement = (transform.right * input.x + transform.forward * input.y).normalized * smoothedSpeed
+                + PlatformVelocity;
             if (keyboard.spaceKey.wasPressedThisFrame && Time.frameCount != suppressJumpFrame) TryJump();
             MoveCharacter(movement,Time.deltaTime);
             HeadUnderwater = inWater && View.transform.position.y < waterSurface-.02f;

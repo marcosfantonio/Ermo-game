@@ -17,13 +17,18 @@ namespace Ermo
         private const string Rodoviaria = RodoviariaBootstrap.ScenePath;
         private const string Shopping = ShoppingWorld.ScenePath;
         private const string Prologo = PrologoBootstrap.ScenePath;
+        // The development shortcuts stay locked until this word is typed once
+        // per session, so ordinary play cannot trigger a phase jump.
+        private const string UnlockCode = "ermogame";
         private const string CisternCode = "cisterna";
         private const string TobogaCode = "toboga";
+        private const string CinemaCode = "cinema";
         // Only letters used by the typed shortcuts reach the buffer, so plain
         // WASD movement cannot fill it with unrelated characters.
         private static readonly Key[] CodeLetterKeys =
-            { Key.A, Key.B, Key.C, Key.E, Key.G, Key.I, Key.N, Key.O, Key.R, Key.S, Key.T };
+            { Key.A, Key.B, Key.C, Key.E, Key.G, Key.I, Key.M, Key.N, Key.O, Key.R, Key.S, Key.T };
         private static bool pendingBalnearioEntry;
+        private static bool cheatsUnlocked;
         private FirstPersonWalker walker;
         private string typed = "";
         private float typedAt;
@@ -36,6 +41,7 @@ namespace Ermo
                 PhaseTransition.Busy || Keyboard.current == null) return;
             var keyboard = Keyboard.current;
             TickTypedCodes(keyboard);
+            if (!cheatsUnlocked) return;
             if (Pressed(keyboard.digit1Key, keyboard.numpad1Key)) Load(Sitios);
             else if (Pressed(keyboard.digit2Key, keyboard.numpad2Key)) EnterBalneario();
             else if (Pressed(keyboard.digit3Key, keyboard.numpad3Key)) Load(Atacarejo);
@@ -59,8 +65,18 @@ namespace Ermo
                 typedAt = Time.unscaledTime;
                 typed += (char)('a' + ((int)key - (int)Key.A));
                 if (typed.Length > 24) typed = typed.Substring(typed.Length - 24);
+                if (typed.EndsWith(UnlockCode))
+                {
+                    typed = "";
+                    if (cheatsUnlocked) return;
+                    cheatsUnlocked = true;
+                    Debug.Log("ERMO: atalhos de desenvolvimento liberados.");
+                    return;
+                }
+                if (!cheatsUnlocked) return;
                 if (typed.EndsWith(CisternCode)) { typed = ""; TeleportToCistern(); return; }
                 if (typed.EndsWith(TobogaCode)) { typed = ""; TeleportToToboga(); return; }
+                if (typed.EndsWith(CinemaCode)) { typed = ""; TeleportToCinema(); return; }
             }
         }
 
@@ -179,6 +195,17 @@ namespace Ermo
             Debug.LogWarning("Atalho 'toboga': nenhum tobogã especial por perto.");
         }
 
+        private void TeleportToCinema()
+        {
+            var world = ShoppingWorld.Instance;
+            if (world == null)
+            {
+                Debug.LogWarning("Atalho 'cinema': entre no shopping para usar a sala de cinema.");
+                return;
+            }
+            world.DebugEnterAnomalousCinema();
+        }
+
         private void EnterBalneario()
         {
             var passage = walker.GetComponentInParent<WaterPassage>();
@@ -211,6 +238,10 @@ namespace Ermo
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() => pendingBalnearioEntry = false;
+        private static void ResetStatics()
+        {
+            pendingBalnearioEntry = false;
+            cheatsUnlocked = false;
+        }
     }
 }

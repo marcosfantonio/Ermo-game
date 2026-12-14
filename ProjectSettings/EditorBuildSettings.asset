@@ -15,6 +15,9 @@ EditorBuildSettings:
     path: Assets/Ermo/Scenes/Prologo.unity
     guid: a7b1c2d3e4f5061728394a5b6c7d9001
   - enabled: 1
+    path: Assets/Ermo/Scenes/Rodoviaria.unity
+    guid: 567464d7a4f96f361a7a01577cd6bf5f
+  - enabled: 1
     path: Assets/Scenes/SampleScene.unity
     guid: 99c9720ab356a0642a771bea13969a05
   - enabled: 1

@@ -412,10 +412,11 @@ namespace Ermo
                 Box("Neon da cortina", parent, new Vector3(centerX, height * .90f, side),
                     new Vector3(width - .7f, .04f, .05f), neonRed, false);
             }
+            // The house darkened for the screening: only the screen glow remains.
             Point("Luz do cinema", parent, new Vector3(centerX, height - .55f, z),
-                new Color(1f, .58f, .46f), 1.5f, 12f);
+                new Color(1f, .58f, .46f), 0f, 12f);
             Point("Luz da tela", parent, new Vector3(farX - turn * 1.2f, 1.4f, z),
-                new Color(.62f, .70f, .66f), .6f, 8f);
+                new Color(.62f, .70f, .66f), .25f, 8f);
 
             // The transition corridor starts behind the screen.
             var transition = BuildTransition(parent, turn, farX, z);

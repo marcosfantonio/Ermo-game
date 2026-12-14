@@ -242,13 +242,14 @@ namespace Ermo
             for (int pathIndex = 0; pathIndex < layout.paths.Count; pathIndex++)
             {
                 var path = layout.paths[pathIndex];
+                float pathY = LowerPath+pathIndex*.0015f;
                 for (int i = pathIndex < 2 ? 1 : 2; i < path.Count; i++)
                 {
                     Vector2 a = path[i-1], b = path[i];
                     // Cardinal offsets at shared edges give matching cross-sections between sectors.
                     Vector2 right = pathIndex == 0 ? Vector2.up*2 : pathIndex == 1 ? Vector2.right*2 :
                         new Vector2((b-a).normalized.y,-(b-a).normalized.x)*2;
-                    Quad(v,t,At(a-right,LowerPath),At(b-right,LowerPath),At(b+right,LowerPath),At(a+right,LowerPath));
+                    Quad(v,t,At(a-right,pathY),At(b-right,pathY),At(b+right,pathY),At(a+right,pathY));
                 }
             }
             // Some strips wind clockwise and others counterclockwise; paving is two-sided.
@@ -467,7 +468,8 @@ namespace Ermo
         }
         private void Umbrella(Transform parent, float height, float radius, Material mat)
         {
-            Pole("Umbrella pole",parent,Vector3.zero,Vector3.up*(height+.35f),.045f,wood);
+            float rise = mat == thatch ? radius*.45f : .65f;
+            Pole("Umbrella pole",parent,Vector3.zero,Vector3.up*(height+rise+.05f),.045f,wood,true);
             Canopy(parent,height,radius,mat);
         }
         private void Canopy(Transform parent, float height, float radius, Material mat)
@@ -519,7 +521,7 @@ namespace Ermo
         private void Bush(Transform parent, float scale)
         {
             for (int i = 0; i < 3; i++)
-                Primitive("Tropical shrub",PrimitiveType.Sphere,parent,new Vector3(Range(-.35f,.35f),.4f,Range(-.35f,.35f)),new Vector3(1.1f,.95f,1.1f)*scale,shrub,false);
+                Primitive("Tropical shrub",PrimitiveType.Sphere,parent,new Vector3(Range(-.35f,.35f),.4f,Range(-.35f,.35f)),new Vector3(1.1f,.95f,1.1f)*scale,shrub);
         }
         private void BuildKiosk(Vector2 p, string label, Material paint)
         {
@@ -533,6 +535,17 @@ namespace Ermo
                 Pole("Canopy support",group,new Vector3(x,0,-2.6f),new Vector3(x,3.4f,-2.6f),.10f,wood,true);
             }
             Box("Service counter",group,new Vector3(0,1.08f,-2.9f),new Vector3(7.8f,.16f,.9f),coping);
+            for (int i = 0; i < 5; i++)
+            {
+                float x = -3f+i*1.5f;
+                Box("Kiosk bottle",group,new Vector3(x,1.34f,-2.9f),new Vector3(.16f,.36f,.16f),
+                    i%2 == 0 ? orange : yellow,false);
+                Primitive("Bottle cap",PrimitiveType.Cylinder,group,new Vector3(x,1.54f,-2.9f),
+                    new Vector3(.10f,.03f,.10f),white,false);
+            }
+            for (int i = 0; i < 3; i++)
+                Primitive("Kiosk fruit",PrimitiveType.Sphere,group,new Vector3(-2.6f+i*.24f,1.24f,-2.55f),
+                    Vector3.one*.18f,red,false);
             Canopy(group,3.4f,6,thatch);
         }
         private void Mushroom(BalnearioLayout.Pool pool, Vector2 offset, float radius)

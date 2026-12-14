@@ -33,10 +33,12 @@ namespace Ermo
         public int StoreCount => Layout != null ? Layout.stores.Count : 0;
         public int GroupCount => geometryRoot != null ? geometryRoot.childCount : 0;
 
+        private const float EscalatorSpeed = 2.2f;
         private readonly List<Object> owned = new List<Object>();
         private ShoppingGeometry geometry;
         private MallFlicker flicker;
         private Transform geometryRoot;
+        private FirstPersonWalker walker;
 
         public void Build()
         {
@@ -65,6 +67,7 @@ namespace Ermo
         // fixed pool of prebuilt chunks around the walker from there.
         public void StartCorridor(FirstPersonWalker player)
         {
+            if (player != null) walker = player;
             if (Corridor != null || player == null) return;
             var config = corridorSettings;
             if (config == null)
@@ -85,9 +88,43 @@ namespace Ermo
             Corridor.Initialize(player, config);
         }
 
-        // Debug shortcut (also bound to F8): move the player to the nearest
-        // anomalous cinema door, in the corridor, without entering the room.
-        // Walking through the open door is still the normal way in and out.
+        // The mall's escalators really carry the rider: one flight lifts from
+        // the ground floor to the west gallery, the other lowers it back.
+        private void Update()
+        {
+            if (walker == null) return;
+            Vector3 push = Vector3.zero;
+            if (Layout != null && !walker.MenuOpen && !walker.InputLocked && !walker.TraversalActive &&
+                walker.Grounded && !PhaseTransition.Busy)
+            {
+                Vector3 feet = walker.transform.position;
+                foreach (var escalator in Layout.escalators)
+                {
+                    Vector3 lower = transform.TransformPoint(escalator.lower);
+                    Vector3 upper = transform.TransformPoint(escalator.upper);
+                    Vector3 delta = upper - lower;
+                    Vector3 flat = new Vector3(delta.x, 0f, delta.z);
+                    float run = flat.magnitude;
+                    if (run < .01f) continue;
+                    Vector3 forward = flat / run;
+                    Vector3 rel = feet - lower;
+                    float along = Vector3.Dot(rel, forward);
+                    if (along < .5f || along > run - .5f) continue;
+                    float lateral = Mathf.Abs(rel.x * forward.z - rel.z * forward.x);
+                    if (lateral > escalator.width * .5f + .12f) continue;
+                    float surfaceY = lower.y + (upper.y - lower.y) * (along / run);
+                    if (feet.y < surfaceY - .35f || feet.y > surfaceY + .75f) continue;
+                    Vector3 slope = delta.normalized;
+                    push = (escalator.down ? -slope : slope) * EscalatorSpeed;
+                    break;
+                }
+            }
+            walker.PlatformVelocity = push;
+        }
+
+        // Debug shortcut (the typed "cinema" code): move the player to the
+        // nearest anomalous cinema door, in the corridor, without entering the
+        // room. Walking through the open door is still the normal way in and out.
         public void DebugEnterAnomalousCinema()
         {
             if (Corridor == null)

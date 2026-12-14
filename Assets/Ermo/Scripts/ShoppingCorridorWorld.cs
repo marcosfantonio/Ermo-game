@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace Ermo
 {
@@ -126,11 +125,6 @@ namespace Ermo
         private void Update()
         {
             if (!Ready) return;
-            // Development shortcut: F8 walks the player to the nearest
-            // anomalous cinema door instead of entering the room.
-            if (Keyboard.current != null && Keyboard.current.f8Key.wasPressedThisFrame &&
-                !inBackstage && !transitioning && (walker == null || !walker.MenuOpen))
-                DebugEnterCinema();
             // The backstage and the fade transitions live far from the corridor.
             // Streaming stops so the fixed pool never recycles around them.
             if (inBackstage || transitioning) return;
@@ -151,11 +145,12 @@ namespace Ermo
             StartCoroutine(EnterRoutine(door.Index, door.Side));
         }
 
-        // Debug-only shortcut used by F8 and the editor menu. It finds the
-        // nearest real anomalous door (or starts at the given segment and side)
-        // and places the player in the corridor facing it; the room itself is
-        // only entered through the normal threshold trigger. Passing index 0
-        // starts the search at the player's current segment.
+        // Debug-only shortcut used by the typed "cinema" code and the editor
+        // menu. It finds the nearest real anomalous door (or starts at the
+        // given segment and side) and places the player in the corridor facing
+        // it; the room itself is only entered through the normal threshold
+        // trigger. Passing index 0 starts the search at the player's current
+        // segment.
         public void DebugEnterCinema(int index = 0, int side = 0, bool anomaly = true)
         {
             if (!Ready || inBackstage || transitioning || walker == null || backstage == null) return;

@@ -35,6 +35,7 @@ namespace Ermo
         {
             if (walker == null) walker = GetComponentInParent<FirstPersonWalker>();
             if (walker == null || Keyboard.current == null) return;
+            if (walker.MenuOpen && Cursor.lockState != CursorLockMode.None) FirstPersonWalker.LockCursor(false);
             if (Blocked)
             {
                 if (walker.MenuOpen) { walker.MenuOpen = false; FirstPersonWalker.LockCursor(true); }
