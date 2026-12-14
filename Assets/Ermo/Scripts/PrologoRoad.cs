@@ -350,6 +350,12 @@ namespace Ermo
 
         public void SetSpeed(float metersPerSecond) => targetSpeed = Mathf.Max(0f, metersPerSecond);
 
+        // Já em movimento desde o primeiro frame visível (despertar final).
+        public void SnapSpeed(float metersPerSecond)
+        {
+            targetSpeed = speed = Mathf.Max(0f, metersPerSecond);
+        }
+
         public void EnterRepeat()
         {
             if (RepeatMode) return;

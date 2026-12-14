@@ -153,6 +153,11 @@ MonoBehaviour:
   lensShader: {fileID: 4800000, guid: 1838eb76331b4522b7d5c68fdf0d8205, type: 3}
   arrival: {x: 0, y: 0.1, z: 4}
   arrivalYaw: 0
+  nextPhase:
+    scenePath: Assets/Ermo/Scenes/Despertar.unity
+    useSceneSpawn: 1
+    spawnPosition: {x: 0, y: 0, z: 0}
+    spawnYaw: 0
 --- !u!114 &194702235
 MonoBehaviour:
   m_ObjectHideFlags: 0

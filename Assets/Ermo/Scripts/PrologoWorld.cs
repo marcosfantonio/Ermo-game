@@ -40,7 +40,9 @@ namespace Ermo
         private float armAngle, armTarget;
         private bool disposed;
 
-        public void Initialize(WorldSettings settings)
+        // includeStation = false builds only the bus interior and the scrolling
+        // road, so the final awakening can reuse them without the station.
+        public void Initialize(WorldSettings settings, bool includeStation = true)
         {
             Settings = settings;
             try
@@ -61,15 +63,18 @@ namespace Ermo
                 lights = Child(station, "Luzes");
                 geo = new RodoviariaGeometry(rodoviaria, structure, props, models, lights);
 
-                BuildGround();
-                BuildHall();
-                BuildCounters();
-                BuildBenches();
-                BuildTurnstiles();
-                BuildPlatform();
-                BuildPeople();
-                BuildStationSigns();
-                BuildStationLights();
+                if (includeStation)
+                {
+                    BuildGround();
+                    BuildHall();
+                    BuildCounters();
+                    BuildBenches();
+                    BuildTurnstiles();
+                    BuildPlatform();
+                    BuildPeople();
+                    BuildStationSigns();
+                    BuildStationLights();
+                }
                 BuildBusExterior();
 
                 var busObject = new GameObject("Interior do ônibus");
@@ -84,12 +89,17 @@ namespace Ermo
                 Road.Build(Art, Signs);
                 Road.SetVisible(false);
 
-                BuildUpperWorld();
-                if (upper != null) upper.gameObject.SetActive(false);
+                if (includeStation)
+                {
+                    BuildUpperWorld();
+                    if (upper != null) upper.gameObject.SetActive(false);
+                }
 
                 Physics.SyncTransforms();
                 Ready = true;
-                Debug.Log("PRÓLOGO PRONTO: estação, ônibus e rodovia construídos. Spawn " + Spawn + ".");
+                Debug.Log(includeStation
+                    ? "PRÓLOGO PRONTO: estação, ônibus e rodovia construídos. Spawn " + Spawn + "."
+                    : "DESPERTAR PRONTO: ônibus e rodovia construídos.");
             }
             catch (Exception error)
             {
@@ -136,6 +146,33 @@ namespace Ermo
         public void HideInterior()
         {
             if (Bus != null) Bus.SetVisible(false);
+        }
+
+        public void HideEverything()
+        {
+            if (station != null) station.gameObject.SetActive(false);
+            if (upper != null) upper.gameObject.SetActive(false);
+            if (busExterior != null) busExterior.SetActive(false);
+            if (Bus != null) Bus.SetVisible(false);
+            if (Road != null) Road.SetVisible(false);
+        }
+
+        // Acorda já sentado, com o ônibus andando e a mochila no corredor.
+        public void ShowBusOnRoad()
+        {
+            if (station != null) station.gameObject.SetActive(false);
+            if (upper != null) upper.gameObject.SetActive(false);
+            if (busExterior != null) busExterior.SetActive(true);
+            if (Bus != null)
+            {
+                Bus.SetVisible(true);
+                Bus.ShowBackpack();
+            }
+            if (Road != null)
+            {
+                Road.SetVisible(true);
+                Road.SnapSpeed(16f);
+            }
         }
 
         private void Update()

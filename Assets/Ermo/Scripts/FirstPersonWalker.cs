@@ -11,6 +11,10 @@ namespace Ermo
         // pode continuar andando durante a transição.
         public bool InputLocked { get; set; }
         public bool ReducedMotion => false;
+        // A rua final usa estes dois ajustes para tirar a corrida e diminuir o
+        // ritmo conforme o cansaço; o resto das fases mantém os padrões.
+        public bool AllowRunning { get; set; } = true;
+        public float SpeedMultiplier { get; set; } = 1f;
         public Camera View { get; private set; }
         public Transform ViewOrientation { get; private set; }
         public HandheldCameraMotion Handheld { get; private set; }
@@ -141,9 +145,10 @@ namespace Ermo
             riseHeld = inWater && keyboard.spaceKey.isPressed;
             ViewOrientation.localPosition = Vector3.up*Mathf.Lerp(StandEye,CrouchEye,crouchAmount);
             ViewOrientation.localRotation = Quaternion.Euler(pitch,0,0);
-            bool running = keyboard.leftShiftKey.isPressed && input.y > 0 && !IsCrouching;
+            bool running = AllowRunning && keyboard.leftShiftKey.isPressed && input.y > 0 && !IsCrouching;
             IsRunning = running;
-            float targetSpeed = input.magnitude * (running ? 6.2f : Mathf.Lerp(3.3f,1.7f,crouchAmount));
+            float targetSpeed = input.magnitude * (running ? 6.2f : Mathf.Lerp(3.3f,1.7f,crouchAmount)) *
+                                Mathf.Max(0f, SpeedMultiplier);
             smoothedSpeed = Mathf.MoveTowards(smoothedSpeed, targetSpeed, Time.deltaTime * 12);
             Vector3 movement = (transform.right * input.x + transform.forward * input.y).normalized * smoothedSpeed;
             if (keyboard.spaceKey.wasPressedThisFrame && Time.frameCount != suppressJumpFrame) TryJump();
