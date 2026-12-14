@@ -238,6 +238,10 @@ namespace Ermo
             if (Mathf.Abs(p.x - AtacarejoLayout.ColdAisleX) < 3f && p.y > 29f && p.y < 45f) return true;
             if (p.x > AtacarejoLayout.Locker.xMin - 2f && p.x < AtacarejoLayout.NextDoor.x + 2f &&
                 p.y > 33f && p.y < 45f) return true;
+            if (p.x > AtacarejoLayout.NextDoor.x - .5f &&
+                p.x < AtacarejoLayout.NextDoor.x + AtacarejoLayout.CorridorLength + .5f &&
+                p.y > AtacarejoLayout.NextDoor.z - AtacarejoLayout.CorridorHalfWidth - .5f &&
+                p.y < AtacarejoLayout.NextDoor.z + AtacarejoLayout.CorridorHalfWidth + .5f) return true;
             return Vector2.Distance(p, new Vector2(AtacarejoLayout.Spawn.x, AtacarejoLayout.Spawn.z)) < 4f;
         }
 
@@ -304,7 +308,7 @@ namespace Ermo
 
         // Blood thrown at a wall: one main stain, a couple of overlapping
         // ones, a spray of small droplets fanning out, and runs going down.
-        void Spatter(System.Random random, Vector3 at, Vector3 normal, float size)
+        void Spatter(System.Random random, Vector3 at, Vector3 normal, float size, Transform attach = null)
         {
             Vector3 along = Mathf.Abs(normal.x) > .5f ? Vector3.forward : Vector3.right;
             Quaternion face = Quaternion.FromToRotation(Vector3.up, normal);
@@ -312,7 +316,8 @@ namespace Ermo
             void Stain(Vector3 center, float width, float height)
             {
                 var turn = Quaternion.AngleAxis((float)random.NextDouble() * 180f, normal) * face;
-                Piece("Respingo", cylinder, blood, center + normal * (.004f + .0007f * layer++), turn.eulerAngles, new Vector3(width, .002f, height));
+                var piece = Piece("Respingo", cylinder, blood, center + normal * (.004f + .0007f * layer++), turn.eulerAngles, new Vector3(width, .002f, height));
+                if (attach != null) piece.transform.SetParent(attach, true);
             }
             float main = size * (.45f + (float)random.NextDouble() * .2f);
             Stain(at, main, main * (.6f + (float)random.NextDouble() * .3f));
@@ -340,13 +345,14 @@ namespace Ermo
                 float width = .012f + (float)random.NextDouble() * .022f;
                 Vector3 top = at + along * (float)(random.NextDouble() - .5) * main * .7f + Vector3.down * main * .2f;
                 Vector3 scale = Mathf.Abs(normal.x) > .5f ? new Vector3(.003f, length, width) : new Vector3(width, length, .003f);
-                Piece("Escorrido", cube, blood, top + Vector3.down * length * .5f + normal * .0055f, Vector3.zero, scale);
+                var run = Piece("Escorrido", cube, blood, top + Vector3.down * length * .5f + normal * .0055f, Vector3.zero, scale);
+                if (attach != null) run.transform.SetParent(attach, true);
             }
         }
 
         // Wall running along Z, stain facing +X or -X.
-        void Splash(System.Random random, float x, float facing, float y, float z, float size) =>
-            Spatter(random, new Vector3(x, y, z), new Vector3(facing, 0f, 0f), size);
+        void Splash(System.Random random, float x, float facing, float y, float z, float size, Transform attach = null) =>
+            Spatter(random, new Vector3(x, y, z), new Vector3(facing, 0f, 0f), size, attach);
 
         // Wall running along X, stain facing +Z or -Z.
         void SplashSide(System.Random random, float x, float y, float z, float facing, float size) =>
@@ -354,17 +360,20 @@ namespace Ermo
 
         // A plate with blocky letters (PixelLetters), facing -X: read from
         // the cold room side, walking toward +X.
-        void Sign(string text, Vector3 layout, float width, Color back)
+        void Sign(string text, Vector3 layout, float width, Color back, Transform attach = null)
         {
             int columns = PixelLetters.Columns(text);
             int lines = text.Split('\n').Length;
             float pixel = (width - .12f) / columns;
             float height = (lines * PixelLetters.Rows + (lines - 1) * 2f) * pixel + .1f;
-            Piece("Placa " + text, cube, Paint(null, back, .2f), layout, new Vector3(0f, 90f, 0f), new Vector3(width, height, .02f));
+            var plate = Piece("Placa " + text, cube, Paint(null, back, .2f), layout, new Vector3(0f, 90f, 0f), new Vector3(width, height, .02f));
             letters = Paint(letters, new Color(.93f, .91f, .86f), .2f, new Color(.95f, .93f, .88f));
             var label = Piece("Letreiro", LabelMesh(text, pixel), letters, layout + new Vector3(-.012f, 0f, 0f),
                 new Vector3(0f, 90f, 0f), Vector3.one);
             label.name = "Letreiro " + text.Replace('\n', ' ');
+            if (attach == null) return;
+            plate.transform.SetParent(attach, true);
+            label.transform.SetParent(attach, true);
         }
 
         static void Part(GameObject parent, Mesh mesh, Material material, Vector3 position, Vector3 euler, Vector3 scale)
@@ -470,8 +479,10 @@ namespace Ermo
                 SplashSide(random, 108.4f + i * .8f, .6f + (float)random.NextDouble() * 1.8f, locker.yMax - .01f, -1f, .35f + (float)random.NextDouble() * .4f);
             Splash(random, next.x - .1f, -1f, 1.5f, 36.6f, .6f);
             Splash(random, next.x - .1f, -1f, 1.1f, 41.3f, .5f);
-            // A hand on the back door, at the height a hand would be.
-            Splash(random, next.x - .065f, -1f, 1.25f, lane + .35f, .28f);
+            // The staff door leaf, sign and hand stain move together on the hinge.
+            var staffDoor = root.GetComponentInChildren<AtacarejoExitDoor>(true);
+            Transform staffHinge = staffDoor != null ? staffDoor.Hinge : null;
+            Splash(random, next.x - .065f, -1f, 1.25f, lane + .35f, .28f, staffHinge);
 
             // Lintels: the wall modules stop at the door gaps all the way up
             // to the ceiling. Close the gap above each door leaf.
@@ -485,7 +496,7 @@ namespace Ermo
             // Signs: one over the locker door, seen from the cold room; one on
             // the back door.
             Sign("FRIGORÍFICO", new Vector3(door.x - .12f, 2.72f, door.z), 1.4f, new Color(.42f, .05f, .04f));
-            Sign("ENTRADA DE\nFUNCIONÁRIOS", new Vector3(next.x - .08f, 1.9f, next.z), 1.2f, new Color(.16f, .17f, .18f));
+            Sign("ENTRADA DE\nFUNCIONÁRIOS", new Vector3(next.x - .08f, 1.9f, next.z), 1.2f, new Color(.16f, .17f, .18f), staffHinge);
 
             // Red light. A ceiling spot keeps it inside the room; a caged bulb
             // over the back door marks the way on.

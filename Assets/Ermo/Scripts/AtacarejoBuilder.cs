@@ -95,10 +95,17 @@ namespace Ermo
                     go.AddComponent<ColdDoor>().Noun = "o frigorífico";
                     break;
                 case AtacarejoLayout.Kind.PortaFundo:
-                    // The exit leaf is 1.4 m; this gap is 1.6 m.
-                    go.transform.localScale = new Vector3(1f, 1f, 1.6f / 1.4f);
-                    go.AddComponent<AtacarejoExitDoor>().Destination = AtacarejoExitDoor.Leads.NextPhase;
+                {
+                    // The exit gap is 1.6 m: keep the root collider at that
+                    // size and let the hinged door build its own frame/leaf.
+                    go.transform.localScale = Vector3.one;
+                    var box = go.GetComponent<BoxCollider>();
+                    if (box != null) box.size = new Vector3(.12f, 2.4f, 1.6f);
+                    var exit = go.AddComponent<AtacarejoExitDoor>();
+                    exit.Destination = AtacarejoExitDoor.Leads.NextPhase;
+                    exit.BuildHingedDoor();
                     break;
+                }
             }
         }
 

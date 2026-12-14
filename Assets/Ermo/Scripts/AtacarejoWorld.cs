@@ -52,18 +52,25 @@ namespace Ermo
         PhaseDestination nextPhase;
         AtacarejoAudio sound;
         AtacarejoAnnouncer announcer;
+        AtacarejoCorridor corridor;
 
         public static AtacarejoWorld Instance { get; private set; }
         public string Seed { get; private set; }
         public bool Started => player != null;
         public bool Looping { get; private set; }
+        public bool Departing { get; private set; }
+        public bool InCorridor { get; private set; }
         public int Loops { get; private set; }
         public Vector2Int CurrentSector { get; private set; }
         public int LoadedSectorCount => sectors.Count;
         public Vector3 Arrival => LayoutToWorld(arrivalLayout);
+        public Vector3 PlayerPosition => player != null ? player.position : Vector3.zero;
+        public bool CanLeaveToNextPhase => Started && !Looping && !Departing && !PhaseTransition.Busy &&
+            nextPhase != null && nextPhase.IsValid;
         public AtacarejoKit Kit => kit;
         public AtacarejoAudio Sound => sound;
         public AtacarejoAnnouncer Announcer => announcer;
+        public AtacarejoCorridor Corridor => corridor;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics() => Instance = null;
@@ -129,16 +136,48 @@ namespace Ermo
             Looping = false;
         }
 
-        // The staff entrance at the back of the meat locker.
+        // Builds the school corridor physically behind the staff door. The
+        // market stays active so the player can walk back into it.
+        public bool OpenStaffDoor()
+        {
+            if (!CanLeaveToNextPhase) return false;
+            if (corridor == null)
+            {
+                var corridorObject = new GameObject("Corredor para a próxima fase");
+                corridorObject.transform.SetParent(transform, false);
+                corridor = corridorObject.AddComponent<AtacarejoCorridor>();
+                corridor.Build(this, walker, nextPhase);
+            }
+            return true;
+        }
+
+        // While the player is past the threshold, the market sound/PA are
+        // muted; walking back into the store brings them back.
+        public void SetCorridorMode(bool inside)
+        {
+            if (InCorridor == inside) return;
+            InCorridor = inside;
+            if (sound != null) sound.SetMuted(inside);
+            if (inside && announcer != null) announcer.Silence();
+        }
+
+        // Called by the corridor when the lights are out and the next scene is
+        // ready: only now the market is hidden and handed to PhaseTransition.
         public bool LeaveToNextPhase()
         {
-            if (!Started || Looping || PhaseTransition.Busy) return false;
-            if (!PhaseTransition.Go(nextPhase, NextPhaseFade)) return false;
-            walker.BeginTraversal(true);
-            announcer.LowChime();
-            sound.StopMusic();
-            sound.PlayDoor("door_close", 1.1f);
+            if (!CanLeaveToNextPhase) return false;
+            HandOffToNextPhase();
             return true;
+        }
+
+        public void HandOffToNextPhase()
+        {
+            if (Departing) return;
+            Departing = true;
+            announcer.LowChime();
+            sound.StopAll();
+            if (environment != null) environment.SetActive(false);
+            AtacarejoLights.Clear();
         }
 
         // ---- Plan coordinates --------------------------------------------
@@ -262,7 +301,7 @@ namespace Ermo
 
         void Update()
         {
-            if (!Started) return;
+            if (!Started || Departing) return;
             TickStreaming();
             AtacarejoLights.Tick(Time.time, sound.Volume);
         }

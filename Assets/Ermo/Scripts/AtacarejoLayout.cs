@@ -32,6 +32,11 @@ namespace Ermo
         // market for the next phase (AtacarejoExitDoor, Leads.NextPhase).
         public static readonly Vector3 LockerDoor = new Vector3(107.7f, 0f, 39f);
         public static readonly Vector3 NextDoor = new Vector3(111.9f, 0f, 39f);
+        // Behind the staff door: the school transition corridor. Its strip is
+        // reserved in the layout so no shelf, pillar, lamp or loose prop is
+        // generated inside it while the corridor is built there.
+        public const float CorridorLength = 50f;
+        public const float CorridorHalfWidth = 1.9f;
         public static readonly Rect Locker = Rect.MinMaxRect(107.8f, 34.3f, 111.8f, 43.7f);
         // Cold lamps every 16 m along the cross aisle, then up the last aisle.
         static readonly Vector2[] ColdLamps =
@@ -126,7 +131,9 @@ namespace Ermo
         static bool HitsReserve(float x0, float x1, float z0, float z1) =>
             Overlaps(x0, x1, z0, z1, -10f, 10f, -12f, -2f) ||
             Overlaps(x0, x1, z0, z1, -6f, 10f, 58f, 70f) ||
-            Overlaps(x0, x1, z0, z1, 102.5f, 112.05f, 34f, 44f);
+            Overlaps(x0, x1, z0, z1, 102.5f, 112.05f, 34f, 44f) ||
+            Overlaps(x0, x1, z0, z1, NextDoor.x, NextDoor.x + CorridorLength + .3f,
+                NextDoor.z - CorridorHalfWidth, NextDoor.z + CorridorHalfWidth);
 
         bool Interior(float x0, float x1, float z0, float z1)
         {

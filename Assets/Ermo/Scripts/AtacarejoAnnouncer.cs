@@ -144,7 +144,7 @@ namespace Ermo
             voice.volume = master * .42f;
             if (voice.isPlaying && Time.time > lineUntil - .4f) voice.Stop();
             if (line != null && Time.time > lineUntil) line = null;
-            if (line != null || walker.MenuOpen || world.Looping) return;
+            if (line != null || walker.MenuOpen || world.Looping || world.Departing || world.InCorridor) return;
             PickLine();
         }
 
@@ -227,7 +227,7 @@ namespace Ermo
 
         void OnGUI()
         {
-            if (world == null || walker == null || walker.MenuOpen) return;
+            if (world == null || walker == null || walker.MenuOpen || world.Departing || world.InCorridor) return;
             float scale = Mathf.Clamp(Screen.height / 800f, .8f, 1.8f);
             var matrix = GUI.matrix;
             GUI.matrix = Matrix4x4.Scale(Vector3.one * scale);
