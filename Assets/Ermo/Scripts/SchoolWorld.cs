@@ -663,17 +663,52 @@ namespace Ermo
             SchoolGuide.End();
             SchoolShift.Begin(1.5f, 3.4f);
             SchoolShiftAudio.Play(player.position);
-            for (int i = 0; i < 5; i++)
+
+            // Enquanto o sino bate e a tela torce, as pernas cedem: o jogador
+            // tomba de lado no chão da sala e fica ali até o fade da transição.
+            Vector3 fallFrom = walker != null ? walker.transform.position : Vector3.zero;
+            Vector3 fallTo = fallFrom;
+            float fallYaw = walker != null ? walker.transform.eulerAngles.y : 0f;
+            float fallPitch = walker != null ? walker.LookPitch : -3f;
+            if (walker != null)
             {
-                SchoolBellAudio.Ring(player.position, .55f, .74f + i * .018f);
-                yield return new WaitForSeconds(.34f);
+                Quaternion heading = Quaternion.Euler(0f, fallYaw, 0f);
+                fallTo += heading * Vector3.right * .38f + heading * Vector3.forward * .24f;
             }
-            yield return new WaitForSeconds(.15f);
+
+            const float fallDuration = 2.8f;
+            const float bellInterval = .44f;
+            int bell = 0;
+            float elapsed = 0f;
+            while (elapsed < 3.2f)
+            {
+                elapsed += Time.deltaTime;
+                if (bell < 5 && elapsed >= bell * bellInterval)
+                {
+                    SchoolBellAudio.Ring(player.position, .55f, .74f + bell * .018f);
+                    bell++;
+                }
+                if (walker != null)
+                {
+                    float t = Mathf.Clamp01(elapsed / fallDuration);
+                    float body = Mathf.SmoothStep(0f, 1f, t);
+                    float eye = Mathf.Lerp(1.65f, .2f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, .9f, t)));
+                    float roll = Mathf.Lerp(0f, 78f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.08f, .95f, t)));
+                    float pitch = Mathf.Lerp(fallPitch, 10f, body);
+                    walker.SetVortexPose(Vector3.Lerp(fallFrom, fallTo, body), fallYaw, pitch, roll, eye);
+                }
+                yield return null;
+            }
+
             if (!PhaseTransition.Go(nextPhase, Color.black))
             {
                 Debug.LogError("Escola: não foi possível carregar a próxima fase: " +
                                (nextPhase != null ? nextPhase.ToString() : "null"));
-                if (walker != null) walker.InputLocked = false;
+                if (walker != null)
+                {
+                    walker.Teleport(fallFrom, fallYaw);
+                    walker.InputLocked = false;
+                }
                 finaleActive = false;
                 // Deixa a terceira visita acontecer de novo quando a próxima
                 // cena estiver configurada, em vez de travar a fase.

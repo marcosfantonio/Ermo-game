@@ -26,6 +26,7 @@ namespace Ermo
         readonly AtacarejoLayout layout;
         readonly AtacarejoKit kit;
         readonly Vector3 origin;
+        ColdDoor roomDoor;
 
         public AtacarejoBuilder(Transform root, AtacarejoLayout layout, AtacarejoKit kit)
         {
@@ -50,12 +51,19 @@ namespace Ermo
                 Spawn(item);
                 yield return 0;
             }
-            if (layout.Sector == AtacarejoLayout.ColdSector)
+            if (layout.HasColdRoom)
             {
-                var dressing = new AtacarejoDressing(root, origin, kit);
-                dressing.BuildColdRoom();
+                var templateOrigin = AtacarejoLayout.SectorOrigin(AtacarejoLayout.ColdSector);
+                var dressing = new AtacarejoDressing(root, templateOrigin, kit);
+                dressing.BuildColdRoom(layout.ColdLightsOff);
                 yield return 0;
-                dressing.BuildLocker();
+                dressing.BuildLocker(layout.ColdLightsOff);
+                yield return 0;
+            }
+            if (layout.HasExit)
+            {
+                var templateOrigin = AtacarejoLayout.SectorOrigin(AtacarejoLayout.ExitSector);
+                new AtacarejoDressing(root, templateOrigin, kit).BuildExitBlock();
                 yield return 0;
             }
             // Carts, price tags, banners and the checkout details of this
@@ -71,7 +79,10 @@ namespace Ermo
             var go = Object.Instantiate(prefab, root);
             go.transform.localPosition = item.World - origin;
             go.transform.localRotation = Quaternion.Euler(0f, item.Yaw, 0f);
-            go.transform.localScale = Vector3.one;
+            Vector3 scale = item.Scale;
+            if (item.Kind == AtacarejoLayout.Kind.Parede || item.Kind == AtacarejoLayout.Kind.Pilar)
+                scale.y *= AtacarejoLayout.CeilingHeight / AtacarejoLayout.BaseCeilingHeight;
+            go.transform.localScale = scale;
             switch (item.Kind)
             {
                 case AtacarejoLayout.Kind.Luminaria:
@@ -84,21 +95,37 @@ namespace Ermo
                     if (item.Variant == 1) Faint(go);
                     break;
                 case AtacarejoLayout.Kind.PortaSaida:
-                    go.AddComponent<AtacarejoExitDoor>().Destination = AtacarejoExitDoor.Leads.BackToVestibule;
+                {
+                    var exit = go.AddComponent<AtacarejoExitDoor>();
+                    exit.Destination = AtacarejoExitDoor.Leads.BackToVestibule;
+                    exit.BuildHingedDoor(1.4f);
                     ExitFocus(go);
                     new AtacarejoDressing(root, origin, kit).Lintel(item.World, true);
                     break;
+                }
                 case AtacarejoLayout.Kind.PortaCamara:
-                    go.AddComponent<ColdDoor>();
+                {
+                    var door = go.AddComponent<ColdDoor>();
+                    if (layout.HasColdRoom) roomDoor = door;
                     break;
+                }
                 case AtacarejoLayout.Kind.PortaFrigorifico:
                     go.AddComponent<ColdDoor>().Noun = "o frigorífico";
                     break;
                 case AtacarejoLayout.Kind.PortaFundo:
-                    // The exit leaf is 1.4 m; this gap is 1.6 m.
-                    go.transform.localScale = new Vector3(1f, 1f, 1.6f / 1.4f);
-                    go.AddComponent<AtacarejoExitDoor>().Destination = AtacarejoExitDoor.Leads.NextPhase;
+                {
+                    // The exit gap is 1.6 m: keep the root collider at that
+                    // size and let the hinged door build its own frame/leaf.
+                    go.transform.localScale = Vector3.one;
+                    var box = go.GetComponent<BoxCollider>();
+                    if (box != null) box.size = new Vector3(.12f, 2.4f, 1.6f);
+                    var exit = go.AddComponent<AtacarejoExitDoor>();
+                    exit.Destination = AtacarejoExitDoor.Leads.NextPhase;
+                    exit.LayoutPosition = item.World;
+                    exit.RoomDoor = roomDoor;
+                    exit.BuildHingedDoor();
                     break;
+                }
             }
         }
 
@@ -106,8 +133,10 @@ namespace Ermo
         {
             var lamp = new GameObject(name);
             lamp.transform.SetParent(fixture.transform, false);
-            // Hung below the fixture so the ceiling does not burn white above it.
-            lamp.transform.localPosition = new Vector3(0f, -.95f, 0f);
+            // Keep the light pool at the same working height as the old
+            // 5.5 m ceiling even though the warehouse roof is higher now.
+            float hang = AtacarejoLayout.CeilingHeight - AtacarejoLayout.BaseCeilingHeight + .95f;
+            lamp.transform.localPosition = new Vector3(0f, -hang, 0f);
             var light = lamp.AddComponent<Light>();
             light.type = LightType.Point;
             light.color = color;
@@ -126,16 +155,21 @@ namespace Ermo
             renderer.SetPropertyBlock(block);
         }
 
-        static void Lamp(GameObject fixture, AtacarejoLayout.Lamp kind)
+        void Lamp(GameObject fixture, AtacarejoLayout.Lamp kind)
         {
             var tube = fixture.GetComponentInChildren<Renderer>();
             switch (kind)
             {
                 case AtacarejoLayout.Lamp.Cold:
                 {
+                    if (layout.HasColdRoom && layout.ColdLightsOff)
+                    {
+                        Glow(tube, Color.black);
+                        break;
+                    }
                     var light = AddLight(fixture, "Fluorescente fria", ColdColor, 8.5f, 11f);
                     Glow(tube, ColdGlow);
-                    AtacarejoLights.Register(light, light.intensity, tube, ColdGlow, AtacarejoLights.Flicker.Gentle);
+                    AtacarejoLights.Register(light, light.intensity, tube, ColdGlow, AtacarejoLights.Flicker.Sick);
                     break;
                 }
                 case AtacarejoLayout.Lamp.Exit:

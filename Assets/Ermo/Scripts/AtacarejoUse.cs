@@ -29,8 +29,11 @@ namespace Ermo
             var door = solid ? hit.collider.GetComponentInParent<ColdDoor>() : null;
             var exit = solid ? hit.collider.GetComponentInParent<AtacarejoExitDoor>() : null;
             var freezer = solid ? hit.collider.GetComponentInParent<FreezerPortal>() : null;
-            if (door == null && exit == null && freezer == null) door = OpenDoorInFrame(ray, solid ? hit.distance + .05f : Reach);
+            var elevator = solid ? hit.collider.GetComponentInParent<AtacarejoElevator>() : null;
+            if (door == null && exit == null && freezer == null && elevator == null)
+                door = OpenDoorInFrame(ray, solid ? hit.distance + .05f : Reach);
             if (freezer != null) { Target = freezer; PromptText = freezer.Prompt; }
+            else if (elevator != null) { Target = elevator; PromptText = elevator.Prompt; }
             else if (door != null) { Target = door; PromptText = door.Prompt; }
             else if (exit != null) { Target = exit; PromptText = exit.Prompt; }
             return Target;
@@ -46,6 +49,8 @@ namespace Ermo
                 case FreezerPortal freezer:
                     freezer.Use();
                     return true;
+                case AtacarejoElevator elevator:
+                    return elevator.Use();
                 case AtacarejoExitDoor exit:
                     Target = null; PromptText = null;
                     return exit.Use();
@@ -58,7 +63,7 @@ namespace Ermo
         {
             if (walker == null || walker.View == null || walker.MenuOpen || walker.TraversalActive) return false;
             var market = AtacarejoWorld.Instance;
-            if (market == null || !market.Started || market.Looping || PhaseTransition.Busy) return false;
+            if (market == null || !market.Started || market.Looping || market.Departing || PhaseTransition.Busy) return false;
             return !requireCursor || Cursor.lockState == CursorLockMode.Locked;
         }
 

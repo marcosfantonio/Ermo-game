@@ -19,6 +19,8 @@ namespace Ermo
         readonly System.Random variation = new System.Random(32);
         Vector3 previousFeet;
         bool leftFoot;
+        bool stopped;
+        bool muted;
 
         public float Volume => settings != null ? settings.audioVolume : .7f;
         float FootstepVolume => settings != null ? settings.footstepVolume : .48f;
@@ -72,6 +74,23 @@ namespace Ermo
 
         public void StopMusic() => music.Stop();
 
+        public void SetMuted(bool value)
+        {
+            muted = value;
+            if (hum != null) hum.mute = value;
+            if (music != null) music.mute = value;
+        }
+
+        // The market is left behind when the staff door opens into the
+        // corridor: the hum, the muzak and the market footsteps stop for good.
+        public void StopAll()
+        {
+            stopped = true;
+            if (hum != null) hum.Stop();
+            if (music != null) music.Stop();
+            if (steps != null) steps.Stop();
+        }
+
         public void PlayDoor(string resourceName, float gain = 1f)
         {
             var clip = Resources.Load<AudioClip>("Ermo/Audio/" + resourceName);
@@ -91,7 +110,7 @@ namespace Ermo
 
         void Update()
         {
-            if (walker == null) return;
+            if (walker == null || stopped) return;
             hum.volume = Volume * HumLevel;
             float duck = announcer != null && announcer.Speaking ? DuckedMusic : 1f;
             music.volume = Mathf.MoveTowards(music.volume, Volume * MusicLevel * duck, Time.deltaTime * .05f);
@@ -99,7 +118,7 @@ namespace Ermo
 
         void LateUpdate()
         {
-            if (walker == null) return;
+            if (walker == null || stopped || muted) return;
             Vector3 feet = walker.transform.position;
             float distance = new Vector2(feet.x - previousFeet.x, feet.z - previousFeet.z).magnitude;
             previousFeet = feet;

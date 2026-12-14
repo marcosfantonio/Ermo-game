@@ -6,9 +6,9 @@ using UnityEngine.SceneManagement;
 namespace Ermo
 {
     // Development shortcuts available in every phase: 1 = sítios, 2 = balneário,
-    // 3 = atacarejo, 4 = escola, 5 = rodoviária, 6 = shopping, 7 = prólogo. The
-    // balneário is additive to the sítios, so entering it from the atacarejo
-    // first loads the sítios and then uses its water passage.
+    // 3 = atacarejo, 4 = escola, 5 = rodoviária, 6 = shopping, 7 = prólogo,
+    // 8 = despertar. The balneário is additive to the sítios, so entering it
+    // from the atacarejo first loads the sítios and then uses its water passage.
     public sealed class PhaseHotkeys : MonoBehaviour
     {
         private const string Sitios = "Assets/Ermo/Scenes/Sitios.unity";
@@ -17,6 +17,7 @@ namespace Ermo
         private const string Rodoviaria = RodoviariaBootstrap.ScenePath;
         private const string Shopping = ShoppingWorld.ScenePath;
         private const string Prologo = PrologoBootstrap.ScenePath;
+        private const string Despertar = FinalBootstrap.ScenePath;
         private const string CisternCode = "cisterna";
         private const string TobogaCode = "toboga";
         // Only letters used by the typed shortcuts reach the buffer, so plain
@@ -43,6 +44,7 @@ namespace Ermo
             else if (Pressed(keyboard.digit5Key, keyboard.numpad5Key)) Load(Rodoviaria);
             else if (Pressed(keyboard.digit6Key, keyboard.numpad6Key)) Load(Shopping);
             else if (Pressed(keyboard.digit7Key, keyboard.numpad7Key)) Load(Prologo);
+            else if (Pressed(keyboard.digit8Key, keyboard.numpad8Key)) Load(Despertar);
         }
 
         // Typing "cisterna" teleports the player to the nearest authored

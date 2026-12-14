@@ -182,7 +182,7 @@ MonoBehaviour:
   arrival: {x: 0, y: 0.1, z: -8}
   arrivalYaw: 0
   nextPhase:
-    scenePath: Assets/Ermo/Scenes/Sitios.unity
+    scenePath: Assets/Ermo/Scenes/Escola.unity
     useSceneSpawn: 1
     spawnPosition: {x: 0, y: 0, z: 0}
     spawnYaw: 0
