@@ -15,19 +15,21 @@ namespace Ermo
         private FirstPersonWalker walker;
         private PrologoWorld world;
 
-        private AudioSource hum, crowd, engine, road, oneShot, pa, steps;
-        private AudioLowPassFilter muffle;
+        private AudioSource hum, crowd, engine, road, oneShot, pa, steps, breathing, descending, rattle;
+        private AudioClip descentClip;
         private AudioClip humClip, crowdClip, engineClip, roadClip, beepClip, clunkClip,
-            punchClip, hissClip, glideClip, glitchClip, windClip, chimeClip, stepClip;
+            punchClip, hissClip, glideClip, glitchClip, windClip, chimeClip, stepClip,
+            rattleClip, crashClip, brakeClip, engineStartClip;
         private readonly List<AudioClip> owned = new List<AudioClip>();
         private float master = .7f;
-        private float engineTarget, roadTarget;
+        private float engineTarget, roadTarget, driveLevel;
         private bool muffled;
         private Vector3 lastPosition;
         private float stepAccumulator;
         private bool stepLeft;
 
         public bool Muffled => muffled;
+        public bool Breathing => breathing != null && breathing.isPlaying;
 
         public void Initialize(FirstPersonWalker player, WorldSettings configuration, PrologoWorld station)
         {
@@ -42,17 +44,11 @@ namespace Ermo
             crowd = Source("Pessoas ao fundo", crowdClip, .075f);
             engine = Source("Motor do ônibus", engineClip, 0f);
             road = Source("Pneus e vento", roadClip, 0f);
+            rattle = Source("Ônibus tremendo", null, 0f);
             oneShot = Source("Efeitos do prólogo", null, 1f);
             pa = Source("Alto-falante", null, .9f);
             steps = Source("Passos no saguão", null, 1f);
             lastPosition = transform.position;
-
-            if (walker != null && walker.View != null)
-            {
-                muffle = walker.View.gameObject.AddComponent<AudioLowPassFilter>();
-                muffle.cutoffFrequency = 22000f;
-                muffle.lowpassResonanceQ = 1f;
-            }
 
             PlayOneShot(chimeClip, .18f);
             PlayPA(0, .30f);
@@ -86,13 +82,13 @@ namespace Ermo
 
         // A single footstep, for the scripted walk of the opening film (the
         // automatic step tracker is off while the walker is input-locked).
-        public void PlayStep(float volume = .15f)
+        public void PlayStep(float volume = .115f)
         {
             if (steps == null || stepClip == null) return;
-            steps.pitch = .93f + UnityEngine.Random.value * .12f;
+            steps.pitch = .85f + UnityEngine.Random.value * .10f;
             steps.panStereo = stepLeft ? -.05f : .05f;
             stepLeft = !stepLeft;
-            steps.PlayOneShot(stepClip, Mathf.Clamp01(volume) * master * (muffled ? .6f : 1f));
+            steps.PlayOneShot(stepClip, Mathf.Clamp01(volume) * master);
         }
         public void PlayRustle() => PlayOneShot(glideClip, .20f);
 
@@ -105,8 +101,11 @@ namespace Ermo
             PlayDoor();
         }
 
+        public void PlayEngineStart() => PlayOneShot(engineStartClip, .9f);
+
         public void SetEngine(float level) => engineTarget = Mathf.Clamp01(level) * master;
         public void SetRoad(float level) => roadTarget = Mathf.Clamp01(level) * master;
+        public void SetDrive(float level) => driveLevel = Mathf.Clamp01(level);
 
         public void FadeOutEngine()
         {
@@ -114,8 +113,87 @@ namespace Ermo
             roadTarget = 0f;
         }
 
+        public void CutEngine()
+        {
+            engineTarget = 0f;
+            roadTarget = 0f;
+            driveLevel = 0f;
+            if (engine != null) { engine.Stop(); engine.volume = 0f; }
+            if (road != null) { road.Stop(); road.volume = 0f; }
+        }
+
+        public void PlayBrake() => PlayOneShot(brakeClip, .95f);
+
         public void PlayGlitch() => PlayOneShot(glitchClip, .45f);
         public void PlayWind() => PlayOneShot(windClip, .55f);
+
+        public void BeginRattle()
+        {
+            if (rattle == null || rattleClip == null) return;
+            rattle.clip = rattleClip;
+            rattle.loop = true;
+            rattle.volume = .18f * master;
+            rattle.pitch = .85f;
+            if (!rattle.isPlaying) rattle.Play();
+        }
+
+        public void SetRattle(float intensity)
+        {
+            if (rattle == null) return;
+            float k = Mathf.Clamp01(intensity);
+            rattle.volume = Mathf.Lerp(.18f, 1f, k) * master;
+            rattle.pitch = Mathf.Lerp(.85f, 1.12f, k);
+        }
+
+        public void PlayCrash()
+        {
+            if (rattle != null) rattle.Stop();
+            if (oneShot != null && crashClip != null) oneShot.PlayOneShot(crashClip, 1f);
+        }
+
+        // The plunge into the Sítios uses the same descending wind clip as
+        // the giant tobogã: looped, with volume and pitch following the fall.
+        public void PlayDescending()
+        {
+            if (descentClip == null) descentClip = Resources.Load<AudioClip>("Ermo/Audio/descendo");
+            if (descentClip == null)
+            {
+                PlayWind();
+                return;
+            }
+            if (descending == null) descending = Source("Vento da queda", null, 1f);
+            descending.clip = descentClip;
+            descending.loop = true;
+            descending.volume = .22f * master;
+            descending.pitch = .85f;
+            descending.Play();
+        }
+
+        public void SetDescending(float intensity)
+        {
+            if (descending == null) return;
+            float k = Mathf.Clamp01(intensity);
+            descending.volume = Mathf.Lerp(.22f, .95f, k) * master;
+            descending.pitch = Mathf.Lerp(.85f, 1.22f, k);
+        }
+
+        // The heavy breathing of the dream comes from the supplied clip in
+        // Resources. The sequence relaxes the earbud muffle before calling it,
+        // since the audio listener filter would otherwise swallow the breath.
+        public void PlayBreathingHeavy(float volume = .85f)
+        {
+            var clip = Resources.Load<AudioClip>("Ermo/Audio/breathing_heavy");
+            if (clip == null)
+            {
+                Debug.LogWarning("Prólogo: audio ausente em Resources/Ermo/Audio/breathing_heavy.");
+                return;
+            }
+            if (breathing == null) breathing = Source("Respiração pesada", null, 1f);
+            breathing.clip = clip;
+            breathing.loop = true;
+            breathing.volume = Mathf.Clamp01(volume) * master;
+            breathing.Play();
+        }
 
         public void PlayPA(int index, float volume = .32f)
         {
@@ -138,11 +216,11 @@ namespace Ermo
             oneShot.PlayOneShot(clip, Mathf.Clamp01(volume) * master);
         }
 
-        public void SetMuffled(bool value)
-        {
-            muffled = value;
-            if (muffle != null) muffle.cutoffFrequency = value ? 560f : 22000f;
-        }
+        // Kept for the sequence API, but the bus journey is no longer filtered:
+        // the earbud low-pass belongs to the Sítios residue after the fall.
+        public void SetMuffled(bool value) => muffled = value;
+
+        public void SetMuffledCutoff(float cutoffHz) { }
 
         public void StopEverything()
         {
@@ -151,19 +229,22 @@ namespace Ermo
             if (engine != null) engine.Stop();
             if (road != null) road.Stop();
             if (pa != null) pa.Stop();
+            if (breathing != null) breathing.Stop();
+            if (descending != null) descending.Stop();
+            if (rattle != null) rattle.Stop();
         }
 
         private void Update()
         {
             if (engine == null || road == null) return;
-            float damp = muffled ? .55f : 1f;
-            engine.volume = Mathf.MoveTowards(engine.volume, engineTarget * damp, Time.deltaTime * .5f);
-            road.volume = Mathf.MoveTowards(road.volume, roadTarget * damp, Time.deltaTime * .6f);
+            engine.volume = Mathf.MoveTowards(engine.volume, engineTarget, Time.deltaTime * .5f);
+            road.volume = Mathf.MoveTowards(road.volume, roadTarget, Time.deltaTime * .6f);
             float speed = world != null && world.Road != null ? world.Road.Speed : 0f;
-            engine.pitch = .92f + Mathf.Clamp01(speed / 22f) * .16f;
-            road.pitch = .9f + Mathf.Clamp01(speed / 26f) * .2f;
-            if (hum != null) hum.volume = .10f * master * (muffled ? .35f : 1f);
-            if (crowd != null) crowd.volume = .075f * master * (muffled ? .25f : 1f);
+            float speedNorm = Mathf.Clamp01(speed / 35f);
+            engine.pitch = .80f + speedNorm * .25f + driveLevel * .75f;
+            road.pitch = .82f + speedNorm * .28f + driveLevel * .75f;
+            if (hum != null) hum.volume = .10f * master;
+            if (crowd != null) crowd.volume = .075f * master;
             UpdateSteps();
         }
 
@@ -183,12 +264,11 @@ namespace Ermo
             stepLeft = !stepLeft;
             steps.pitch = .93f + UnityEngine.Random.value * .12f + (walker.IsRunning ? .05f : 0f);
             steps.panStereo = stepLeft ? -.05f : .05f;
-            steps.PlayOneShot(stepClip, (walker.IsRunning ? .22f : .15f) * master * (muffled ? .6f : 1f));
+            steps.PlayOneShot(stepClip, (walker.IsRunning ? .22f : .15f) * master);
         }
 
         private void OnDestroy()
         {
-            if (muffle != null) Destroy(muffle);
             foreach (var clip in owned) if (clip != null) Destroy(clip);
             owned.Clear();
         }
@@ -297,6 +377,52 @@ namespace Ermo
                 float noise = (UnityEngine.Random.value * 2f - 1f) * .20f;
                 float thump = Mathf.Sin(2f * Mathf.PI * 78f * t) * .16f * Mathf.Exp(-t * 10f);
                 return (noise + thump) * envelope;
+            });
+
+            rattleClip = Synth("Prólogo — ônibus tremendo", 1.4f, t =>
+            {
+                double phase = 2 * Math.PI * t;
+                double shake = Math.Sin(phase * 43) * .06 + Math.Sin(phase * 71) * .04 +
+                               Math.Sin(phase * 113) * .025;
+                double clatter = (Math.Sin(phase * 13.5) * .5 + .5) * Math.Sin(phase * 188) * .03;
+                double road = Math.Sin(phase * 27) * .05;
+                double noise = (UnityEngine.Random.value * 2f - 1f) * .055;
+                return (float)(shake + clatter + road + noise);
+            });
+
+            engineStartClip = OneShot("Prólogo — motor ligando", 1.1f, t =>
+            {
+                float attack = Mathf.Clamp01(t * 25f);
+                float tail = Mathf.Clamp01((1.1f - t) * 5f);
+                float phase = 2f * Mathf.PI * (16f * t + 30f * t * t);
+                float crank = Mathf.Sin(phase) * .22f + Mathf.Sin(phase * 2f) * .10f +
+                              Mathf.Sin(2f * Mathf.PI * 55f * t) * .12f;
+                float starter = Mathf.Sin(2f * Mathf.PI * 160f * t) * .08f * Mathf.Clamp01(1f - t * .8f);
+                float noise = (UnityEngine.Random.value * 2f - 1f) * .06f;
+                return (crank + starter + noise) * attack * tail;
+            });
+
+            brakeClip = OneShot("Prólogo — freada", .85f, t =>
+            {
+                float attack = Mathf.Clamp01(t * 30f);
+                float squeal = Mathf.Sin(2f * Mathf.PI * (1400f * t - 900f * t * t)) * .14f *
+                               Mathf.Clamp01((.85f - t) * 3f);
+                float skid = (UnityEngine.Random.value * 2f - 1f) * .24f * Mathf.Clamp01(1f - t * .8f);
+                float thump = Mathf.Sin(2f * Mathf.PI * 70f * t) * .25f * Mathf.Exp(-t * 8f);
+                return (squeal + skid + thump) * attack;
+            });
+
+            crashClip = OneShot("Prólogo — batida", 1.5f, t =>
+            {
+                float attack = Mathf.Clamp01(t * 150f);
+                float body = Mathf.Exp(-t * 3.8f);
+                float boom = (Mathf.Sin(2f * Mathf.PI * 42f * t) * .65f +
+                              Mathf.Sin(2f * Mathf.PI * 68f * t) * .45f +
+                              Mathf.Sin(2f * Mathf.PI * 29f * t) * .40f) * body;
+                float crunch = (UnityEngine.Random.value * 2f - 1f) * .55f * Mathf.Exp(-t * 14f);
+                float metal = (Mathf.Sin(2f * Mathf.PI * 230f * t) * .16f +
+                               Mathf.Sin(2f * Mathf.PI * 410f * t) * .08f) * Mathf.Exp(-t * 7f);
+                return (boom + crunch + metal) * attack;
             });
         }
 

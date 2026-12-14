@@ -10,43 +10,71 @@ namespace Ermo
     // runtime from the same primitives and textures as the rest of Ermo.
     public sealed partial class PrologoWorld : MonoBehaviour
     {
-        public const float HallWest = -22f, HallEast = 22f;
-        public const float HallSouth = -32f, HallNorth = 26f;
+        public const float HallWest = -20f, HallEast = 20f;
+        public const float HallSouth = -33f, HallNorth = 20f;
         public const float CeilingY = 8.6f;
-        public const float PlatformWest = -16f, PlatformEast = 16f, PlatformEnd = 76f;
-        public const float TurnstileZ = 4f;
-        public const float BusCenterZ = 52f;
+        public const float TurnstileZ = 20.2f;
+        public const float BusYaw = 45f;
+        public static readonly Vector3 BusCenter = new Vector3(4f, 0f, 48f);
 
-        public Vector3 Spawn { get; private set; }
+        // Named points of the film, so the cutscene follows the new terminal
+        // instead of keeping coordinates from the old station.
+        public Vector3 Spawn => HallStart;
+        public Vector3 HallStart => new Vector3(.45f, .06f, -30.2f);
+        public Vector3 HallEnd => new Vector3(.2f, .06f, -21.8f);
+        public Vector3 CatracaStart => new Vector3(0f, .06f, 11.5f);
+        public Vector3 CatracaEnd => new Vector3(0f, .06f, 24.6f);
+        public Vector3 PlatformStart => new Vector3(.2f, .06f, 25f);
+        public Vector3 PlatformEnd => new Vector3(1.2f, .06f, 32.5f);
+        public Vector3 BusApproach => BusPoint(new Vector3(2.8f, .06f, -4f));
+        public Vector3 BusStop => BusPoint(new Vector3(3.15f, .06f, 3.95f));
+        public float BusDoorYaw => BusYaw - 76f;
+        public Vector3 BusSillFeet => BusPoint(new Vector3(1.58f, .06f, 4.35f));
+        public Vector3 BusTopFeet => BusPoint(new Vector3(.64f, 1.01f, 4.35f));
+        public Vector3 BusAisleStart => BusPoint(new Vector3(0f, 1.284f, 3.4f));
+        public Vector3 BusAisleEnd => BusPoint(new Vector3(0f, 1.284f, -.28f));
+        public Vector3 BusSeatFallback => BusPoint(new Vector3(PrologoBusInterior.WindowSeatLocalX,
+            PrologoBusInterior.FloorY, PrologoBusInterior.SeatLocalZ));
+
         public float SpawnYaw => 0f;
         public bool Ready { get; private set; }
         public string LastError { get; private set; }
         public EstacaoAssets Art { get; private set; }
         public RodoviariaSignage Signs { get; private set; }
         public WorldSettings Settings { get; private set; }
+        public WorldSettings SitiosSettings { get; private set; }
         public PrologoBusInterior Bus { get; private set; }
         public PrologoRoad Road { get; private set; }
         public Transform StationRoot => station;
         public Vector3 TurnstilePoint => new Vector3(0f, 1.1f, TurnstileZ);
-        public Vector3 BusDoorPoint => new Vector3(-5.7f, 1.25f, BusCenterZ + 4.4f);
+        public Vector3 BusDoorPoint => BusPoint(new Vector3(1.7f, 1.25f, 4.35f));
         public bool TurnstilePassed { get; private set; }
 
-        private Transform station, structure, props, models, lights, upper;
+        public Vector3 BusPoint(Vector3 local)
+        {
+            if (busExterior != null) return busExterior.transform.TransformPoint(local);
+            return BusCenter + Quaternion.Euler(0f, BusYaw, 0f) * local;
+        }
+
+        public bool IsPastTurnstile(Vector3 feet) => feet.z > TurnstileZ - 1.45f;
+
+        private Transform station, structure, props, models, lights, laneFrame;
         private RodoviariaGeometry geo;
         private GameObject busExterior;
         private BusDoor busDoor;
         private Transform armPivot;
         private BoxCollider turnstileBarrier;
-        private float armAngle, armTarget;
+        private GameObject turnstileRed, turnstileGreen;
+        private float armAngle, armStartAngle, armTarget, armSweep = 1f;
         private bool disposed;
 
-        public void Initialize(WorldSettings settings)
+        public void Initialize(WorldSettings settings, WorldSettings sitiosSettings = null)
         {
             Settings = settings;
+            SitiosSettings = sitiosSettings;
             try
             {
                 transform.position = Vector3.zero;
-                Spawn = new Vector3(0f, .06f, -27f);
 
                 var rodoviaria = new RodoviariaAssets();
                 rodoviaria.Initialize();
@@ -65,6 +93,7 @@ namespace Ermo
                 BuildHall();
                 BuildCounters();
                 BuildBenches();
+                BuildSnackBars();
                 BuildTurnstiles();
                 BuildPlatform();
                 BuildPeople();
@@ -75,17 +104,14 @@ namespace Ermo
                 var busObject = new GameObject("Interior do ônibus");
                 busObject.transform.SetParent(transform, false);
                 Bus = busObject.AddComponent<PrologoBusInterior>();
-                Bus.Build(Art, geo);
+                Bus.Build(Art, busExterior != null ? busExterior.transform : null);
                 Bus.SetVisible(false);
 
                 var roadObject = new GameObject("Rodovia — diorama rolante");
                 roadObject.transform.SetParent(transform, false);
                 Road = roadObject.AddComponent<PrologoRoad>();
-                Road.Build(Art, Signs);
-                Road.SetVisible(false);
-
-                BuildUpperWorld();
-                if (upper != null) upper.gameObject.SetActive(false);
+                Road.Build(Art, Signs, busExterior != null ? busExterior.transform : null, BusCenter, BusYaw);
+                if (Bus != null) Road.SetWheels(Bus.WheelPivots);
 
                 Physics.SyncTransforms();
                 Ready = true;
@@ -103,7 +129,11 @@ namespace Ermo
             if (TurnstilePassed) return;
             TurnstilePassed = true;
             if (turnstileBarrier != null) turnstileBarrier.enabled = false;
+            armStartAngle = armAngle;
             armTarget = armAngle + 120f;
+            armSweep = 0f;
+            if (turnstileRed != null) turnstileRed.SetActive(false);
+            if (turnstileGreen != null) turnstileGreen.SetActive(true);
         }
 
         public void HideStation() 
@@ -123,16 +153,6 @@ namespace Ermo
             if (Bus != null) Bus.SetVisible(true);
         }
 
-        public void ShowRoad()
-        {
-            if (Road != null) Road.SetVisible(true);
-        }
-
-        public void RevealUpperWorld()
-        {
-            if (upper != null) upper.gameObject.SetActive(true);
-        }
-
         public void HideInterior()
         {
             if (Bus != null) Bus.SetVisible(false);
@@ -140,8 +160,10 @@ namespace Ermo
 
         private void Update()
         {
-            if (armPivot == null) return;
-            armAngle = Mathf.MoveTowards(armAngle, armTarget, Time.deltaTime * 420f);
+            if (armPivot == null || armSweep >= 1f) return;
+            armSweep = Mathf.Min(1f, armSweep + Time.deltaTime / .9f);
+            float k = armSweep * armSweep * (3f - 2f * armSweep);
+            armAngle = Mathf.Lerp(armStartAngle, armTarget, k);
             armPivot.localRotation = Quaternion.Euler(0f, armAngle, 0f);
         }
 

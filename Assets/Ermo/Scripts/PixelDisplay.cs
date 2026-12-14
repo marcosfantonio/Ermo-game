@@ -28,6 +28,50 @@ namespace Ermo
         private bool lastPixelGrid;
         private bool lastPixelatedUpscale;
         private bool lastFourThree;
+        private float speedBlur, fallBlur, windBlur, abyssDarkness, etherealVal, revealFlash;
+        private float externalImmersion = -1f;
+        // Scripted radial smear for the prologue fall (0 = off, 1 = full).
+        public float SpeedBlur
+        {
+            get => speedBlur;
+            set => speedBlur = Mathf.Clamp(value, 0f, 1.4f);
+        }
+
+        // Extra full-frame blur reserved for the prologue plunge.
+        public float FallBlur
+        {
+            get => fallBlur;
+            set => fallBlur = Mathf.Clamp01(value);
+        }
+
+        // Pale, desaturated dream grade applied once the traveller falls asleep.
+        public float Ethereal
+        {
+            get => etherealVal;
+            set => etherealVal = Mathf.Clamp01(value);
+        }
+
+        // Short bright dissolve used when the bus/world is replaced by Sítios.
+        public float RevealFlash
+        {
+            get => revealFlash;
+            set => revealFlash = Mathf.Clamp01(value);
+        }
+        // Strong radial wind/speed smear for the giant tobogã descent.
+        public float WindBlur
+        {
+            get => windBlur;
+            set => windBlur = Mathf.Clamp(value, 0f, 1.6f);
+        }
+        // Dark fog swallowing the screen at the bottom of the vortex.
+        public float AbyssDarkness
+        {
+            get => abyssDarkness;
+            set => abyssDarkness = Mathf.Clamp01(value);
+        }
+        // Lets a self-contained scene (the giant tobogã transition) drive the
+        // submerged lens/audio grade without a WaterPassage component.
+        public void SetExternalImmersion(float value) => externalImmersion = Mathf.Clamp01(value);
         private bool FourThree => settings.captureFourThree && settings.foundFootage && !settings.legacyVhs && !settings.pixelGrid;
         private int lastRenderHeight;
         public void Initialize(Camera camera, WorldSettings worldSettings, Shader shader, Camera outputCamera = null)
@@ -102,28 +146,36 @@ namespace Ermo
             effect.SetFloat("_Contrast",settings.tapeContrast);
             effect.SetFloat("_FoundFootage",settings.foundFootage ? 1 : 0);
             effect.SetFloat("_CaptureSoftness",profile.centerSoftness);
-            effect.SetFloat("_CaptureSaturation",profile.saturation);
-            effect.SetFloat("_CaptureContrast",profile.contrast);
-            effect.SetFloat("_CaptureExposure",CameraSimulation.ExposureEV);
-            effect.SetFloat("_CaptureSharpness",profile.sharpening);
-            effect.SetFloat("_CaptureBloom",profile.bloom);
+            float eth = etherealVal;
+            effect.SetFloat("_CaptureSaturation",profile.saturation * Mathf.Lerp(1f, .78f, eth));
+            effect.SetFloat("_CaptureContrast",profile.contrast * Mathf.Lerp(1f, .93f, eth));
+            effect.SetFloat("_CaptureExposure",CameraSimulation.ExposureEV + eth * .12f + revealFlash * .45f);
+            effect.SetFloat("_CaptureSharpness",profile.sharpening * Mathf.Lerp(1f, .92f, eth));
+            effect.SetFloat("_CaptureBloom",profile.bloom + eth * .08f + revealFlash * .32f);
             effect.SetFloat("_DigitalCompression",profile.compression);
-            effect.SetVector("_WhiteBalance",CameraSimulation.WhiteBalance);
+            Vector3 balance = Vector3.Lerp(CameraSimulation.WhiteBalance, new Vector3(.95f, 1.01f, 1.07f), eth);
+            effect.SetVector("_WhiteBalance", new Vector4(balance.x, balance.y, balance.z, 0f));
             effect.SetFloat("_ChromaNoise",profile.chromaNoise);
             effect.SetFloat("_WhiteClip",profile.whiteClip);
             effect.SetFloat("_EdgeSoftness",profile.edgeSoftness);
-            effect.SetFloat("_FocusBlur",CameraSimulation.FocusBlur);
+            effect.SetFloat("_FocusBlur",Mathf.Max(CameraSimulation.FocusBlur,
+                speedBlur*.35f + fallBlur*.95f + windBlur*.25f));
+            effect.SetFloat("_WindBlur",ReducedMotion ? 0 : windBlur);
+            effect.SetFloat("_AbyssDarkness",abyssDarkness);
             effect.SetFloat("_FlatQuantization",profile.flatQuantization);
             effect.SetFloat("_DetailQuantization",profile.detailQuantization);
             effect.SetFloat("_ChromaSubsampling",profile.chromaSubsampling);
             effect.SetFloat("_TemporalLoss",ReducedMotion ? 0 : profile.temporalDetailLoss);
             effect.SetFloat("_CameraMotion",CameraSimulation.CameraMotion);
-            effect.SetFloat("_WaterImmersion",waterPassage != null ? waterPassage.Immersion : 0);
+            float immersion = waterPassage != null ? waterPassage.Immersion : 0f;
+            if (externalImmersion >= 0f) immersion = externalImmersion;
+            effect.SetFloat("_WaterImmersion",immersion);
             var waterEffects = waterPassage != null ? waterPassage.Effects : null;
             effect.SetFloat("_WaterWetness",waterEffects != null ? waterEffects.Wetness : 0);
             effect.SetFloat("_WaterEffectTime",waterEffects != null ? waterEffects.EffectTime : 0);
             effect.SetFloat("_WaterSplash",waterEffects != null ? waterEffects.Splash : 0);
-            effect.SetFloat("_RunEdgeEffect",ReducedMotion ? 0 : CameraSimulation.RunningAmount);
+            effect.SetFloat("_RunEdgeEffect",ReducedMotion ? 0 : Mathf.Max(CameraSimulation.RunningAmount,
+                Mathf.Max(speedBlur*.85f, Mathf.Max(fallBlur * 1.4f, windBlur * .75f))));
         }
         private void ProcessFrame(ScriptableRenderContext context, Camera camera)
         {

@@ -16,6 +16,8 @@ Shader "Ermo/Meadow"
         [HideInInspector] _ErmoInteriorCeiling ("Pitched room ceiling", Vector) = (0,0,0,0)
         [HideInInspector] _ErmoInteriorCylinder ("Round room", Vector) = (0,0,0,0)
         [HideInInspector] _ErmoPortalCount ("Room openings", Integer) = 0
+        [HideInInspector] _ErmoWaterLight ("Water light (local pos, radius)", Vector) = (0,0,0,0)
+        [HideInInspector] _ErmoWaterLightColor ("Water light color and intensity", Color) = (0,0,0,0)
     }
     SubShader
     {
@@ -52,6 +54,8 @@ Shader "Ermo/Meadow"
                 int _ErmoPortalCount;
                 float4 _ErmoPortalMin[8];
                 float4 _ErmoPortalMax[8];
+                float4 _ErmoWaterLight;
+                float4 _ErmoWaterLightColor;
             CBUFFER_END
             #include "HouseInterior.hlsl"
             Varyings Vert(Attributes input)
@@ -95,6 +99,18 @@ Shader "Ermo/Meadow"
                     color = lerp(color, greenTint, .55);
                 }
                 color *= lighting;
+                if (_ErmoWaterLight.w > .001 && roomLighting.z > .5)
+                {
+                    float3 localSurface = mul(_ErmoInteriorWorldToLocal, float4(input.world, 1)).xyz;
+                    float3 toLight = _ErmoWaterLight.xyz - localSurface;
+                    float distanceToLight = length(toLight);
+                    float attenuation = saturate(1 - distanceToLight / _ErmoWaterLight.w);
+                    attenuation *= attenuation;
+                    float3 localNormal = normalize(mul((float3x3)_ErmoInteriorWorldToLocal, normalize(input.normal)));
+                    float diffuseLight = saturate(dot(localNormal, toLight / max(distanceToLight, .001))) * .75 + .25;
+                    color += _BaseColor.rgb * input.color.rgb * textured *
+                        _ErmoWaterLightColor.rgb * _ErmoWaterLightColor.a * attenuation * diffuseLight;
+                }
                 // Outdoor distance haze must not add sky-colored light to a sealed room.
                 if (roomLighting.z < .5)
                     color = ErmoAtmosphere(color, input.world, _WorldSpaceCameraPos, _Time.y);

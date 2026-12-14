@@ -7,7 +7,7 @@ namespace Ermo
     {
         private readonly List<Material> owned = new List<Material>();
         public readonly Material grass, road, plaster, roof, wood, glass, stone, door, dark, white, tank, wire, water, waterUnder, leaf, cisternWater;
-        public readonly Material concreteWhite, cisternMetal, cisternPoolWater, cisternTiles, cisternCollar;
+        public readonly Material concreteWhite, cisternMetal, cisternPoolWater, cisternTiles, cisternCollar, cisternSky;
         public readonly WorldSettings Settings;
         public WorldPalette(Shader shader, WorldSettings settings = null)
         {
@@ -44,10 +44,16 @@ namespace Ermo
             cisternWater.SetFloat("_WellDepth",0f);
             // Distant cisterns open into the Balneário: the same clear pool
             // water and mosaic used by that phase.
-            cisternPoolWater = Make(Resources.Load<Shader>("Ermo/Water/PoolWater"),"Cistern passage water",new Color(.08f,.55f,.65f));
-            cisternPoolWater.SetColor("_DepthColor",new Color(.005f,.18f,.26f));
+            cisternPoolWater = Make(Resources.Load<Shader>("Ermo/Water/PoolWater"),"Cistern passage water",new Color(.035f,.44f,.53f));
+            cisternPoolWater.SetColor("_DepthColor",new Color(.006f,.14f,.24f));
             cisternPoolWater.SetFloat("_WaveStrength",.06f);
-            cisternPoolWater.SetFloat("_ReflectionFloor",.12f);
+            cisternPoolWater.SetFloat("_ReflectionFloor",.14f);
+            cisternPoolWater.SetFloat("_Opacity",.38f);
+            cisternPoolWater.SetFloat("_FresnelOpacity",.55f);
+            cisternPoolWater.SetFloat("_Absorption",.32f);
+            cisternPoolWater.SetFloat("_AbsorptionOpacity",.42f);
+            cisternPoolWater.SetFloat("_Emission",0f);
+            cisternPoolWater.SetFloat("_Cull",2f);
             concreteWhite = Make(shader, "White concrete", new Color(1f,1f,1f));
             concreteWhite.SetTexture("_MainTex",WhiteConcreteTexture());
             concreteWhite.SetFloat("_TextureScale",3f);
@@ -55,6 +61,14 @@ namespace Ermo
             cisternTiles = Make(Resources.Load<Shader>("Ermo/BalnearioSurface"),"Cistern pool mosaic",new Color(.05f,.62f,.74f));
             cisternTiles.SetTexture("_MainTex",PoolTileTexture());
             cisternTiles.SetFloat("_Cull",0f);
+            cisternSky = Make(Resources.Load<Shader>("Ermo/Water/ReservoirWater"),"Cistern sky floor",new Color(.30f,.68f,.78f));
+            cisternSky.SetColor("_DepthColor",new Color(.10f,.34f,.42f));
+            cisternSky.SetFloat("_WaveStrength",.04f);
+            cisternSky.SetFloat("_ReflectionFloor",.10f);
+            cisternSky.SetFloat("_OtherWorldView",1f);
+            cisternSky.SetFloat("_PortalInverted",1f);
+            cisternSky.SetFloat("_WaterOpacity",1f);
+            cisternSky.SetFloat("_WellDepth",0f);
             cisternCollar = Make(shader, "Cistern concrete collar", new Color(1f,1f,1f));
             cisternCollar.SetTexture("_MainTex",WhiteConcreteTexture());
             cisternCollar.SetFloat("_TextureScale",3f);
@@ -1147,14 +1161,29 @@ namespace Ermo
                 ? Mathf.Clamp(waterRadius+.08f,shellRadius-.30f,shellRadius-.04f)
                 : shellRadius*.94f;
             float rimY = CisternRimHeight(root,body,bodyLocal);
-            interior.Initialize(p.concreteWhite,bodyLocal,roomCenter,innerRadius,rimY);
+            Vector3 waterLightLocal = default(Vector3);
+            float waterLightRadius = 0f;
+            if (special && wet && waterRenderer != null)
+            {
+                waterLightLocal = root.InverseTransformPoint(new Vector3(waterRenderer.bounds.center.x,
+                    waterRenderer.bounds.max.y+.04f,waterRenderer.bounds.center.z));
+                waterLightRadius = Mathf.Max(2f,innerRadius*1.75f);
+            }
+            interior.Initialize(p.concreteWhite,bodyLocal,roomCenter,innerRadius,rimY,
+                special && wet,waterLightLocal,waterLightRadius);
 
             if (special)
             {
                 // The pool shader uses the Balneário's fog horizon; keep it far
                 // away so the small reservoir is not washed out by the global.
                 Shader.SetGlobalVector("_BalnearioHorizon",new Vector4(90f,180f,0,0));
-                if (wet && waterRenderer != null) BuildCisternMosaic(root,waterRenderer.bounds,p.cisternTiles);
+                if (wet && waterRenderer != null)
+                {
+                    // Cut the authored concrete inner floor, tile the inner
+                    // walls and leave a sky opening at the bottom.
+                    PrepareSpecialCisternInterior(root,body,waterRenderer.bounds,waterLocal,
+                        roomCenter,innerRadius,rimY,p.cisternTiles,p.cisternSky);
+                }
             }
 
             // The terrain opens a hole under every cistern; this concrete collar
@@ -1244,13 +1273,113 @@ namespace Ermo
             return Mathf.Min(rim,bodyLocal.max.y);
         }
 
-        // A mosaic disc just above the water's bottom: the Balneário showing
-        // through the dark reservoir.
-        private static void BuildCisternMosaic(Transform root, Bounds water, Material material)
+        // Runtime boolean-like split of the cistern shell: drop the concrete
+        // inner floor, give the inner walls pool tiles and open the bottom to
+        // the sky. The collider keeps the authored mesh.
+        private static void PrepareSpecialCisternInterior(Transform root, Transform body, Bounds waterWorld,
+            Bounds waterLocal, Vector3 roomCenter, float innerRadius, float rimY,
+            Material tileMaterial, Material skyMaterial)
+        {
+            MeshFilter filter = body.GetComponent<MeshFilter>();
+            if (filter == null) filter = body.GetComponentInChildren<MeshFilter>();
+            if (filter == null || filter.sharedMesh == null) return;
+            Mesh source = filter.sharedMesh;
+            var vertices = source.vertices;
+            var normals = source.normals;
+            if (vertices == null || vertices.Length == 0 || normals.Length != vertices.Length) return;
+            var sourceUv = source.uv;
+            var sourceColors = source.colors;
+            bool hasUv = sourceUv != null && sourceUv.Length == vertices.Length;
+            bool hasColors = sourceColors != null && sourceColors.Length == vertices.Length;
+            Matrix4x4 matrix = root.worldToLocalMatrix*filter.transform.localToWorldMatrix;
+            float floorThreshold = waterLocal.min.y+Mathf.Max(.015f,waterLocal.size.y*.55f);
+            float wallTop = rimY+.03f, wallBottom = waterLocal.min.y-.08f;
+            float wallRadius = innerRadius+.14f;
+            float floorRadius = Mathf.Max(waterLocal.extents.x,waterLocal.extents.z)*1.05f;
+            var concreteTriangles = new List<int>();
+            var tileTriangles = new List<int>();
+            var newVertices = new List<Vector3>();
+            var newNormals = new List<Vector3>();
+            var newUv = new List<Vector2>();
+            var newColors = new List<Color>();
+            int removedFloor = 0;
+            for (int submesh = 0; submesh < source.subMeshCount; submesh++)
+            {
+                int[] triangles = source.GetTriangles(submesh);
+                for (int i = 0; i < triangles.Length; i += 3)
+                {
+                    int a = triangles[i], b = triangles[i+1], c = triangles[i+2];
+                    Vector3 pa = matrix.MultiplyPoint3x4(vertices[a]);
+                    Vector3 pb = matrix.MultiplyPoint3x4(vertices[b]);
+                    Vector3 pc = matrix.MultiplyPoint3x4(vertices[c]);
+                    Vector3 centroid = (pa+pb+pc)/3f;
+                    Vector3 normal = matrix.MultiplyVector(normals[a]+normals[b]+normals[c]).normalized;
+                    Vector2 radial = new Vector2(centroid.x-roomCenter.x,centroid.z-roomCenter.z);
+                    float radialLength = radial.magnitude;
+                    bool low = centroid.y <= floorThreshold;
+                    bool insideFloor = radialLength <= floorRadius;
+                    if (low && insideFloor && normal.y > .5f) { removedFloor++; continue; }
+                    Vector2 radialDir = radialLength > .0001f ? radial/radialLength : Vector2.zero;
+                    Vector2 flatNormal = new Vector2(normal.x,normal.z);
+                    bool innerWall = centroid.y >= wallBottom && centroid.y <= wallTop &&
+                        radialLength <= wallRadius && radialLength > .05f &&
+                        normal.y < .75f && Vector2.Dot(flatNormal,radialDir) <= .18f;
+                    bool tile = innerWall;
+                    var points = new[] { pa,pb,pc };
+                    var sourceIndex = new[] { a,b,c };
+                    float angle0 = Mathf.Atan2(pa.z-roomCenter.z,pa.x-roomCenter.x);
+                    int first = newVertices.Count;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        int index = sourceIndex[k];
+                        newVertices.Add(vertices[index]);
+                        newNormals.Add(normals[index]);
+                        newColors.Add(hasColors ? sourceColors[index] : Color.white);
+                        if (tile)
+                        {
+                            float angle = Mathf.Atan2(points[k].z-roomCenter.z,points[k].x-roomCenter.x);
+                            while (angle-angle0 > Mathf.PI) angle -= Mathf.PI*2;
+                            while (angle-angle0 < -Mathf.PI) angle += Mathf.PI*2;
+                            newUv.Add(new Vector2(angle*innerRadius,points[k].y));
+                        }
+                        else
+                        {
+                            newUv.Add(hasUv ? sourceUv[index] : Vector2.zero);
+                        }
+                    }
+                    var destination = tile ? tileTriangles : concreteTriangles;
+                    destination.Add(first); destination.Add(first+1); destination.Add(first+2);
+                }
+            }
+            if (removedFloor > 0 || tileTriangles.Count > 0)
+            {
+                var mesh = new Mesh { name = source.name+" — cisterna interna" };
+                mesh.SetVertices(newVertices);
+                mesh.SetNormals(newNormals);
+                mesh.SetUVs(0,newUv);
+                mesh.SetColors(newColors);
+                mesh.subMeshCount = 2;
+                mesh.SetTriangles(concreteTriangles,0,false);
+                mesh.SetTriangles(tileTriangles,1,false);
+                mesh.RecalculateBounds();
+                filter.sharedMesh = mesh;
+                var renderer = body.GetComponent<Renderer>() ?? body.GetComponentInChildren<Renderer>();
+                if (renderer != null)
+                {
+                    Material concrete = renderer.sharedMaterial;
+                    renderer.sharedMaterials = new[] { concrete, tileMaterial };
+                }
+            }
+            BuildCisternSky(root,waterWorld,skyMaterial);
+        }
+
+        // Opaque sky opening at the bottom of the magical cistern, seen
+        // through the pool water above it.
+        private static void BuildCisternSky(Transform root, Bounds water, Material material)
         {
             Vector3 center = root.InverseTransformPoint(new Vector3(water.center.x,water.min.y+.008f,water.center.z));
             float scale = Mathf.Max(.001f,root.lossyScale.x);
-            float radius = Mathf.Min(water.extents.x,water.extents.z)*.96f/scale;
+            float radius = Mathf.Min(water.extents.x,water.extents.z)*.99f/scale;
             const int segments = 40;
             var vertices = new Vector3[segments+1];
             var normals = new Vector3[vertices.Length];
@@ -1268,9 +1397,9 @@ namespace Ermo
                 triangles[i*3+1] = 1+i;
                 triangles[i*3+2] = 1+(i+1)%segments;
             }
-            var mesh = new Mesh { name = "Cistern mosaic floor", vertices = vertices, normals = normals,
+            var mesh = new Mesh { name = "Cistern sky floor", vertices = vertices, normals = normals,
                 uv = uv, triangles = triangles };
-            MeshObject("Cistern mosaic floor",root,mesh,material,false);
+            MeshObject("Cistern sky floor",root,mesh,material,false);
         }
 
         private static bool Inside(Transform node, Transform root) =>

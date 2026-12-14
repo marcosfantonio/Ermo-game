@@ -23,8 +23,6 @@ namespace Ermo
         private GameObject playerRig;
         private Material sky;
         private string seedInput;
-        private bool showInfo = true;
-        private GUIStyle small;
         private float startedAt;
         private const float IntroFadeDuration = 2.2f;
 
@@ -72,16 +70,21 @@ namespace Ermo
             bool lying = GameSession.ArrivingFromPrologue;
             if (lying) GameSession.ArrivingFromPrologue = false;
             float z = 7, x = world.Sampler.RoadX(z) + (lying ? 5.5f : 0f);
-            player.transform.position = world.Sampler.Point(x, z) + Vector3.up * (lying ? .05f : .6f);
+            Vector3 spawn = world.Sampler.Point(x, z);
+            player.transform.position = spawn + Vector3.up * (lying ? .05f : .6f);
             player.AddComponent<CharacterController>();
             walker = player.AddComponent<FirstPersonWalker>(); walker.Initialize(runtimeSettings);
-            if (lying) walker.BeginLyingWake();
             player.AddComponent<HouseInteraction>().Initialize(walker.View);
             player.AddComponent<RuralAudio>().Initialize(walker,world,runtimeSettings);
             playerRig.AddComponent<WaterPassage>().Initialize(walker,session,runtimeSettings);
-            if (lying) player.AddComponent<PrologoResidue>().Initialize(walker, runtimeSettings);
             display = playerRig.AddComponent<PixelDisplay>(); display.Initialize(walker.View, runtimeSettings, lensShader, outputCamera);
+            if (lying)
+            {
+                var fall = player.AddComponent<PrologoFall>();
+                fall.Initialize(walker, display, runtimeSettings, spawn);
+            }
             PauseMenu.Attach(player.transform.gameObject, walker, "S Í T I O S");
+            player.AddComponent<SitiosTutorialHints>().Initialize(walker);
             PhaseHotkeys.CompletePendingBalnearioEntry(playerRig.GetComponent<WaterPassage>());
             startedAt = Time.unscaledTime;
         }
@@ -109,29 +112,15 @@ namespace Ermo
             Shader.SetGlobalVector("_ErmoSunDirection", -sun.transform.forward);
         }
 
-        private void Update()
-        {
-            if (walker == null || Keyboard.current == null) return;
-            if (Keyboard.current.hKey.wasPressedThisFrame && !walker.MenuOpen) showInfo = !showInfo;
-        }
-
         private void OnGUI()
         {
             if (walker == null) return;
-            if (small == null)
-            {
-                small = new GUIStyle(GUI.skin.label) { fontSize = 12 };
-            }
+            Matrix4x4 previous = GUI.matrix;
             float scale = Mathf.Clamp(Screen.height / 800f, .8f, 1.8f);
             GUI.matrix = Matrix4x4.Scale(Vector3.one * scale);
             float width = Screen.width / scale, height = Screen.height / scale;
-            GUI.color = new Color(.94f, .97f, .83f, .9f);
-            if (showInfo && !walker.MenuOpen && !(walker.GetComponentInParent<WaterPassage>()?.InWaterWorld ?? false))
-            {
-                if (Time.unscaledTime - startedAt < 14)
-                    GUI.Label(new Rect(28, height - 62, 650, 48), "WASD  caminhar    SHIFT  correr    ESPAÇO  pular    MOUSE  olhar\nCTRL  agachar    ESC / F1  pausa    H  interface", small);
-            }
             DrawIntroFade(width, height);
+            GUI.matrix = previous;
         }
 
         private void DrawIntroFade(float width, float height)

@@ -106,6 +106,26 @@ namespace Ermo
                 new Vector2(width, width * texture.height / texture.width), material, false);
         }
 
+        // Uses a pre-drawn sign texture from Resources instead of the 5x7 font.
+        // Returns null when the texture is absent so callers can fall back.
+        public GameObject TexturePlate(Transform parent, string name, string resource, Vector3 center,
+            Vector3 facing, float width, bool emissive = false, float glow = 1.5f)
+        {
+            var texture = Resources.Load<Texture2D>("Ermo/PrologoSigns/" + resource);
+            if (texture == null) return null;
+            var material = new Material(emissive ? unlitMaterial : litMaterial) { name = name + " material" };
+            material.SetTexture("_BaseMap", texture);
+            material.SetColor("_BaseColor", Color.white);
+            if (emissive)
+            {
+                material.EnableKeyword("_EMISSION");
+                material.SetColor("_EmissionColor", new Color(.85f, .95f, .85f) * glow);
+            }
+            owned.Add(material);
+            return Quad(parent, name, center, facing,
+                new Vector2(width, width * texture.height / texture.width), material, false);
+        }
+
         private Material MaterialFor(string name, Texture2D texture, Color ink, bool emissive, float glow)
         {
             var material = new Material(emissive ? unlitMaterial : litMaterial) { name = name + " material" };

@@ -109,6 +109,14 @@ namespace Ermo
             events.PlayOneShot(waterStep,running ? .34f : .25f);
         }
 
+        public void StopWaterWalking()
+        {
+            walkTimer = 0f;
+            if (waterWalk == null) return;
+            waterWalk.volume = 0f;
+            if (waterWalk.isPlaying) waterWalk.Stop();
+        }
+
         public void PlayLadderStep()
         {
             if (events == null || paused || ladderStep == null || Volume <= 0) return;
@@ -144,9 +152,8 @@ namespace Ermo
             if (waterWalk != null)
             {
                 walkTimer = Mathf.Max(0,walkTimer-dt);
-                float target = immersion > .5f ? 0f : (walkTimer > 0 ? 1f : 0f);
-                waterWalk.volume = Mathf.MoveTowards(waterWalk.volume,target*Volume*.62f,dt*2.4f);
-                if (target <= 0 && waterWalk.volume <= .001f && waterWalk.isPlaying) waterWalk.Stop();
+                if (walkTimer <= 0f || immersion > .5f) StopWaterWalking();
+                else waterWalk.volume = Mathf.MoveTowards(waterWalk.volume,Volume*.62f,dt*2.4f);
             }
             if (!submerged && immersion <= 0 && bed.volume < .001f && bed.isPlaying) bed.Stop();
             MuffleCutoff = Mathf.Lerp(22000,650,Mathf.SmoothStep(0,1,immersion));

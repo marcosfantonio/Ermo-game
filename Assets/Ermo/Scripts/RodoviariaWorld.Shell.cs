@@ -342,7 +342,7 @@ namespace Ermo
                 new Color(.78f, .78f, .74f), new Color(.55f, .12f, .10f), new Color(.15f, .27f, .50f),
                 new Color(.78f, .63f, .16f), new Color(.18f, .40f, .25f), new Color(.62f, .60f, .52f)
             };
-            string[] destinations = { "SAO PAULO", "ERMO", "RIO DE JANEIRO", "BELO HORIZONTE", "SALVADOR", "" };
+            string[] destinations = { "SAO PAULO", "JOAO PESSOA", "RIO DE JANEIRO", "BELO HORIZONTE", "SALVADOR", "" };
             int busIndex = 0;
             for (int row = 0; row < 2; row++)
             {

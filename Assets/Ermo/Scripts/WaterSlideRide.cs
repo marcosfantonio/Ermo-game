@@ -9,22 +9,27 @@ namespace Ermo
     {
         private Vector3[] path;
         private float[] distances;
-        private float distance, speed, diveTime;
+        private float distance, speed, diveTime, startDistance, rideTime;
+        private Vector3 posePosition, poseDirection = Vector3.forward, poseCurvature;
+        private float poseLookPitch;
         private float surface, floor;
         private FirstPersonWalker walker;
         private Vector3 entry, diveStart, diveEnd;
         private bool riding, diving;
         private bool transitionToAtacarejo;
         private bool transitionStarted;
+        private bool autoSlide;
         private AudioSource rush;
         private TobogaSequence specialExit;
         private System.Action skyEnd;
         private bool skyEnded;
 
-        public void Initialize(List<Vector3> points, float waterSurface, float poolFloor, bool transitionAtEnd = false, AudioClip rushClip = null)
+        public void Initialize(List<Vector3> points, float waterSurface, float poolFloor, bool transitionAtEnd = false, AudioClip rushClip = null, bool autoStart = false)
         {
             path = points.ToArray(); surface = waterSurface; floor = poolFloor;
             transitionToAtacarejo = transitionAtEnd;
+            autoSlide = autoStart;
+            startDistance = 0f;
             skyEnded = false;
             distances = new float[path.Length];
             for (int i = 1; i < path.Length; i++) distances[i] = distances[i-1]+Vector3.Distance(path[i-1],path[i]);
@@ -53,14 +58,51 @@ namespace Ermo
             }
             if (!riding)
             {
-                if (Keyboard.current == null || !Keyboard.current.eKey.wasPressedThisFrame ||
-                    Cursor.lockState != CursorLockMode.Locked || !TryBegin(walker)) return;
+                if (Keyboard.current == null || Cursor.lockState != CursorLockMode.Locked) return;
+                bool pressed = Keyboard.current.eKey.wasPressedThisFrame;
+                float insideAlong = 0f;
+                bool walkedIn = autoSlide && InsideTube(walker,out insideAlong);
+                if (!pressed && !walkedIn) return;
+                if (!TryBegin(walker,walkedIn,walkedIn ? insideAlong : 0f)) return;
             }
             if (rush != null && !rush.isPlaying && riding) rush.UnPause();
             Advance(Time.deltaTime);
         }
         public Vector3 Launch => transform.TransformPoint(path[0]-Vector3.up*1.12f);
         public bool Riding => riding;
+        public float RideTime => rideTime;
+        public float CurrentSpeed => speed;
+        public Vector3 CurrentPosition => posePosition;
+        public Vector3 CurrentDirection => poseDirection;
+        public Vector3 CurrentCurvature => poseCurvature;
+        public float CurrentLookPitch => poseLookPitch;
+        public AudioClip RushClip => rush != null ? rush.clip : null;
+        public float RushTime => rush != null ? rush.time : 0f;
+        public float RushVolume => rush != null ? rush.volume : .42f;
+        public void HandOffSpecial()
+        {
+            if (specialExit != null && walker != null) specialExit.Enter(walker,this);
+        }
+        public Vector3 ExitPosition => path != null && path.Length > 0
+            ? transform.TransformPoint(path[path.Length-1]-Vector3.up*1.08f) : transform.position;
+        public Vector3 ExitDirection
+        {
+            get
+            {
+                if (path == null || path.Length < 2) return transform.forward;
+                Vector3 d = path[path.Length-1]-path[path.Length-2];
+                return d.sqrMagnitude > .000001f ? transform.TransformDirection(d.normalized) : transform.forward;
+            }
+        }
+        public float ExitLookPitch
+        {
+            get
+            {
+                Vector3 d = path != null && path.Length >= 2
+                    ? (path[path.Length-1]-path[path.Length-2]).normalized : Vector3.forward;
+                return -Mathf.Asin(Mathf.Clamp(d.y,-1f,1f))*Mathf.Rad2Deg-7f;
+            }
+        }
 
         // The special park lane hands the same rig to the sky sequence.
         public void SetSpecialExit(TobogaSequence sequence) => specialExit = sequence;
@@ -82,31 +124,93 @@ namespace Ermo
             walker = player;
             if (!player.TraversalActive) player.BeginTraversal(true);
             entry = transform.InverseTransformPoint(player.transform.position);
-            distance = 0; diveTime = 0; riding = true; diving = false;
+            distance = startDistance = 0; diveTime = 0; rideTime = 0; riding = true; diving = false;
             speed = Mathf.Max(2f, initialSpeed);
+            posePosition = Launch; poseDirection = transform.forward; poseLookPitch = 0f;
             transitionStarted = false; skyEnded = false;
             if (rush != null) { rush.time = 0; rush.Play(); }
         }
-        public bool TryBegin(FirstPersonWalker player)
+        public bool TryBegin(FirstPersonWalker player) => TryBegin(player,false,0f);
+        bool TryBegin(FirstPersonWalker player,bool inside,float startAt)
         {
-            if (path == null || riding || player == null || Vector3.Distance(player.transform.position,Launch) > 2.1f || !player.BeginTraversal(true)) return false;
+            if (path == null || riding || player == null) return false;
+            if (!inside && Vector3.Distance(player.transform.position,Launch) > 2.1f) return false;
+            if (!player.BeginTraversal(true)) return false;
             walker = player; entry = transform.InverseTransformPoint(player.transform.position);
-            distance = diveTime = 0; speed = 2; riding = true; diving = false; transitionStarted = false;
+            distance = startDistance = Mathf.Max(0f,startAt); diveTime = 0; rideTime = 0; speed = 2;
+            riding = true; diving = false; transitionStarted = false;
+            posePosition = Launch; poseDirection = transform.forward; poseCurvature = Vector3.zero; poseLookPitch = 0f;
             if (rush != null) { rush.time = 0; rush.Play(); }
             return true;
         }
+        // The authored tobogã is a solid tube now, so a player who walks in
+        // starts the descent from wherever they are along the centreline.
+        private bool InsideTube(FirstPersonWalker player,out float distanceAlong)
+        {
+            distanceAlong = 0f;
+            if (path == null || player == null || path.Length == 0) return false;
+            Vector3 point = transform.InverseTransformPoint(player.transform.position+Vector3.up*.9f);
+            float limit = 1.02f*1.02f;
+            float endGuard = distances[distances.Length-1]-2.5f;
+            int nearest = -1;
+            for (int i = 0; i < path.Length; i++)
+            {
+                if (distances[i] > endGuard) break;
+                float delta = (path[i]-point).sqrMagnitude;
+                if (delta >= limit) continue;
+                limit = delta; nearest = i;
+            }
+            if (nearest < 0) return false;
+            distanceAlong = distances[nearest];
+            return true;
+        }
+        private Vector3 LocalPointAt(float arc)
+        {
+            if (path == null || path.Length == 0) return Vector3.zero;
+            float max = distances[distances.Length - 1];
+            arc = Mathf.Clamp(arc, 0f, max);
+            int index = 1;
+            while (index < distances.Length - 1 && distances[index] < arc) index++;
+            float t = Mathf.InverseLerp(distances[index - 1], distances[index], arc);
+            return Vector3.Lerp(path[index - 1], path[index], t);
+        }
+
+        private Vector3 LocalTangentAt(float arc)
+        {
+            if (path == null || path.Length < 2) return Vector3.forward;
+            float max = distances[distances.Length - 1];
+            float h = Mathf.Min(1.35f, Mathf.Max(.15f, max * .01f));
+            float a = Mathf.Max(0f, arc - h), b = Mathf.Min(max, Mathf.Max(a + h, arc + h));
+            Vector3 delta = LocalPointAt(b) - LocalPointAt(a);
+            return delta.sqrMagnitude > .000001f ? delta.normalized : Vector3.forward;
+        }
+
         public void Advance(float dt)
         {
             if (!riding || walker == null || walker.MenuOpen || dt <= 0) return;
             if (diving) { TickDive(dt); return; }
+            rideTime += dt;
             int index = 1;
             while (index < distances.Length-1 && distances[index] < distance) index++;
             float t = Mathf.InverseLerp(distances[index-1],distances[index],distance);
             Vector3 tangent = (path[index]-path[index-1]).normalized;
             speed = Mathf.Clamp(speed+(2.2f-9.81f*tangent.y)*dt,2,17);
             Vector3 p = Vector3.Lerp(path[index-1],path[index],t)-Vector3.up*1.08f;
-            p = Vector3.Lerp(entry,p,Mathf.SmoothStep(0,1,distance/1.5f));
-            Pose(p,tangent,Mathf.Lerp(1.65f,.38f,Mathf.SmoothStep(0,1,distance/1.5f)));
+            float blend = Mathf.SmoothStep(0,1,(distance-startDistance)/1.5f);
+            p = Vector3.Lerp(entry,p,blend);
+            Pose(p,tangent,Mathf.Lerp(1.65f,.38f,blend));
+            posePosition = transform.TransformPoint(p);
+            float totalLength = distances[distances.Length - 1];
+            const float curveSample = 2.2f;
+            float before = Mathf.Max(0f, distance - curveSample);
+            float after = Mathf.Min(totalLength, distance + curveSample);
+            Vector3 smoothDirection = LocalTangentAt(distance);
+            Vector3 beforeDirection = LocalTangentAt(before);
+            Vector3 afterDirection = LocalTangentAt(after);
+            poseDirection = transform.TransformDirection(smoothDirection);
+            poseCurvature = transform.TransformDirection(
+                (afterDirection - beforeDirection) / Mathf.Max(.01f, after - before));
+            poseLookPitch = -Mathf.Asin(Mathf.Clamp(tangent.y,-1f,1f))*Mathf.Rad2Deg-12f;
             if (rush != null) rush.transform.position = transform.TransformPoint(p);
             distance += speed*dt;
             if (distance >= distances[distances.Length-1])
@@ -135,7 +239,7 @@ namespace Ermo
             Pose(p,forward,eye);
             if (rush != null) rush.transform.position = transform.TransformPoint(p);
             bool submerged = p.y+eye < surface;
-            var passage = walker.GetComponent<WaterPassage>();
+            var passage = walker.GetComponentInParent<WaterPassage>();
             passage?.SetSlideImmersion(submerged);
             // The sky lane's dark water starts the vortex instead of the old
             // direct phase change.
@@ -152,7 +256,9 @@ namespace Ermo
             if (t >= 1)
             {
                 riding = false; if (rush != null) rush.Stop();
-                passage?.SetSlideImmersion(false); walker.EndTraversal();
+                // WaterPassage takes over on the next frame and reads the real
+                // head position, so the exit splash only plays on surfacing.
+                walker.EndTraversal();
             }
         }
         private void Pose(Vector3 local, Vector3 tangent, float eye)
@@ -166,7 +272,7 @@ namespace Ermo
         {
             if (rush != null) rush.Stop();
             if (!riding || walker == null) return;
-            walker.GetComponent<WaterPassage>()?.SetSlideImmersion(false);
+            walker.GetComponentInParent<WaterPassage>()?.SetSlideImmersion(false);
             walker.EndTraversal(); riding = false;
         }
     }

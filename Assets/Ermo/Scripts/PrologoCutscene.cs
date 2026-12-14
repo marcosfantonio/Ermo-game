@@ -69,7 +69,7 @@ namespace Ermo
         private IEnumerator Play()
         {
             // Fade in already walking into the hall.
-            var walkStart = new Vector3(.45f, .06f, -28.2f);
+            var walkStart = world.HallStart;
             Pose(walkStart, 6f, -2f, 1.65f);
             for (float time = 0f; time < 1.2f; time += Time.deltaTime)
             {
@@ -83,67 +83,66 @@ namespace Ermo
             // 1. The hall.
             if (audio != null) audio.PlayPA(0, .28f);
             Caption("RODOVIÁRIA MUNICIPAL · 14:32", 5f);
-            yield return Walk(walkStart, new Vector3(.2f, .06f, -21.8f), 4.2f, 6f, -2f, -2f, -3f, cutOut: true);
+            yield return Walk(walkStart, world.HallEnd, 5.0f, 6f, -2f, -2f, -3f, cutOut: true);
             if (skipping) { yield return EndFilm(); yield break; }
 
-            // 2. The catraca.
-            yield return CutTo(new Vector3(0f, .06f, -1.6f), 0f, -5f);
-            Caption("PASSAGEM · ERMO · BOX 2 · 14:40", 6f);
-            yield return Walk(new Vector3(0f, .06f, -1.6f), new Vector3(0f, .06f, 7.4f), 5f,
-                0f, 0f, -5f, -2f, cutIn: true, cutOut: true);
+            // Corte 1 com fade antigo: escurece no fim do saguão e clareia
+            // já em movimento na catraca.
+            yield return CutTo(world.CatracaStart, 0f, -5f);
+            yield return null;
             if (skipping) { yield return EndFilm(); yield break; }
 
-            // 3. Through the gate onto the platform.
-            yield return CutTo(new Vector3(-.2f, .06f, 20.4f), -5f, -2f);
-            yield return Walk(new Vector3(-.2f, .06f, 20.4f), new Vector3(-1.4f, .06f, 29.4f), 4.4f,
-                -5f, -3f, -2f, 0f, cutIn: true, cutOut: true);
+            Caption("PASSAGEM · TRANSBROTHERS · BOX 2 · 14:40", 6f);
+            float busYaw = PrologoWorld.BusYaw;
+            // One continuous walk from the turnstile across the platform to
+            // the coach door: no mid-route black frames or extra cuts.
+            yield return WalkRoute(new[]
+            {
+                world.CatracaStart, world.CatracaEnd, world.PlatformStart,
+                world.PlatformEnd, world.BusApproach, world.BusStop
+            }, 17.5f, 0f, busYaw - 8f, -5f, -3f, cutIn: true);
             if (skipping) { yield return EndFilm(); yield break; }
 
-            // 4. The bus. Cut next to the box.
-            yield return CutTo(new Vector3(-4.2f, .06f, 49.6f), -4f, -1f);
-            Caption("PLATAFORMA 2 · EMBARQUE PELO BOX 2", 5f);
-            yield return Walk(new Vector3(-4.2f, .06f, 49.6f), new Vector3(-4.5f, .06f, 55.9f), 4.2f,
-                -4f, -14f, -1f, -3f, cutIn: true);
+            Caption("PLATAFORMA 2 · EMBARQUE PELO BOX 2", 4f);
+            // Stop and look at the door.
+            yield return Look(world.BusStop, busYaw - 8f, world.BusDoorYaw, -3f, -9f, .25f);
             if (skipping) { yield return EndFilm(); yield break; }
 
-            // 5. Stop and look at the door.
-            yield return Look(new Vector3(-4.5f, .06f, 55.9f), -14f, -71f, -3f, -9f, .8f);
-            if (skipping) { yield return EndFilm(); yield break; }
-
-            // 6. The door opens.
+            // The door opens.
             world.SetBusDoorOpen(1f);
             if (audio != null) audio.PlayDoor();
             for (float time = 0f; time < 1.3f; time += Time.deltaTime)
             {
                 if (skipping) break;
-                Pose(new Vector3(-4.5f, .06f, 55.9f), -71f, -9f, 1.65f);
+                Pose(world.BusStop, world.BusDoorYaw, -9f, 1.65f);
                 yield return null;
             }
             if (skipping) { yield return EndFilm(); yield break; }
 
-            // 7. Approach and climb the stairs, still in his eyes.
+            // Approach and climb the stairs, still in his eyes.
             yield return Board();
             if (skipping) { yield return EndFilm(); yield break; }
 
-            // 8. Inside, in the aisle.
-            yield return FlashCut(() =>
-            {
-                world.ShowInterior();
-                Pose(new Vector3(-7.6f, 1.284f, 55.4f), 180f, -3f, 1.65f);
-            });
-            yield return Walk(new Vector3(-7.6f, 1.284f, 55.4f), new Vector3(-7.6f, 1.284f, 51.72f), 3.2f,
-                180f, 180f, -3f, -5f, cutIn: true);
+            // Corte 2 com fade antigo: a subida já escureceu; troca para o
+            // corredor em preto e clareia enquanto ele começa a andar.
+            world.ShowInterior();
+            Pose(world.BusAisleStart, busYaw + 180f, -3f, 1.65f);
+            yield return null;
             if (skipping) { yield return EndFilm(); yield break; }
 
-            // 9. Turn to seat 14.
-            yield return Look(new Vector3(-7.6f, 1.284f, 51.72f), 180f, -90f, -5f, -16f, .6f);
+            yield return Walk(world.BusAisleStart, world.BusAisleEnd, 3.8f,
+                busYaw + 180f, busYaw + 180f, -3f, -5f, cutIn: true);
             if (skipping) { yield return EndFilm(); yield break; }
 
-            // 10. Set the backpack on the floor.
+            // Turn to seat 14.
+            yield return Look(world.BusAisleEnd, busYaw + 180f, world.BusDoorYaw, -5f, -16f, .6f);
+            if (skipping) { yield return EndFilm(); yield break; }
+
+            // Set the backpack on the floor.
             yield return BagShot();
             if (skipping) { yield return EndFilm(); yield break; }
 
-            // 11. Sit down.
+            // Sit down.
             yield return SitShot();
             if (skipping) { yield return EndFilm(); yield break; }
 
@@ -164,12 +163,64 @@ namespace Ermo
             yield return null;
         }
 
+        // Continuous walk through a polyline, keeping the camera moving from
+        // the first step to the last without easing to a stop at waypoints.
+        private IEnumerator WalkRoute(Vector3[] points, float duration, float yawFrom, float yawTo,
+            float pitchFrom, float pitchTo, bool cutIn = false)
+        {
+            float[] cumulative = new float[points.Length];
+            for (int i = 1; i < points.Length; i++)
+                cumulative[i] = cumulative[i - 1] + Vector3.Distance(points[i - 1], points[i]);
+            float total = cumulative[cumulative.Length - 1];
+            float speed = duration > .01f ? total / duration : 0f;
+            float stepInterval = Mathf.Clamp(.85f / Mathf.Max(speed, .2f), .48f, .85f);
+            stepTimer = 0f;
+            for (float time = 0f; time < duration; time += Time.deltaTime)
+            {
+                if (skipping) yield break;
+                float u = Mathf.Clamp01(time / duration);
+                if (cutIn) black = Mathf.Clamp01(1f - time / CutFadeIn);
+                float k = 1f - Mathf.Pow(1f - u, 1.5f);
+                float distance = total * k;
+                int segment = 0;
+                while (segment < points.Length - 2 && distance > cumulative[segment + 1]) segment++;
+                float span = Mathf.Max(.0001f, cumulative[segment + 1] - cumulative[segment]);
+                float local = Mathf.Clamp01((distance - cumulative[segment]) / span);
+                Vector3 feet = Vector3.Lerp(points[segment], points[segment + 1], local);
+                walkPhase += Time.deltaTime * speed * 5.6f;
+                StepBob(ref feet);
+                float yaw = Mathf.LerpAngle(yawFrom, yawTo, k) + Mathf.Sin(walkPhase * .5f) * .7f;
+                float pitch = Mathf.Lerp(pitchFrom, pitchTo, k) + Mathf.Sin(walkPhase) * .35f;
+                Pose(feet, yaw, pitch, 1.65f);
+
+                stepTimer += Time.deltaTime;
+                if (stepTimer > stepInterval)
+                {
+                    stepTimer = 0f;
+                    if (audio != null) audio.PlayStep();
+                }
+                if (!turnstilePassed && world.IsPastTurnstile(feet))
+                {
+                    turnstilePassed = true;
+                    world.PassTurnstile();
+                    if (audio != null)
+                    {
+                        audio.PlayTicket();
+                        audio.PlayTurnstile();
+                    }
+                }
+                yield return null;
+            }
+            if (cutIn) black = 0f;
+            Pose(points[points.Length - 1], yawTo, pitchTo, 1.65f);
+        }
+
         private IEnumerator Walk(Vector3 fromFeet, Vector3 toFeet, float duration,
             float yawFrom, float yawTo, float pitchFrom, float pitchTo,
             bool cutIn = false, bool cutOut = false)
         {
             float speed = duration > .01f ? Vector3.Distance(fromFeet, toFeet) / duration : 0f;
-            float stepInterval = Mathf.Clamp(.66f / Mathf.Max(speed, .2f), .3f, .8f);
+            float stepInterval = Mathf.Clamp(.85f / Mathf.Max(speed, .2f), .48f, .85f);
             stepTimer = 0f;
             for (float time = 0f; time < duration; time += Time.deltaTime)
             {
@@ -195,7 +246,7 @@ namespace Ermo
                     stepTimer = 0f;
                     if (audio != null) audio.PlayStep();
                 }
-                if (!turnstilePassed && feet.z > 3.2f)
+                if (!turnstilePassed && world.IsPastTurnstile(feet))
                 {
                     turnstilePassed = true;
                     world.PassTurnstile();
@@ -230,9 +281,10 @@ namespace Ermo
             // and the aisle at 1.28, with treads at 0.68, 0.85 and 1.01 just
             // inside the door. The camera crosses the doorway while still low
             // so it passes under the header, then the black takes over.
-            Vector3 from = new Vector3(-4.5f, .06f, 55.9f);
-            Vector3 sill = new Vector3(-6.02f, .06f, 56.35f);
-            Vector3 top = new Vector3(-6.96f, 1.01f, 56.35f);
+            Vector3 from = world.BusStop;
+            Vector3 sill = world.BusSillFeet;
+            Vector3 top = world.BusTopFeet;
+            float yaw = world.BusDoorYaw;
 
             for (float time = 0f; time < 1f; time += Time.deltaTime)
             {
@@ -241,7 +293,7 @@ namespace Ermo
                 Vector3 feet = Vector3.Lerp(from, sill, k);
                 walkPhase += Time.deltaTime * 1.4f * 5.6f;
                 StepBob(ref feet);
-                Pose(feet, Mathf.LerpAngle(-71f, -86f, k), Mathf.Lerp(-9f, -16f, k), 1.65f);
+                Pose(feet, Mathf.LerpAngle(yaw, yaw - 15f, k), Mathf.Lerp(-9f, -16f, k), 1.65f);
                 yield return null;
             }
 
@@ -252,17 +304,17 @@ namespace Ermo
                 Vector3 feet = Vector3.Lerp(sill, top, k);
                 walkPhase += Time.deltaTime * .8f * 5.6f;
                 StepBob(ref feet);
-                // The last steps up the stairs already darken into the cut.
-                black = Mathf.Max(black, Mathf.Clamp01(1f - (1.4f - time) / 1.25f));
-                Pose(feet, Mathf.LerpAngle(-86f, -92f, k), Mathf.Lerp(-16f, -2f, k), 1.65f);
+                black = Mathf.Max(black, Mathf.Clamp01(1f - (1.4f - time) / .75f));
+                Pose(feet, Mathf.LerpAngle(yaw - 15f, yaw - 21f, k), Mathf.Lerp(-16f, -2f, k), 1.65f);
                 yield return null;
             }
-            if (audio != null) audio.PlayStep(.13f);
+            if (audio != null) audio.PlayStep(.11f);
         }
 
         private IEnumerator BagShot()
         {
-            Vector3 feet = new Vector3(-7.6f, 1.284f, 51.72f);
+            Vector3 feet = world.BusAisleEnd;
+            float faceSeat = world.BusDoorYaw;
             bool bagDropped = false;
             for (float time = 0f; time < 1.9f; time += Time.deltaTime)
             {
@@ -277,27 +329,27 @@ namespace Ermo
                     if (world.Bus != null) world.Bus.ShowBackpack();
                     if (audio != null) audio.PlayRustle();
                 }
-                Pose(feet, -90f, Mathf.Lerp(-16f, -58f, bend), Mathf.Lerp(1.65f, 1.05f, bend));
+                Pose(feet, faceSeat, Mathf.Lerp(-16f, -58f, bend), Mathf.Lerp(1.65f, 1.05f, bend));
                 yield return null;
             }
-            Pose(feet, -90f, -16f, 1.65f);
+            Pose(feet, faceSeat, -16f, 1.65f);
         }
 
         private IEnumerator SitShot()
         {
-            Vector3 from = new Vector3(-7.6f, 1.284f, 51.72f);
-            Vector3 seat = world.Bus != null ? world.Bus.SeatFeet : new Vector3(-8.9f, 1.284f, 51.64f);
+            Vector3 from = world.BusAisleEnd;
+            Vector3 seat = world.Bus != null ? world.Bus.SeatFeet : world.BusSeatFallback;
             for (float time = 0f; time < 1.3f; time += Time.deltaTime)
             {
                 if (skipping) yield break;
                 float k = Mathf.SmoothStep(0f, 1f, time / 1.3f);
                 Pose(Vector3.Lerp(from, seat, k),
-                    Mathf.LerpAngle(-90f, 0f, k),
+                    Mathf.LerpAngle(world.BusDoorYaw, PrologoWorld.BusYaw, k),
                     Mathf.Lerp(-16f, -5f, k),
                     Mathf.Lerp(1.65f, 1.12f, k));
                 yield return null;
             }
-            Pose(seat, 0f, -5f, 1.12f);
+            Pose(seat, PrologoWorld.BusYaw, -5f, 1.12f);
         }
 
         // ---------------- transition into the interior ----------------
@@ -337,7 +389,7 @@ namespace Ermo
             {
                 walker.InputLocked = false;
                 walker.BeginTraversal(true);
-                walker.SetSlidePose(world.Bus.SeatFeet, 0f, -5f, 1.12f);
+                walker.SetSlidePose(world.Bus.SeatFeet, PrologoWorld.BusYaw, -5f, 1.12f);
             }
             if (sequence != null) sequence.BeginSleepSequence();
 
@@ -395,17 +447,6 @@ namespace Ermo
                 GUI.color = Color.black;
                 GUI.DrawTexture(new Rect(0f, 0f, width, bar), Texture2D.whiteTexture);
                 GUI.DrawTexture(new Rect(0f, height - bar, width, bar), Texture2D.whiteTexture);
-
-                if (caption != null && Time.time < captionUntil)
-                {
-                    float alpha = Mathf.Clamp01((captionUntil - Time.time) / 1.2f) * .88f;
-                    GUI.color = new Color(.92f, .90f, .78f, alpha);
-                    GUI.Label(new Rect(0f, height - bar - 32f, width, 24f), caption, captionStyle);
-                }
-
-                GUI.color = new Color(.95f, .93f, .82f, .32f);
-                GUI.Label(new Rect(width - 236f, height - bar - 26f, 210f, 20f),
-                    GameInput.ConfirmPrompt + "   pular", skipStyle);
             }
 
             if (black > .001f)

@@ -34,7 +34,6 @@ namespace Ermo
         [SerializeField] SchoolKit kit;
         [SerializeField] bool useSeedStyle = true;
         [SerializeField] SchoolLayout.Style style = SchoolLayout.Style.A;
-        [SerializeField] bool showHud = true;
         [Range(0f, 1.5f)] [SerializeField] float shiftIntensity = 1f;
         // Além do sino, a sala especial pode nascer quando o jogador entra
         // num chunk novo durante a exploração normal. A flag existe para o
@@ -77,7 +76,7 @@ namespace Ermo
         float rebuildAt;
         string notice;
         float noticeUntil;
-        GUIStyle hudStyle;
+
 
         PhaseDestination nextPhase;
         int visits;
@@ -313,7 +312,6 @@ namespace Ermo
             TickStreaming();
             CheckSpecialEntry();
             var keyboard = Keyboard.current;
-            if (keyboard != null && keyboard.f3Key.wasPressedThisFrame) showHud = !showHud;
             if (keyboard != null && keyboard.f5Key.wasPressedThisFrame && !TryRing() && !Busy)
                 Notice("Sino pausado: volte para o meio do corredor.");
 
@@ -829,45 +827,6 @@ namespace Ermo
         public Vector3 LayoutPosition(Vector3 world) => transform.InverseTransformPoint(world) + Offset(originChunk);
         public Vector3 LayoutToWorld(Vector3 layout) => transform.TransformPoint(layout - Offset(originChunk));
         public bool IsChunkReady(Vector2Int chunk) => chunks.TryGetValue(chunk, out var ready) && ready.ready;
-
-        // ---- Debug ------------------------------------------------------
-
-        void OnGUI()
-        {
-            if (!Started || !showHud) return;
-            if (hudStyle == null)
-                hudStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, normal = { textColor = new Color(.75f, .9f, .72f) } };
-            Vector3 here = LayoutPosition(player.position);
-            Vector2Int cell = SchoolLayout.CellOf(here.x, here.z);
-            string bell = ringPaused ? "sino pausado (volte ao eixo do corredor)"
-                                     : $"próximo em {NextRingIn:F0} s";
-            string rebuild = LastRebuildMilliseconds > 0f ? $"{LastRebuildMilliseconds:F0} ms" : "—";
-            int rampProgress = chunksSinceChunkSpecial <= 0 ? 0 :
-                ((chunksSinceChunkSpecial - 1) % SpecialChunkStepChunks) + 1;
-            string chunkRoute;
-            if (ring < SpecialChunkMinRing)
-                chunkRoute = "após 1º sino";
-            else if (!ChunkSpecialAllowedAt(ring, lastChunkSpecialRing))
-            {
-                int wait = SpecialChunkCooldownBells - (ring - lastChunkSpecialRing);
-                chunkRoute = $"próximo em {wait} sino{(wait == 1 ? "" : "s")}";
-            }
-            else if (ChunkSpecialChance >= SpecialChunkChanceMax)
-                chunkRoute = "máx";
-            else
-                chunkRoute = $"{rampProgress}/{SpecialChunkStepChunks} p/ " +
-                             $"+{SpecialChunkChanceStep:F1}%";
-            string special = finaleActive ? "final" :
-                specialActive ? $"sala especial {specialPlan.Visit}/3 " +
-                    $"(some em {SpecialRoomBellsLeft} sino{(SpecialRoomBellsLeft == 1 ? "" : "s")})" :
-                $"bagunçada sino {specialChance:F0}% ({bellsSinceFound}/{SpecialPityBells})  " +
-                $"chunk {ChunkSpecialChance:F1}% ({chunkRoute})";
-            string extra = notice != null && Time.time < noticeUntil ? "\n" + notice : "";
-            GUI.Label(new Rect(10, 10, 720, 180),
-                $"ESCOLA  seed {Seed}  estilo {CurrentStyle}  sino {ring} ({bell})\n" +
-                $"célula {cell.x},{cell.y}   chunk {CurrentChunk.x},{CurrentChunk.y}   carregados {chunks.Count}   rebuild {rebuild}\n" +
-                $"visitas {visits}/3   {special}   ({here.x:F1}, {here.z:F1})   F3 esconde o HUD" + extra, hudStyle);
-        }
 
         void OnDestroy()
         {

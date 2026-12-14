@@ -34,19 +34,27 @@ namespace Ermo
         private void Update()
         {
             if (walker == null) walker = GetComponentInParent<FirstPersonWalker>();
-            if (walker == null || Keyboard.current == null) return;
+            if (walker == null) return;
             if (Blocked)
             {
                 if (walker.MenuOpen) { walker.MenuOpen = false; FirstPersonWalker.LockCursor(true); }
                 return;
             }
-            var keyboard = Keyboard.current;
-            if (!keyboard.escapeKey.wasPressedThisFrame && !keyboard.f1Key.wasPressedThisFrame) return;
-
-            if (optionsOpen) { optionsOpen = false; return; }
-            walker.MenuOpen = !walker.MenuOpen;
-            FirstPersonWalker.LockCursor(!walker.MenuOpen);
-            if (!walker.MenuOpen) optionsOpen = false;
+            if (optionsOpen)
+            {
+                if (GameInput.CancelPressed()) optionsOpen = false;
+                return;
+            }
+            if (walker.MenuOpen)
+            {
+                if (!GameInput.CancelPressed()) return;
+                walker.MenuOpen = false;
+                FirstPersonWalker.LockCursor(true);
+                return;
+            }
+            if (!GameInput.PausePressed()) return;
+            walker.MenuOpen = true;
+            FirstPersonWalker.LockCursor(false);
         }
 
         private void OnGUI()

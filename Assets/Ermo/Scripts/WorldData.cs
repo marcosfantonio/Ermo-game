@@ -75,7 +75,11 @@ namespace Ermo
             {
                 string key = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(settings.seed))).Replace("-", "").ToLowerInvariant();
                 // New population layout: leave every original save untouched.
-                DirectoryPath = Path.Combine(rootDirectory ?? Application.persistentDataPath, "Ermo", "worlds", key, "layout-8-cisterns");
+                // Layout 9: cisterns moved to FlatCisternPoint (59eac22). Old
+                // layout-8 saves kept cisterns at the anchor while the terrain
+                // holes follow the new positions, leaving them outside the hole
+                // and sliced by the meadow surface.
+                DirectoryPath = Path.Combine(rootDirectory ?? Application.persistentDataPath, "Ermo", "worlds", key, "layout-9-cisterns");
             }
             try
             {

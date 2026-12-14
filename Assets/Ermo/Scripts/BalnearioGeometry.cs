@@ -16,6 +16,7 @@ namespace Ermo
         private readonly System.Random random;
         private readonly AudioClip cascadeClip;
         private readonly GameObject poolLadderModel;
+        private readonly GameObject coqueiroModel;
         private readonly List<Vector2> radioPositions = new List<Vector2>();
         // The special tower casts no shadow: a patch of sunlight on the pool
         // where the tower should darken it is the quiet wrongness that marks it.
@@ -34,6 +35,7 @@ namespace Ermo
             root = parent; layout = plan; owned = resources; random = new System.Random(plan.seed);
             cascadeClip = cascade;
             poolLadderModel = Resources.Load<GameObject>("Ermo/escada_piscina");
+            coqueiroModel = Resources.Load<GameObject>("Ermo/coqueiro");
             sharedMaterials = shared ?? new Dictionary<string,Material>(); materialResources = paletteResources ?? resources;
             paving = Material("Warm non-slip paving",new Color(.93f,.83f,.61f),"paving");
             paving.SetFloat("_DepthBias",-3);
@@ -67,6 +69,22 @@ namespace Ermo
             var material = new Material(Resources.Load<Shader>("Ermo/BalnearioSurface")) { name = name };
             material.SetColor("_BaseColor",color); materialResources.Add(material); sharedMaterials.Add(name,material);
             if (texture != null) material.SetTexture("_MainTex",Texture(texture));
+            return material;
+        }
+        private Material TexturedMaterial(string name, string texturePath, bool doubleSided = false)
+        {
+            if (sharedMaterials.TryGetValue(name,out var existing)) return existing;
+            var material = new Material(Resources.Load<Shader>("Ermo/BalnearioSurface")) { name = name };
+            material.SetColor("_BaseColor",Color.white);
+            if (doubleSided) material.SetFloat("_Cull",0);
+            var texture = Resources.Load<Texture2D>(texturePath);
+            if (texture != null)
+            {
+                texture.filterMode = FilterMode.Point;
+                texture.wrapMode = TextureWrapMode.Repeat;
+                material.SetTexture("_MainTex",texture);
+            }
+            materialResources.Add(material); sharedMaterials.Add(name,material);
             return material;
         }
         private Texture2D Texture(string kind)
@@ -491,6 +509,37 @@ namespace Ermo
         }
         private void Palm(Transform parent, float scale)
         {
+            if (coqueiroModel != null)
+            {
+                var model = Object.Instantiate(coqueiroModel,parent,false);
+                model.name = "Authored coconut palm";
+                model.transform.localPosition = Vector3.zero;
+                model.transform.localRotation = Quaternion.identity;
+                model.transform.localScale = Vector3.one*scale;
+                var trunkMaterial = TexturedMaterial("Coqueiro / tronco","Ermo/Coqueiro/tex_tronco");
+                var leafMaterial = TexturedMaterial("Coqueiro / folhas","Ermo/Coqueiro/tex_folha",true);
+                var nutMaterial = TexturedMaterial("Coqueiro / cocos","Ermo/Coqueiro/tex_coco");
+                foreach (var renderer in model.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    var filter = renderer.GetComponent<MeshFilter>();
+                    if (filter == null || filter.sharedMesh == null) continue;
+                    string part = filter.gameObject.name.ToLowerInvariant();
+                    if (part.Contains("tronco"))
+                    {
+                        renderer.sharedMaterial = trunkMaterial;
+                        if (filter.GetComponent<Collider>() == null)
+                        {
+                            var collider = filter.gameObject.AddComponent<MeshCollider>();
+                            collider.sharedMesh = filter.sharedMesh;
+                        }
+                    }
+                    else if (part.Contains("folhas")) renderer.sharedMaterial = leafMaterial;
+                    else if (part.Contains("cocos")) renderer.sharedMaterial = nutMaterial;
+                    renderer.shadowCastingMode = ShadowCastingMode.On;
+                    renderer.receiveShadows = true;
+                }
+                return;
+            }
             float h = Range(4.8f,7.4f)*scale;
             Pole("Leaning palm trunk",parent,Vector3.zero,new Vector3(.3f,h,0),.15f*scale,wood,true);
             var v = new List<Vector3>(); var t = new List<int>();
@@ -629,6 +678,11 @@ namespace Ermo
             {
                 flow = new Material(Resources.Load<Shader>("Ermo/Water/SlideWater"));
                 flow.SetFloat("_FlowDirection",upward ? -1f : 1f);
+                flow.SetColor("_BaseColor",new Color(.015f,.46f,.64f));
+                flow.SetColor("_DepthColor",new Color(.004f,.21f,.35f));
+                flow.SetColor("_FoamColor",new Color(.86f,.95f,.98f));
+                flow.SetFloat("_Opacity",.54f);
+                flow.SetFloat("_FlowSpeed",5f);
                 sharedMaterials.Add(key,flow); materialResources.Add(flow);
             }
             var v = new List<Vector3>(); var t = new List<int>(); var uv = new List<Vector2>();

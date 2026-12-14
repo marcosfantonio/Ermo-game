@@ -6,12 +6,19 @@ Shader "Ermo/Pool Water"
         _DepthColor ("Deep basin tint", Color) = (0.006,0.14,0.24,1)
         _WaveStrength ("Small surface waves", Range(0,0.3)) = 0.06
         _ReflectionFloor ("Sky reflection balance", Range(0.02,0.4)) = 0.14
+        _Opacity ("Surface opacity", Range(0,1)) = 0.38
+        _FresnelOpacity ("Fresnel opacity", Range(0,1)) = 0.55
+        _Absorption ("Depth absorption rate", Range(0,2)) = 0.32
+        _AbsorptionOpacity ("Absorption opacity", Range(0,1)) = 0.42
+        _EmissionColor ("Emission color", Color) = (0,0,0,1)
+        _Emission ("Emission", Range(0,4)) = 0
+        _Cull ("Cull", Float) = 0
     }
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Transparent" "Queue"="Transparent" }
         Blend SrcAlpha OneMinusSrcAlpha
-        ZWrite Off Cull Off
+        ZWrite Off Cull [_Cull]
         Pass
         {
             Tags { "LightMode"="UniversalForward" }
@@ -25,8 +32,8 @@ Shader "Ermo/Pool Water"
             #include "WaterSky.hlsl"
             #include "../BalnearioFog.hlsl"
             CBUFFER_START(UnityPerMaterial)
-                float4 _BaseColor, _DepthColor;
-                float _WaveStrength, _ReflectionFloor;
+                float4 _BaseColor, _DepthColor, _EmissionColor;
+                float _WaveStrength, _ReflectionFloor, _Opacity, _FresnelOpacity, _Absorption, _AbsorptionOpacity, _Emission, _Cull;
             CBUFFER_END
             float4 _BalnearioWorldOffset;
             TEXTURECUBE(_BalnearioReflection); SAMPLER(sampler_BalnearioReflection);
@@ -62,7 +69,7 @@ Shader "Ermo/Pool Water"
                     float surfaceEye = LinearEyeDepth(input.position.z,_ZBufferParams);
                     column = max(0,floorEye-surfaceEye);
                 }
-                float absorption = saturate(1-exp(-column*.32));
+                float absorption = saturate(1-exp(-column*_Absorption));
                 base = lerp(base,_DepthColor.rgb,absorption*.82);
                 Light sun = GetMainLight();
                 float specular = pow(saturate(dot(n,normalize(sun.direction+view))),200)*.9;
@@ -74,6 +81,11 @@ Shader "Ermo/Pool Water"
                     sky = DecodeHDREnvironment(probe,_BalnearioReflectionHDR);
                 }
                 float3 color = lerp(base,sky,fresnel)+sun.color*specular;
+                if (_Emission > .001)
+                {
+                    float pulse = .8+.2*WaterNoise(p*.6+float2(time*.25,-time*.18));
+                    color += _EmissionColor.rgb*_Emission*pulse*(.65+.35*saturate(dot(n,view)));
+                }
                 #if defined(_ADDITIONAL_LIGHTS)
                 uint count = GetAdditionalLightsCount();
                 for (uint i = 0; i < count; i++)
@@ -83,7 +95,7 @@ Shader "Ermo/Pool Water"
                         pow(saturate(dot(n,normalize(light.direction+view))),120)*.6;
                 }
                 #endif
-                float alpha = saturate(.38+fresnel*.55+absorption*.42+specular*.30);
+                float alpha = saturate(_Opacity+fresnel*_FresnelOpacity+absorption*_AbsorptionOpacity+specular*.30);
                 return half4(BalnearioFog(color,input.world,_WorldSpaceCameraPos),alpha);
             }
             ENDHLSL

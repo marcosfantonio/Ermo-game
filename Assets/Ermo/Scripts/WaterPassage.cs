@@ -26,8 +26,9 @@ namespace Ermo
         private PoolLadderAccess poolLadder, poolCandidate;
         private CisternAccess cisternCandidate;
         private bool cisternApproach;
-        private Vector3 cisternApproachStart;
-        private float cisternApproachPitch;
+        private Vector3 cisternApproachStart, cisternSinkTarget;
+        private float cisternApproachPitch, cisternSinkDuration, cisternWaterY;
+        private bool cisternDive, cisternEnteredWater;
         private Vector3 soakStart, soakDeep, soakExit, soakExitStart, soakOpening;
         private float soakStartPitch, soakExitPitch;
         private bool soakLeaving, soakHoldSet;
@@ -99,13 +100,15 @@ namespace Ermo
             {
                 previousWaterPosition = walker.transform.position;
                 waterCadence.Reset();
+                Effects.StopWaterWalking();
                 return;
             }
             foreach (var access in CisternAccess.Live) access.Tick(Time.deltaTime,walker);
             TickCisternAmbience();
             TickCisternLens();
-            if (State == PassageState.Climbing) { TickLadder(); return; }
-            if (State == PassageState.Diving || State == PassageState.Emerging || State == PassageState.Soaking) { TickCrossing(); return; }
+            if (State == PassageState.Climbing) { Effects.StopWaterWalking(); TickLadder(); return; }
+            if (State == PassageState.Diving || State == PassageState.Emerging || State == PassageState.Soaking)
+            { Effects.StopWaterWalking(); TickCrossing(); return; }
             if (State == PassageState.WaterWorld)
             {
                 candidate = null;
@@ -209,15 +212,29 @@ namespace Ermo
 
         private void TickWaterSteps()
         {
-            if (walker.TraversalActive) { previousWaterPosition = walker.transform.position; waterCadence.Reset(); return; }
+            if (walker.TraversalActive)
+            {
+                previousWaterPosition = walker.transform.position;
+                waterCadence.Reset(); Effects.StopWaterWalking(); return;
+            }
             // Swimming under the surface should not play walking splashes.
-            if (walker.HeadUnderwater) { previousWaterPosition = walker.transform.position; waterCadence.Reset(); return; }
+            if (walker.HeadUnderwater)
+            {
+                previousWaterPosition = walker.transform.position;
+                waterCadence.Reset(); Effects.StopWaterWalking(); return;
+            }
             Vector3 position = walker.transform.position;
             float distance = Vector2.Distance(new Vector2(position.x,position.z),
                 new Vector2(previousWaterPosition.x,previousWaterPosition.z));
             previousWaterPosition = position;
             if (WaterWorld.Instance == null || !WaterWorld.Instance.IsWater(position))
-            { waterCadence.Reset(); return; }
+            { waterCadence.Reset(); Effects.StopWaterWalking(); return; }
+            if (!walker.Grounded || distance <= .001f || distance > 2f)
+            {
+                waterCadence.Reset();
+                Effects.StopWaterWalking();
+                return;
+            }
             if (!waterCadence.Advance(distance,walker.Grounded,walker.MenuOpen,walker.IsRunning)) return;
             Effects.PlayWaterStep(walker.IsRunning);
         }
@@ -373,6 +390,7 @@ namespace Ermo
             // Jumping into the tower water is the only trigger for the load.
             EnsureWaterLoaded();
             ladder = tower; candidate = null; elapsed = 0; State = PassageState.Diving;
+            cisternDive = false;
             entryPosition = walker.transform.position; entryPitch = walker.LookPitch; sourceYaw = walker.transform.eulerAngles.y;
             // The lower water is a second, real mesh surface. End the source-side
             // dive just beneath it, then emerge upward through the destination sea.
@@ -388,9 +406,16 @@ namespace Ermo
             EnsureWaterLoaded();
             ladder = null; candidate = null; cisternCandidate = null;
             State = PassageState.Diving; elapsed = 0; cisternApproach = true;
+            cisternDive = true; cisternEnteredWater = false;
             cisternApproachStart = walker.transform.position;
             cisternApproachPitch = walker.LookPitch;
-            entryPosition = access.EntryPoint;
+            cisternWaterY = access.WaterSurfaceY;
+            // Align with the opening without ever lifting the player back up:
+            // if they already dropped below the hatch, start from that height.
+            Vector3 entry = access.EntryPoint;
+            cisternSinkTarget = new Vector3(entry.x,Mathf.Min(cisternApproachStart.y,entry.y),entry.z);
+            cisternSinkDuration = Mathf.Clamp(Vector3.Distance(cisternApproachStart,cisternSinkTarget)/3f,.16f,.70f);
+            entryPosition = cisternSinkTarget;
             // Positive pitch looks down in this walker; the dive starts by
             // looking straight into the impossible shaft.
             entryPitch = 58f;
@@ -530,23 +555,28 @@ namespace Ermo
             {
                 if (cisternApproach)
                 {
-                    float approach = Mathf.Clamp01(elapsed/.72f), blend = approach*approach*(3-2*approach);
-                    walker.SetTraversalPose(Vector3.Lerp(cisternApproachStart,entryPosition,blend),
-                        Mathf.Lerp(cisternApproachPitch,entryPitch,blend),0);
+                    float approach = cisternSinkDuration > .001f
+                        ? Mathf.Clamp01(elapsed/cisternSinkDuration) : 1f;
+                    float blend = approach*approach*(3-2*approach);
+                    Vector3 sink = Vector3.Lerp(cisternApproachStart,cisternSinkTarget,blend);
+                    walker.SetTraversalPose(sink,Mathf.Lerp(cisternApproachPitch,entryPitch,blend),0);
+                    UpdateCisternImmersion(sink.y);
                     if (approach >= 1f)
                     {
                         cisternApproach = false; elapsed = 0;
-                        Immersion = .85f; Effects.Enter();
+                        entryPosition = cisternSinkTarget;
                     }
                     return;
                 }
                 float t = Mathf.Clamp01(elapsed/1.2f), ease = t*t*(3-2*t);
-                Immersion = Mathf.Lerp(.85f,1,Mathf.SmoothStep(0,1,t));
                 // First half is an ordinary fall through water; over the second
                 // half the body/camera turn over as gravity changes sides.
                 float inversion = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.48f,1,t));
-                walker.SetTraversalPose(Vector3.Lerp(entryPosition,deepPosition,ease),
+                Vector3 dive = Vector3.Lerp(entryPosition,deepPosition,ease);
+                walker.SetTraversalPose(dive,
                     Mathf.Lerp(entryPitch,-entryPitch,inversion),180*inversion);
+                if (cisternDive) UpdateCisternImmersion(dive.y);
+                else Immersion = Mathf.Lerp(.85f,1,Mathf.SmoothStep(0,1,t));
                 // If loading is slower than the physical dive, hold under water,
                 // never show a loading screen or teleport into missing colliders.
                 if (t >= 1 && WaterWorld.Instance != null) TransferToWaterWorld();
@@ -625,6 +655,18 @@ namespace Ermo
             waterCadence.Reset();
             Physics.SyncTransforms();
             soakLeaving = soakHoldSet = false;
+        }
+
+        private void UpdateCisternImmersion(float feetY)
+        {
+            float headDepth = cisternWaterY-(feetY+1.65f);
+            if (!cisternEnteredWater && headDepth > 0f)
+            {
+                cisternEnteredWater = true;
+                Effects.Enter();
+            }
+            Immersion = cisternEnteredWater
+                ? Mathf.SmoothStep(0,1,Mathf.Clamp01((headDepth+.08f)/1.4f)) : 0f;
         }
 
         private void TransferToWaterWorld()

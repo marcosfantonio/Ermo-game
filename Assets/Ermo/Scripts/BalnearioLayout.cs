@@ -64,6 +64,7 @@ namespace Ermo
         public readonly float slideHeight;
         public readonly float slideTurns;
         public readonly float slideOpenAt;
+        public readonly float slideScale = 1f;
         public readonly bool slideSpecial;
         public const float SpecialSlideDistance = 300f;
         public const float SpecialSlideChance = .22f;
@@ -94,21 +95,30 @@ namespace Ermo
             if (slides)
             {
                 slidePool = pools.Count;
-                AddPool(new Vector2(Range(36,40),Range(-38,-34)),new Vector2(16,9),2);
+                AddPool(new Vector2(Range(33,41),Range(-41,-33)),
+                    new Vector2(Range(15,18.5f),Range(8.5f,11f)),2);
                 pools[slidePool].depth = SlidePoolDepth;
                 tower = pools[slidePool].center+new Vector2(20,51);
                 // The arrival keeps the canonical closed spiral. Every other
-                // slide sector rolls its own height, curvature and open top.
+                // slide sector rolls its own model, scale and runout basin.
                 if (IsArrival)
                 {
                     slideVariant = 1;
+                    slideScale = 1f;
                     slideHeight = 11.45f;
                     slideTurns = 1f;
                     slideOpenAt = 1f;
                 }
                 else
                 {
-                    slideVariant = (int)(((uint)seed >> 3) % 3u);
+                    int slideHash = Hash(worldHash+"/toboga-variacao/"+
+                        coordinate.x+"/"+coordinate.y);
+                    // Neighbouring sectors step through different models instead
+                    // of relying on a clustered random roll.
+                    int variantOffset = (int)(((uint)Hash(worldHash+"/toboga-variante-base")>>4)%3u);
+                    int pattern = ((coordinate.x*2+coordinate.y)%3+3)%3;
+                    slideVariant = (pattern+variantOffset)%3;
+                    slideScale = .93f+((uint)(slideHash >> 9)%1000u)/1000f*.14f;
                     slideHeight = 9.45f + slideVariant * 2.5f;
                     slideTurns = 1.25f + slideVariant * .5f;
                     slideOpenAt = slideVariant == 0 ? 1f : slideVariant == 1 ? .78f : .6f;
@@ -116,7 +126,12 @@ namespace Ermo
                 slideSpecial = IsSpecialSlide();
                 // The special passage is the low or medium concrete model;
                 // the tall open channel stays in ordinary slide sectors.
-                if (slideSpecial && slideVariant > 1) slideVariant = 0;
+                if (slideSpecial && !IsArrival)
+                {
+                    int slideHash = Hash(worldHash+"/toboga-variacao/"+
+                        coordinate.x+"/"+coordinate.y);
+                    slideVariant = (int)(((uint)slideHash >> 7)&1u);
+                }
                 if (slideSpecial) slideOpenAt = 1f;
             }
             int desired = IsArrival ? 3 : random.Next(2,5);

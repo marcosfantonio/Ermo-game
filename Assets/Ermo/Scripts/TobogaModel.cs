@@ -45,7 +45,8 @@ namespace Ermo
             instance.transform.localRotation = Quaternion.identity;
             instance.transform.localScale = Vector3.one;
 
-            if (!ChooseEdge(layout,runout,data,out Vector3 edgePoint,out Vector2 inward,out edgeIndex))
+            float scale = Mathf.Clamp(layout.slideScale,.85f,1.15f);
+            if (!ChooseEdge(layout,runout,data,scale,out Vector3 edgePoint,out Vector2 inward,out edgeIndex))
             {
                 // Last resort: the pool edge opposite the ladder, never the
                 // middle of the water.
@@ -60,14 +61,14 @@ namespace Ermo
             float yaw = localInward.sqrMagnitude > .001f && worldInward.sqrMagnitude > .001f
                 ? Vector3.SignedAngle(localInward.normalized,worldInward.normalized,Vector3.up) : 0f;
             Quaternion rotation = Quaternion.Euler(0,yaw,0);
-            Vector3 facePlan = new Vector3(data.face.x,0f,data.face.z);
-            Vector3 position = new Vector3(edgePoint.x,BalnearioLayout.LowerDeck,edgePoint.y)-rotation*facePlan;
+            Vector3 facePlan = new Vector3(data.face.x,0f,data.face.z)*scale;
+            Vector3 position = new Vector3(edgePoint.x,BalnearioLayout.LowerDeck,edgePoint.z)-rotation*facePlan;
             position.y = BalnearioLayout.LowerDeck;
             instance.transform.localPosition = position;
             instance.transform.localRotation = rotation;
-            instance.transform.localScale = Vector3.one;
+            instance.transform.localScale = Vector3.one*scale;
 
-            var trs = Matrix4x4.TRS(position,rotation,Vector3.one);
+            var trs = Matrix4x4.TRS(position,rotation,Vector3.one*scale);
             path = new List<Vector3>(data.centres.Count);
             for (int i = 0; i < data.centres.Count; i++)
                 path.Add(trs.MultiplyPoint3x4(data.centres[i]));
@@ -80,7 +81,7 @@ namespace Ermo
             if (flow.sqrMagnitude < .0001f) flow = Vector3.forward;
             flow.Normalize();
             approach = path[0]-flow*1.6f;
-            approach.y = BalnearioLayout.LowerDeck+data.topStep+.06f;
+            approach.y = BalnearioLayout.LowerDeck+data.topStep*scale+.06f;
             approachYaw = Mathf.Atan2(flow.x,flow.z)*Mathf.Rad2Deg;
 
             Prepare(instance,FindSlider(instance));
@@ -198,7 +199,7 @@ namespace Ermo
         // Choose the coping face that leaves the body on clear deck, away
         // from the pool ladder, with the tip in deep water.
         static bool ChooseEdge(BalnearioLayout layout,BalnearioLayout.Pool pool,Model data,
-            out Vector3 point,out Vector2 inward,out int edgeIndex)
+            float scale,out Vector3 point,out Vector2 inward,out int edgeIndex)
         {
             point = Vector3.zero; inward = Vector2.zero; edgeIndex = -1;
             if (pool == null || pool.outline.Count < 8 || data.footprint.Count == 0) return false;
@@ -215,18 +216,21 @@ namespace Ermo
                 float yaw = Vector3.SignedAngle(new Vector3(local.x,0f,local.y),
                     new Vector3(direction.x,0f,direction.y),Vector3.up);
                 Quaternion rotation = Quaternion.Euler(0,yaw,0);
-                Vector3 root = new Vector3(edge.x,0f,edge.y)-rotation*new Vector3(data.face.x,0f,data.face.z);
-                Vector3 tip = data.centres[data.centres.Count-1];
+                Vector3 root = new Vector3(edge.x,0f,edge.y)-
+                    rotation*(new Vector3(data.face.x,0f,data.face.z)*scale);
+                Vector3 tip = data.centres[data.centres.Count-1]*scale;
                 Vector3 tipWorld = root+rotation*new Vector3(tip.x,0f,tip.z);
                 Vector2 tipPlan = new Vector2(tipWorld.x,tipWorld.z);
                 if (!pool.Contains(tipPlan) || pool.OnShallowShelf(tipPlan)) continue;
                 if (pool.EdgeDistance(tipPlan) < .25f) continue;
+                float mouthGap = Vector2.Distance(tipPlan,ladder);
+                if (mouthGap < 2.5f) continue;
 
                 float margin = float.MaxValue, overflow = 0f, ladderGap = float.MaxValue;
                 int blocked = 0;
                 foreach (Vector2 p in data.footprint)
                 {
-                    Vector3 world = root+rotation*new Vector3(p.x,0f,p.y);
+                    Vector3 world = root+rotation*(new Vector3(p.x,0f,p.y)*scale);
                     Vector2 plan = new Vector2(world.x,world.z);
                     float clearance = Mathf.Min(78f-Mathf.Abs(plan.x),78f-Mathf.Abs(plan.y));
                     margin = Mathf.Min(margin,clearance);
@@ -240,12 +244,16 @@ namespace Ermo
                     }
                 }
                 if (margin == float.MaxValue) continue;
-                // Never park the body over the pool's own exit ladder.
+                // Never park the body over the pool's own exit ladder, and keep
+                // the tube mouth well away from it.
                 if (ladderGap < 2.5f) continue;
+                float ladderPenalty =
+                    (ladderGap < 6f ? (6f-ladderGap)*24f : 0f)+
+                    (mouthGap < 8f ? (8f-mouthGap)*24f : 0f);
                 Vector2 a = pool.outline[(i+count-1)%count], b = pool.outline[i], c = pool.outline[(i+1)%count];
                 float straight = Vector2.Dot((b-a).normalized,(c-b).normalized);
-                float score = margin+Mathf.Min(ladderGap,14f)*1.5f+straight*2f-
-                    overflow*1.5f-blocked*60f-(1f-straight)*20f;
+                float score = margin+Mathf.Min(ladderGap,14f)*1.5f+Mathf.Min(mouthGap,16f)*2f+
+                    straight*2f-overflow*1.5f-blocked*60f-(1f-straight)*20f-ladderPenalty;
                 if (score <= best) continue;
                 best = score; point = new Vector3(edge.x,0f,edge.y); inward = direction; edgeIndex = i;
             }
@@ -282,6 +290,7 @@ namespace Ermo
             foreach (var filter in root.GetComponentsInChildren<MeshFilter>(true))
             {
                 string name = filter.gameObject.name;
+                ApplyAuthoredMaterials(filter,tube);
                 if (name == "ride_path")
                 {
                     // Destroy is deferred to the end of the frame, so switch
@@ -301,10 +310,9 @@ namespace Ermo
                 }
                 if (filter == tube)
                 {
-                    // The rider follows the scripted centreline; the tube
-                    // itself must not block the character.
+                    // The rider follows the scripted centreline, but the tube
+                    // itself is solid so the player can walk inside it.
                     if (renderer != null) renderer.enabled = true;
-                    continue;
                 }
                 if (filter.sharedMesh == null || filter.GetComponent<Collider>() != null) continue;
                 var collider = filter.gameObject.AddComponent<MeshCollider>();
@@ -312,27 +320,70 @@ namespace Ermo
             }
         }
 
-        // Each baked point is a disconnected tetrahedron. Recover one centre
-        // per component and walk from the highest (entry) to the tip.
+        // The FBX importer may drop or flatten embedded material colors.
+        // Map every submesh by its authored material name so the interior
+        // keeps the exact .blend tone on all three tobogãs.
+        static void ApplyAuthoredMaterials(MeshFilter filter,MeshFilter tube)
+        {
+            if (filter == null || filter.sharedMesh == null) return;
+            var renderer = filter.GetComponent<MeshRenderer>();
+            if (renderer == null) return;
+            int slots = Mathf.Max(1,filter.sharedMesh.subMeshCount);
+            var current = renderer.sharedMaterials;
+            var mapped = new Material[slots];
+            bool tubeMesh = filter == tube || filter.gameObject.name == "Tubo" || filter.gameObject.name == "Tubo_suave";
+            for (int i = 0; i < slots; i++)
+            {
+                Material material = null;
+                if (i < current.Length && current[i] != null)
+                    material = TobogaPalette.Get(current[i].name);
+                if (material == null && tubeMesh && slots >= 4)
+                    material = TobogaPalette.TubeSlot(i);
+                if (material == null)
+                {
+                    string fallback = i < current.Length && current[i] != null ? current[i].name : filter.gameObject.name;
+                    material = TobogaPalette.Get(fallback);
+                }
+                mapped[i] = material != null ? material : (i < current.Length ? current[i] : null);
+            }
+            renderer.sharedMaterials = mapped;
+        }
+
+        // Each baked point is a disconnected tetrahedron. The FBX importer
+        // leaves the triangle corners unwelded, so weld identical positions
+        // first; otherwise every face would become its own path sample.
         static List<Vector3> ExtractPath(Mesh mesh,Matrix4x4 toRoot)
         {
             Vector3[] vertices = mesh.vertices;
             int[] triangles = mesh.triangles;
-            var parent = new int[vertices.Length];
+            var lookup = new Dictionary<Vector3Int,int>(vertices.Length);
+            var indices = new int[vertices.Length];
+            var unique = new List<Vector3>(vertices.Length);
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                Vector3 p = toRoot.MultiplyPoint3x4(vertices[i]);
+                var key = new Vector3Int(Mathf.RoundToInt(p.x*10000f),
+                    Mathf.RoundToInt(p.y*10000f),Mathf.RoundToInt(p.z*10000f));
+                if (!lookup.TryGetValue(key,out int id))
+                {
+                    id = unique.Count; lookup.Add(key,id); unique.Add(p);
+                }
+                indices[i] = id;
+            }
+            var parent = new int[unique.Count];
             for (int i = 0; i < parent.Length; i++) parent[i] = i;
             for (int i = 0; i+2 < triangles.Length; i += 3)
             {
-                Union(parent,triangles[i],triangles[i+1]);
-                Union(parent,triangles[i+1],triangles[i+2]);
-                Union(parent,triangles[i+2],triangles[i]);
+                int a = indices[triangles[i]], b = indices[triangles[i+1]], c = indices[triangles[i+2]];
+                Union(parent,a,b); Union(parent,b,c); Union(parent,c,a);
             }
             var sums = new Dictionary<int,Vector3>();
             var counts = new Dictionary<int,int>();
-            for (int i = 0; i < vertices.Length; i++)
+            for (int i = 0; i < unique.Count; i++)
             {
                 int root = Find(parent,i);
                 if (!sums.TryGetValue(root,out Vector3 sum)) { sum = Vector3.zero; counts.Add(root,0); }
-                sums[root] = sum+toRoot.MultiplyPoint3x4(vertices[i]);
+                sums[root] = sum+unique[i];
                 counts[root] = counts[root]+1;
             }
             var centres = new List<Vector3>(sums.Count);
@@ -357,17 +408,42 @@ namespace Ermo
             if (a != b) parent[a] = b;
         }
 
+        // The baked chain has two true endpoints (the entry and the tip). A
+        // point interior to the chain has two close neighbours; an endpoint has
+        // only one. Picking the higher endpoint keeps the authored descent
+        // direction even when the highest sample sits mid-platform.
+        static int EntryIndex(List<Vector3> points)
+        {
+            int count = points.Count, best = -1;
+            for (int i = 0; i < count; i++)
+            {
+                float first = float.MaxValue, second = float.MaxValue;
+                for (int j = 0; j < count; j++)
+                {
+                    if (i == j) continue;
+                    float distance = (points[j]-points[i]).sqrMagnitude;
+                    if (distance < first) { second = first; first = distance; }
+                    else if (distance < second) second = distance;
+                }
+                if (first <= .000001f || second <= first * 2f) continue;
+                if (best < 0 || points[i].y > points[best].y) best = i;
+            }
+            if (best >= 0) return best;
+            best = 0;
+            for (int i = 1; i < count; i++)
+                if (points[i].y > points[best].y) best = i;
+            return best;
+        }
+
         // The tube is a single chain, so greedy nearest-neighbour from the
-        // highest point reconstructs the authored order without the old
+        // entry endpoint reconstructs the authored order without the old
         // ring-walk limit.
         static List<Vector3> OrderPath(List<Vector3> points)
         {
             int count = points.Count;
             var used = new bool[count];
             var order = new List<Vector3>(count);
-            int current = 0;
-            for (int i = 1; i < count; i++)
-                if (points[i].y > points[current].y) current = i;
+            int current = EntryIndex(points);
             used[current] = true; order.Add(points[current]);
             for (int step = 1; step < count; step++)
             {

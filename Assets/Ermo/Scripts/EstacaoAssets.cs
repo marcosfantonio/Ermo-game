@@ -19,6 +19,7 @@ namespace Ermo
         public Material WallBand { get; private set; }
         public Material Concrete { get; private set; }
         public Material Ceiling { get; private set; }
+        public Material CeilingHall { get; private set; }
         public Material Skylight { get; private set; }
         public Material LightStrip { get; private set; }
         public Material FloorHall { get; private set; }
@@ -90,21 +91,22 @@ namespace Ermo
             var plaster = Settings != null ? Settings.plasterTexture : null;
             var skin = PrologoSkin.Load();
 
-            Wall = Lit("Station plaster", Color.white, Photo(skin, skin?.concreteWall, plaster), .04f);
+            Wall = Lit("Station plaster", new Color(.82f, .83f, .83f), Photo(skin, skin?.concreteWall, plaster), .06f);
             var band = Photo(skin, skin?.bandedWall, null);
             WallBand = Lit("Station lower band", band != null ? Color.white : new Color(.30f, .40f, .34f), band, .08f);
-            Concrete = Lit("Exposed concrete", Color.white, Photo(skin, skin?.darkConcrete, concrete), .05f);
-            Ceiling = Lit("Green ribbed ceiling", Color.white, ribCeiling, .18f, .12f);
-            Skylight = Lit("Day skylight", new Color(.82f, .90f, .92f), null, .20f);
-            Emission(Skylight, new Color(.68f, .82f, .86f), 1.35f);
+            Concrete = Lit("Exposed concrete", new Color(.74f, .74f, .74f), Photo(skin, skin?.darkConcrete, concrete), .07f);
+            Ceiling = Lit("Green ribbed ceiling", Color.white, Photo(skin, skin?.asphaltLine, ribCeiling), .36f, .10f);
+            CeilingHall = Lit("Hall ribbed ceiling", Color.white, Photo(skin, skin?.bandedWall, ribCeiling), .34f, .10f);
+            Skylight = Lit("Day skylight", new Color(.64f, .70f, .70f), null, .20f);
+            Emission(Skylight, new Color(.48f, .54f, .54f), .28f);
             LightStrip = Lit("Ceiling light strip", new Color(.98f, .96f, .86f), null, .1f);
-            Emission(LightStrip, new Color(1f, .94f, .78f), 2.1f);
-            FloorHall = Lit("Hall floor", Color.white, Photo(skin, skin?.hallFloor, terrazzo), .24f);
-            FloorPlatform = Lit("Platform floor", Color.white, Photo(skin, skin?.platformFloor,
-                Base.FloorPlatform != null ? Base.FloorPlatform.GetTexture("_BaseMap") : null), .12f);
-            MezzanineFloor = Lit("Mezzanine floor", Color.white, Photo(skin, skin?.lightTile, terrazzo), .18f);
+            Emission(LightStrip, new Color(1f, .94f, .78f), 1.1f);
+            FloorHall = Lit("Hall floor", new Color(.78f, .78f, .78f), Photo(skin, skin?.hallFloor, terrazzo), .68f);
+            FloorPlatform = Lit("Platform floor", new Color(.68f, .69f, .68f), Photo(skin, skin?.platformFloor,
+                Base.FloorPlatform != null ? Base.FloorPlatform.GetTexture("_BaseMap") : null), .16f);
+            MezzanineFloor = Lit("Mezzanine floor", Color.white, Photo(skin, skin?.lightTile, terrazzo), .24f);
             PlatformCurb = Lit("Platform curb", Color.white, Photo(skin, skin?.stripedConcrete, concrete), .08f);
-            TileBlue = Lit("Blue ticket tile", Color.white, Photo(skin, skin?.blueTile, blueTile), .26f);
+            TileBlue = Lit("Blue ticket tile", new Color(.94f, .95f, .96f), Photo(skin, skin?.blueTile, blueTile), .30f);
             CounterTop = Lit("Counter stone", new Color(.62f, .61f, .58f), null, .38f);
             SeatGreen = Lit("Green fibreglass", Color.white, seatGreen, .55f);
             SeatFrame = Lit("Bench frame", new Color(.30f, .31f, .30f), null, .5f, .4f);

@@ -22,6 +22,7 @@ namespace Ermo
         public PrologoWorld World => world;
 
         private WorldSettings runtimeSettings;
+        private WorldSettings sitiosSettings;
         private CyberShotProfile runtimeProfile;
         private PrologoWorld world;
         private FirstPersonWalker walker;
@@ -53,6 +54,7 @@ namespace Ermo
         private void Build()
         {
             runtimeSettings = Instantiate(settings);
+            sitiosSettings = Instantiate(settings);
             runtimeProfile = CyberShotProfile.CreateGameplayProfile();
             runtimeProfile.captureHeight = 480;
             runtimeProfile.fourThree = true;
@@ -64,19 +66,19 @@ namespace Ermo
             runtimeProfile.sharpening = .58f;
             runtimeProfile.centerSoftness = .07f;
             runtimeProfile.edgeSoftness = .24f;
-            runtimeProfile.bloom = .05f;
+            runtimeProfile.bloom = .02f;
             runtimeProfile.compression = .46f;
             runtimeProfile.barrelDistortion = .028f;
             runtimeProfile.chromaticPixels = .15f;
             runtimeProfile.vignette = .034f;
-            runtimeProfile.exposureCompensation = .15f;
+            runtimeProfile.exposureCompensation = -.20f;
             runtimeProfile.handheld.intensity = .55f;
             runtimeProfile.ApplyTo(runtimeSettings);
 
             runtimeSettings.seed = "prologo-estacao";
             runtimeSettings.fogStyle = FogStyle.ExponentialDistance;
-            runtimeSettings.fogDensity = .0031f;
-            runtimeSettings.hazeColor = new Color(.72f, .77f, .78f);
+            runtimeSettings.fogDensity = .0028f;
+            runtimeSettings.hazeColor = new Color(.56f, .63f, .67f);
             runtimeSettings.fieldOfView = 62f;
             runtimeSettings.breezeVolume = 0f;
             runtimeSettings.audioVolume = .7f;
@@ -84,7 +86,7 @@ namespace Ermo
             session = new GameObject("ERMO — Prólogo");
             session.transform.SetParent(transform, false);
             world = session.AddComponent<PrologoWorld>();
-            world.Initialize(runtimeSettings);
+            world.Initialize(runtimeSettings, sitiosSettings);
             if (!world.Ready)
             {
                 Debug.LogError("Prólogo: construção falhou. " + world.LastError);
@@ -105,14 +107,14 @@ namespace Ermo
 
             var pauseMenu = PauseMenu.Attach(playerObject, walker, "PRÓLOGO");
 
+            display = playerObject.AddComponent<PixelDisplay>();
+            display.Initialize(walker.View, runtimeSettings, lensShader, outputCamera);
+
             sequence = playerObject.AddComponent<PrologoSequence>();
-            sequence.Initialize(walker, world, audio);
+            sequence.Initialize(walker, world, audio, display);
 
             var cutscene = playerObject.AddComponent<PrologoCutscene>();
             cutscene.Initialize(walker, world, sequence, audio, pauseMenu);
-
-            display = playerObject.AddComponent<PixelDisplay>();
-            display.Initialize(walker.View, runtimeSettings, lensShader, outputCamera);
 
             ConfigureAtmosphere();
             Debug.Log("PRÓLOGO: estação diurna, ônibus e rodovia prontos.");
@@ -121,7 +123,7 @@ namespace Ermo
         private void ConfigureAtmosphere()
         {
             ErmoAtmosphere.Apply(runtimeSettings);
-            Color haze = new Color(.72f, .77f, .78f);
+            Color haze = new Color(.56f, .63f, .67f);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Exponential;
             RenderSettings.fogColor = haze;
@@ -129,16 +131,16 @@ namespace Ermo
             Shader.SetGlobalColor("_ErmoHazeColor", haze.linear);
             Shader.SetGlobalVector("_ErmoGodotFog", new Vector4(runtimeSettings.fogDensity, .25f, .65f, .07f));
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(.60f, .60f, .57f);
-            RenderSettings.reflectionIntensity = .42f;
+            RenderSettings.ambientLight = new Color(.42f, .43f, .42f);
+            RenderSettings.reflectionIntensity = .28f;
             RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
             QualitySettings.shadowDistance = 130f;
 
             sky = new Material(skyShader) { name = "Céu do prólogo — dia" };
-            sky.SetColor("_Zenith", new Color(.20f, .40f, .62f));
-            sky.SetColor("_Horizon", new Color(.70f, .79f, .84f));
-            sky.SetColor("_Glow", new Color(.88f, .85f, .74f));
-            sky.SetColor("_Cloud", new Color(.82f, .85f, .87f));
+            sky.SetColor("_Zenith", new Color(.16f, .33f, .54f));
+            sky.SetColor("_Horizon", new Color(.56f, .65f, .72f));
+            sky.SetColor("_Glow", new Color(.72f, .70f, .62f));
+            sky.SetColor("_Cloud", new Color(.64f, .69f, .74f));
             RenderSettings.skybox = sky;
 
             var sunObject = new GameObject("Sol do prólogo");
@@ -146,7 +148,7 @@ namespace Ermo
             var sun = sunObject.AddComponent<Light>();
             sun.type = LightType.Directional;
             sun.color = new Color(1f, .96f, .88f);
-            sun.intensity = 1.15f;
+            sun.intensity = .82f;
             sun.shadows = LightShadows.Soft;
             sun.shadowStrength = .7f;
             sun.transform.rotation = Quaternion.Euler(48f, -34f, 0f);
@@ -157,6 +159,7 @@ namespace Ermo
         private void OnDestroy()
         {
             if (runtimeSettings != null) Destroy(runtimeSettings);
+            if (sitiosSettings != null) Destroy(sitiosSettings);
             if (runtimeProfile != null) Destroy(runtimeProfile);
             if (sky != null) Destroy(sky);
             FirstPersonWalker.LockCursor(false);

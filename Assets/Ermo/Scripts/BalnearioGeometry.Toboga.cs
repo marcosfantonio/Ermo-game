@@ -10,13 +10,6 @@ namespace Ermo
     // gate and hands the rider to TobogaSequence.
     public sealed partial class BalnearioGeometry
     {
-        private sealed class SkyInfo
-        {
-            public WaterSlideRide ride;
-            public Vector3 start, vortex;
-            public float yaw, pitch, surface;
-        }
-
         private bool IsShadowless(Transform t)
         {
             foreach (Transform root in shadowless)
@@ -41,7 +34,7 @@ namespace Ermo
             }
 
             var ride = root.gameObject.AddComponent<WaterSlideRide>();
-            ride.Initialize(path,runout.Surface,runout.Floor,false,FlowClip());
+            ride.Initialize(path,runout.Surface,runout.Floor,false,FlowClip(),true);
             BuildSlideWater(path,layout.slideSpecial ? exit.y : runout.Surface,layout.slideSpecial);
 
             if (layout.slideSpecial)
@@ -49,8 +42,7 @@ namespace Ermo
                 // The whole authored tower is the clue: it casts no shadow.
                 shadowless.Add(authored.transform);
                 var sequence = root.gameObject.AddComponent<TobogaSequence>();
-                SkyInfo sky = BuildSpecialSky(sequence,runout);
-                sequence.Initialize(ride,sky.ride,sky.start,sky.yaw,sky.pitch,sky.vortex,sky.surface);
+                sequence.Initialize(ride);
                 sequence.SetApproach(approach,approachYaw);
                 ride.SetSpecialExit(sequence);
                 // The radio table keeps out from under the model: it sits on
@@ -98,98 +90,5 @@ namespace Ermo
             }
         }
 
-        private SkyInfo BuildSpecialSky(TobogaSequence sequence,BalnearioLayout.Pool runout)
-        {
-            var skyRoot = Group("Cloud passage above the park",Vector3.zero);
-            shadowless.Add(skyRoot);
-            // A solid cloud sea hides the park 200 m below. It is deliberately
-            // too clean and too flat: the sky is wrong before the water arrives.
-            Primitive("Cloud sea under the endless flume",PrimitiveType.Sphere,skyRoot,
-                new Vector3(layout.tower.x,180f,layout.tower.y+38f),new Vector3(520,18,520),white,false);
-            for (int i = 0; i < 12; i++)
-            {
-                float a = i*Mathf.PI*2f/12f;
-                float radius = 80f+34f*(i%3);
-                Primitive("Cloud bank",PrimitiveType.Sphere,skyRoot,
-                    new Vector3(layout.tower.x+Mathf.Cos(a)*radius,186f+(i%4)*6f,layout.tower.y+38f+Mathf.Sin(a)*radius),
-                    new Vector3(50,11,40),white,false);
-            }
-
-            Material dark = DarkWater();
-            Vector3 center = new Vector3(layout.tower.x+24f,146f,layout.tower.y+44f);
-            var waterV = new List<Vector3>(); var waterT = new List<int>();
-            waterV.Add(center);
-            const int sides = 48;
-            for (int i = 0; i < sides; i++)
-            {
-                float a = i*Mathf.PI*2f/sides;
-                waterV.Add(new Vector3(center.x+Mathf.Cos(a)*90f,center.y,center.z+Mathf.Sin(a)*90f));
-            }
-            for (int i = 0; i < sides; i++) waterT.AddRange(new[] { 0,1+(i+1)%sides,1+i });
-            MeshObject("Dark water under the clouds",skyRoot,waterV,waterT,dark);
-            BuildVortex(skyRoot,center,dark);
-
-            var path = new List<Vector3>();
-            Vector3 start = new Vector3(layout.tower.x+8f,262f,layout.tower.y+8f);
-            for (int i = 0; i <= 180; i++)
-            {
-                float u = i/180f;
-                float a = u*Mathf.PI*2f*1.35f;
-                float radius = Mathf.Lerp(20f,3f,u);
-                Vector3 p = start+new Vector3(Mathf.Cos(a)*radius-radius,-u*112f,Mathf.Sin(a)*radius+u*34f);
-                float s = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.65f,1f,u));
-                p = Vector3.Lerp(p,center+Vector3.up*6f,s);
-                path.Add(p);
-            }
-            Flume(path,blue,false,1f,skyRoot);
-            BuildSlideWater(path,center.y);
-            var ride = root.gameObject.AddComponent<WaterSlideRide>();
-            ride.Initialize(path,center.y,center.y-22f,false,FlowClip());
-            ride.SetSkyEnd(sequence.Vortex);
-            Vector3 forward = path[3]-path[0]; forward.y = 0;
-            return new SkyInfo
-            {
-                ride = ride, start = path[0],
-                yaw = Mathf.Atan2(forward.x,forward.z)*Mathf.Rad2Deg,
-                pitch = -Mathf.Asin(Mathf.Clamp((path[3]-path[0]).normalized.y,-1,1))*Mathf.Rad2Deg-8f,
-                vortex = center, surface = center.y
-            };
-        }
-
-        private void BuildVortex(Transform parent,Vector3 center,Material dark)
-        {
-            var v = new List<Vector3>(); var t = new List<int>();
-            const int rings = 14, sides = 32;
-            for (int r = 0; r <= rings; r++)
-            {
-                float u = r/(float)rings;
-                float radius = Mathf.Lerp(18f,1.2f,u*u);
-                float y = center.y-u*20f;
-                for (int s = 0; s <= sides; s++)
-                {
-                    float a = s/(float)sides*Mathf.PI*2f+u*2.4f;
-                    v.Add(new Vector3(center.x+Mathf.Cos(a)*radius,y,center.z+Mathf.Sin(a)*radius));
-                    if (r == 0 || s == 0) continue;
-                    int index = r*(sides+1)+s;
-                    t.AddRange(new[] { index,index-1,index-sides-2,index,index-sides-2,index-sides-1 });
-                }
-            }
-            MeshObject("Whirlpool into the dark water",parent,v,t,dark);
-        }
-
-        private Material DarkWater()
-        {
-            if (sharedMaterials.TryGetValue("Cloud passage dark water",out var dark)) return dark;
-            dark = new Material(Resources.Load<Shader>("Ermo/Water/ReservoirWater")) { name = "Cloud passage dark water" };
-            dark.SetColor("_BaseColor",new Color(.012f,.03f,.036f));
-            dark.SetColor("_DepthColor",new Color(.002f,.006f,.008f));
-            dark.SetFloat("_WaveStrength",.09f);
-            dark.SetFloat("_ReflectionFloor",.035f);
-            dark.SetFloat("_WaterOpacity",.97f);
-            dark.SetFloat("_WellDepth",0f);
-            sharedMaterials.Add("Cloud passage dark water",dark);
-            materialResources.Add(dark);
-            return dark;
-        }
     }
 }

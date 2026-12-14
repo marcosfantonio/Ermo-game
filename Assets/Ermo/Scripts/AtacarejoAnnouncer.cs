@@ -66,28 +66,20 @@ namespace Ermo
         };
 
         const string LostLine = "Atenção, clientes: permaneçam nas áreas iluminadas.";
-        const string HintText = "As luzes acesas levam à saída.\nE  abrir portas";
         const float LostDistance = 22f;
-        const float HintSeconds = 9f;
 
-        static bool hintShown;
         readonly bool[] said = new bool[(int)Cue.Count];
         AtacarejoWorld world;
         FirstPersonWalker walker;
         AudioSource chime, voice;
         System.Func<float> volume;
         string line;
-        float startedAt, lineStarts, lineUntil, lastLine = -999f, lastLost = -999f, nextAmbient, hintStart = -1f;
+        float startedAt, lineStarts, lineUntil, lastLine = -999f, lastLost = -999f, nextAmbient;
         int ambientIndex;
-        GUIStyle captionStyle, subtitleStyle, hintStyle;
 
         public int LinesSpoken { get; private set; }
         public bool Speaking => line != null;
-        // The subtitle on screen right now, or null.
         public string Line => line != null && Time.time >= lineStarts ? line : null;
-
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() => hintShown = false;
 
         public void Begin(AtacarejoWorld market, FirstPersonWalker player, System.Func<float> masterVolume)
         {
@@ -99,7 +91,6 @@ namespace Ermo
             line = null;
             startedAt = Time.time;
             nextAmbient = Time.time + 70f;
-            if (!hintShown) { hintShown = true; hintStart = Time.unscaledTime + 2.6f; }
         }
 
         // The player was sent back to the vestibule by the SAÍDA door.
@@ -225,48 +216,5 @@ namespace Ermo
             return Vector2.Distance(p, a + ab * t);
         }
 
-        void OnGUI()
-        {
-            if (world == null || walker == null || walker.MenuOpen) return;
-            float scale = Mathf.Clamp(Screen.height / 800f, .8f, 1.8f);
-            var matrix = GUI.matrix;
-            GUI.matrix = Matrix4x4.Scale(Vector3.one * scale);
-            float width = Screen.width / scale, height = Screen.height / scale;
-            if (hintStyle == null)
-            {
-                hintStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, wordWrap = true };
-                captionStyle = new GUIStyle(GUI.skin.label) { fontSize = 11, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
-                subtitleStyle = new GUIStyle(GUI.skin.label) { fontSize = 17, alignment = TextAnchor.UpperCenter, wordWrap = true };
-            }
-            DrawHint(height);
-            DrawSubtitle(width, height);
-            GUI.matrix = matrix;
-            GUI.color = Color.white;
-        }
-
-        // Same voice as the meadow's controls line: small, bottom left, gone in seconds.
-        void DrawHint(float height)
-        {
-            if (hintStart < 0f) return;
-            float t = Time.unscaledTime - hintStart;
-            if (t < 0f) return;
-            if (t > HintSeconds) { hintStart = -1f; return; }
-            float alpha = Mathf.Clamp01(t / .8f) * Mathf.Clamp01((HintSeconds - t) / 1.2f);
-            GUI.color = new Color(.94f, .97f, .83f, .9f * alpha);
-            GUI.Label(new Rect(28, height - 100, 650, 34), HintText, hintStyle);
-        }
-
-        void DrawSubtitle(float width, float height)
-        {
-            if (Line == null) return;
-            float fade = Mathf.Clamp01((lineUntil - Time.time) / .6f) * Mathf.Clamp01((Time.time - lineStarts) / .3f);
-            var box = new Rect(width * .18f, height * .8f, width * .64f, 60f);
-            GUI.color = new Color(0f, 0f, 0f, .55f * fade);
-            GUI.DrawTexture(new Rect(box.x - 10f, box.y - 6f, box.width + 20f, box.height + 8f), Texture2D.whiteTexture);
-            GUI.color = new Color(.72f, .80f, .66f, .9f * fade);
-            GUI.Label(new Rect(box.x, box.y - 2f, box.width, 16f), "ALTO-FALANTE", captionStyle);
-            GUI.color = new Color(.94f, .97f, .86f, fade);
-            GUI.Label(new Rect(box.x, box.y + 15f, box.width, box.height - 15f), line, subtitleStyle);
-        }
     }
 }

@@ -95,7 +95,7 @@ namespace Ermo
                     // Waking up on the ground after the prologue: the eye rises
                     // from the grass while the horizon slowly levels out.
                     pitch = Mathf.Lerp(14f, -3f, wakeEase);
-                    ViewOrientation.localPosition = Vector3.up * Mathf.Lerp(.32f, 1.65f, wakeEase);
+                    ViewOrientation.localPosition = Vector3.up * Mathf.Lerp(.20f, 1.65f, wakeEase);
                     float wakeRoll = Mathf.Lerp(82f, 0f, wakeEase);
                     ViewOrientation.localRotation = Quaternion.Euler(pitch, 0f, wakeRoll);
                 }
@@ -313,7 +313,7 @@ namespace Ermo
             fallSpeed = 0f;
             smoothedSpeed = 0f;
             if (ViewOrientation == null) return;
-            ViewOrientation.localPosition = Vector3.up * .32f;
+            ViewOrientation.localPosition = Vector3.up * .20f;
             ViewOrientation.localRotation = Quaternion.Euler(pitch, 0f, 82f);
         }
 

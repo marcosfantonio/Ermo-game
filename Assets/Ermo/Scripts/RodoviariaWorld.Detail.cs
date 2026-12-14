@@ -209,7 +209,7 @@ namespace Ermo
                 .50f, new Color(.86f, .22f, .12f), new Color(.10f, .10f, .09f), true, 1.3f);
 
             // Departure board. The schedule rewrites it every game minute.
-            const string board = "PARTIDAS\n17:40  SAO PAULO       02\n18:10  ERMO            04\n18:40  RIO DE JANEIRO  06\n19:05  BELO HORIZONTE  07";
+            const string board = "PARTIDAS\n17:40  SAO PAULO       02\n18:10  JOAO PESSOA     04\n18:40  RIO DE JANEIRO  06\n19:05  BELO HORIZONTE  07";
             geo.Box("Departure board housing", new Vector3(0f, 13.1f, 24.15f), new Vector3(31f, 8.2f, .5f),
                 Art.DarkPaint, false);
             DepartureBoard = Signs.PlateWidth(props, "Departure board", board, new Vector3(0f, 13.1f, 23.87f),

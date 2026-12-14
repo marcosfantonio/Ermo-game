@@ -14,7 +14,8 @@ namespace Ermo
 
         public Bounds RoomBounds => room;
 
-        public void Initialize(Material wall, Bounds localRoom, Vector3 center, float radius, float rimY)
+        public void Initialize(Material wall, Bounds localRoom, Vector3 center, float radius, float rimY,
+            bool waterLight = false, Vector3 waterLightLocal = default(Vector3), float waterLightRadius = 0f)
         {
             if (wall == null || wall.shader == null || wall.shader.name != "Ermo/Meadow") return;
             room = localRoom;
@@ -26,6 +27,11 @@ namespace Ermo
             material.SetVector("_ErmoInteriorCylinder", cylinder);
             material.SetVector("_ErmoInteriorMin", new Vector4(center.x, room.min.y, center.z, 0));
             material.SetVector("_ErmoInteriorMax", new Vector4(center.x, room.max.y, center.z, 0));
+            if (waterLight && waterLightRadius > .001f)
+            {
+                material.SetVector("_ErmoWaterLight", new Vector4(waterLightLocal.x, waterLightLocal.y, waterLightLocal.z, waterLightRadius));
+                material.SetColor("_ErmoWaterLightColor", new Color(.34f, .86f, .95f, 1.15f));
+            }
 
             foreach (var renderer in GetComponentsInChildren<MeshRenderer>(true))
             {

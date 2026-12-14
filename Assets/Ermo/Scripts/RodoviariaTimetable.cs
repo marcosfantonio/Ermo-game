@@ -39,7 +39,7 @@ namespace Ermo
             switch (index)
             {
                 case 0: return new Departure { Minute = 17 * 60 + 40, Gate = 2, Destination = "SAO PAULO" };
-                case 1: return new Departure { Minute = 18 * 60 + 10, Gate = 4, Destination = "ERMO" };
+                case 1: return new Departure { Minute = 18 * 60 + 10, Gate = 4, Destination = "JOAO PESSOA" };
                 case 2: return new Departure { Minute = 18 * 60 + 40, Gate = 6, Destination = "RIO DE JANEIRO" };
                 case 3: return new Departure { Minute = 19 * 60 + 5, Gate = 7, Destination = "BELO HORIZONTE" };
                 default: return new Departure { Minute = 19 * 60 + 35, Gate = 10, Destination = "SALVADOR" };
@@ -90,7 +90,7 @@ namespace Ermo
             switch (destination)
             {
                 case "SAO PAULO": return "São Paulo";
-                case "ERMO": return "Ermo";
+                case "JOAO PESSOA": return "João Pessoa";
                 case "RIO DE JANEIRO": return "Rio de Janeiro";
                 case "BELO HORIZONTE": return "Belo Horizonte";
                 case "SALVADOR": return "Salvador";

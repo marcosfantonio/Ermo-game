@@ -1,290 +1,231 @@
-using System;
 using UnityEngine;
 
 namespace Ermo
 {
-    // The prologue road is a scrolling diorama: the bus stays still and the
-    // rural strip slides past outside the windows. This keeps the daylight
-    // scenery exactly authored (asphalt, fences, poles, whitewashed houses,
-    // trees) and gives the sequence precise control over the repeated
-    // pole / house / tree that appears after the heavy blink.
+    // The prologue is one continuous place: the station apron opens onto an
+    // exit ramp, which joins a single long straight road through plains and
+    // tree lines to the final viewpoint. The bus itself drives this route; the
+    // scenery never scrolls, loops, hides or swaps.
     public sealed class PrologoRoad : MonoBehaviour
     {
-        public const float SegmentLength = 64f;
-        public const int SegmentCount = 8;
-        private const float StartZ = -256f;
-        private const float RoadX = -7f;
+        public const float CorridorX = 10f;
+        public const float StraightStartZ = 88f;
+        public const float EndZ = 1700f;
+        private const float BayLength = 14f;
+        private const float CurveControl = 10f;
 
-        public bool RepeatMode { get; private set; }
         public float Speed => speed;
-        public float Distance { get; private set; }
+        public float Distance => distance;
+        public float TotalLength => totalLength;
+        public bool AtEnd => totalLength > 0f && distance >= totalLength - .05f;
+        public Vector3 EndPoint => new Vector3(CorridorX, 0f, EndZ);
 
-        private sealed class Segment
-        {
-            public Transform root;
-            public GameObject varied;
-            public GameObject trio;
-        }
-
-        private Segment[] segments;
+        private Transform busRoot;
+        private Transform[] wheels;
         private EstacaoAssets art;
-        private float speed, targetSpeed;
-        private bool visible;
-        private static GameObject houseModel;
-        private static bool houseModelLoaded;
+        private Vector3 pathStart, bayEnd, curveP1, curveP2, curveEnd;
+        private float curveLength, totalLength, distance, speed, targetSpeed;
+        private bool braking;
 
-        public void Build(EstacaoAssets assets, RodoviariaSignage signs)
+        public void SetWheels(Transform[] pivots) => wheels = pivots;
+
+        public void Build(EstacaoAssets assets, RodoviariaSignage signs, Transform bus, Vector3 start, float startYaw)
         {
             art = assets;
+            busRoot = bus;
             transform.position = Vector3.zero;
-            segments = new Segment[SegmentCount];
-            for (int i = 0; i < SegmentCount; i++)
+            transform.rotation = Quaternion.identity;
+
+            Vector3 dir = Quaternion.Euler(0f, startYaw, 0f) * Vector3.forward;
+            pathStart = start;
+            bayEnd = start + dir * BayLength;
+            curveEnd = new Vector3(CorridorX, 0f, StraightStartZ);
+            curveP1 = bayEnd + dir * CurveControl;
+            curveP2 = curveEnd - Vector3.forward * CurveControl;
+            curveLength = 0f;
+            Vector3 previous = curveP1;
+            for (int i = 1; i <= 40; i++)
             {
-                var segment = new Segment();
-                var root = new GameObject("Trecho " + i);
-                root.transform.SetParent(transform, false);
-                root.transform.position = new Vector3(0f, 0f, StartZ + i * SegmentLength);
-                segment.root = root.transform;
-
-                BuildCommon(segment, i);
-
-                var varied = new GameObject("Cenário variado");
-                varied.transform.SetParent(segment.root, false);
-                segment.varied = varied;
-                BuildVaried(segment, i, signs);
-
-                var trio = new GameObject("Repetição — poste, casa, árvore");
-                trio.transform.SetParent(segment.root, false);
-                segment.trio = trio;
-                BuildTrio(segment);
-
-                trio.SetActive(false);
-                segments[i] = segment;
+                Vector3 point = Bezier(i / 40f);
+                curveLength += Vector3.Distance(previous, point);
+                previous = point;
             }
+            totalLength = BayLength + curveLength + (EndZ - StraightStartZ);
+
+            if (busRoot != null)
+            {
+                busRoot.position = pathStart;
+                busRoot.rotation = Quaternion.Euler(0f, startYaw, 0f);
+            }
+
+            BuildExitRamp(startYaw);
+            BuildCorridor();
         }
 
-        private Vector3 World(Segment segment, float x, float y, float z) =>
-            new Vector3(x, y, segment.root.position.z + z);
-
-        // ---------------- shared, always-present strip ----------------
-
-        private void BuildCommon(Segment segment, int index)
+        private Vector3 Bezier(float t)
         {
-            var parent = segment.root;
-            var grass = art.Tiled(art.Grass, "road grass", 190, 64, 7);
-            var asphalt = art.Tiled(art.RoadAsphalt, "road asphalt", 9, 64, 3);
-            Box("Campo", parent, World(segment, 0f, -.25f, 32f), new Vector3(190f, .2f, 64f), grass, false, false);
-            Box("Asfalto", parent, World(segment, RoadX, .02f, 32f), new Vector3(9f, .09f, 64f), asphalt, false, false);
-            Box("Acostamento esquerdo", parent, World(segment, -12.4f, .02f, 32f),
-                new Vector3(1.8f, .06f, 64f), art.RoadShoulder, false, false);
-            Box("Acostamento direito", parent, World(segment, -1.6f, .02f, 32f),
-                new Vector3(1.8f, .06f, 64f), art.RoadShoulder, false, false);
-            Box("Faixa esquerda", parent, World(segment, -11.35f, .075f, 32f),
-                new Vector3(.12f, .02f, 64f), art.RoadLine, false, false);
-            Box("Faixa direita", parent, World(segment, -2.65f, .075f, 32f),
-                new Vector3(.12f, .02f, 64f), art.RoadLine, false, false);
-            for (float z = 3f; z < 64f; z += 8f)
-                Box("Faixa central", parent, World(segment, RoadX, .08f, z),
-                    new Vector3(.14f, .02f, 3.6f), art.RoadCenter, false, false);
-
-            // Wire fences follow the whole road on both sides.
-            for (float z = 0f; z <= 64f; z += 8f)
-            {
-                Box("Poste da cerca", parent, World(segment, -13.9f, .52f, z),
-                    new Vector3(.09f, 1.05f, .09f), art.Fence, false, false);
-                Box("Poste da cerca", parent, World(segment, 1.8f, .52f, z),
-                    new Vector3(.09f, 1.05f, .09f), art.Fence, false, false);
-            }
-            for (int wire = 0; wire < 2; wire++)
-            {
-                float y = wire == 0 ? .92f : .56f;
-                Box("Arame esquerdo", parent, World(segment, -13.9f, y, 32f),
-                    new Vector3(.025f, .025f, 64f), art.Wire, false, false);
-                Box("Arame direito", parent, World(segment, 1.8f, y, 32f),
-                    new Vector3(.025f, .025f, 64f), art.Wire, false, false);
-            }
-
-            // Power poles, crossarms, insulators and the two long wires.
-            for (float z = 8f; z < 64f; z += 30f)
-            {
-                Box("Poste de luz", parent, World(segment, -15.8f, 4.1f, z),
-                    new Vector3(.24f, 8.2f, .24f), art.Pole, false, false);
-                Box("Cruzeta", parent, World(segment, -15.8f, 7.85f, z),
-                    new Vector3(2.2f, .12f, .12f), art.Pole, false, false);
-                for (int k = -1; k <= 1; k++)
-                    Box("Isolador", parent, World(segment, -15.8f + k * .8f, 8.02f, z),
-                        new Vector3(.09f, .2f, .09f), art.WhitePaint, false, false);
-            }
-            Box("Fio esquerdo", parent, World(segment, -16.6f, 7.8f, 32f),
-                new Vector3(.025f, .025f, 64f), art.Wire, false, false);
-            Box("Fio direito", parent, World(segment, -15f, 7.8f, 32f),
-                new Vector3(.025f, .025f, 64f), art.Wire, false, false);
-
-            // Distant soft hills, kept low enough to stay under the haze.
-            Hill(parent, segment, -78f, 30f, new Vector3(95f, 17f, 46f), .5f);
-            Hill(parent, segment, 82f, 20f, new Vector3(90f, 14f, 52f), .35f);
-            Hill(parent, segment, -120f, 70f, new Vector3(120f, 22f, 70f), .7f);
+            float u = 1f - t;
+            return u * u * u * bayEnd + 3f * u * u * t * curveP1 + 3f * u * t * t * curveP2 + t * t * t * curveEnd;
         }
 
-        private void Hill(Transform parent, Segment segment, float x, float z, Vector3 scale, float shade)
+        private Vector3 BezierTangent(float t)
         {
-            var go = Primitive(PrimitiveType.Sphere, "Morro", parent,
-                World(segment, x, -6f, z), scale, art.HillGrass, false);
-            if (go == null) return;
-            var renderer = go.GetComponent<MeshRenderer>();
-            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            renderer.receiveShadows = false;
+            float u = 1f - t;
+            return 3f * u * u * (curveP1 - bayEnd) + 6f * u * t * (curveP2 - curveP1) + 3f * t * t * (curveEnd - curveP2);
         }
 
-        // ---------------- varied scenery ----------------
-
-        private void BuildVaried(Segment segment, int index, RodoviariaSignage signs)
+        private void Evaluate(float d, out Vector3 position, out float yaw)
         {
-            var parent = segment.varied.transform;
-            var random = new System.Random(index * 977 + 31);
-            float jitter = (float)random.NextDouble();
-
-            if (index != 5)
-                House(parent, World(segment, -24f - jitter * 3f, 0f, 12f + jitter * 26f), 0f, 1f);
-            if (index % 2 == 0)
-                House(parent, World(segment, 17f, 0f, 20f + jitter * 30f), 180f, .9f);
-
-            int trees = 2 + random.Next(0, 3);
-            for (int i = 0; i < trees; i++)
+            if (d <= BayLength)
             {
-                float side = random.NextDouble() < .62 ? -1f : 1f;
-                float x = side < 0 ? -22f - (float)random.NextDouble() * 22f
-                                   : 8f + (float)random.NextDouble() * 26f;
-                float z = 3f + (float)random.NextDouble() * 58f;
-                float scale = .7f + (float)random.NextDouble() * .7f;
-                Tree(parent, World(segment, x, 0f, z), scale);
-            }
-
-            if (index == 2 || index == 6)
-                WaterTower(parent, World(segment, -31f, 0f, 34f));
-
-            if (index == 2)
-            {
-                Box("Poste da placa", parent, World(segment, -13.2f, 1.1f, 49f),
-                    new Vector3(.09f, 2.2f, .09f), art.SignalMetal, false, false);
-                signs.PlateWidth(parent, "Placa ERMO", "ERMO\n120 KM",
-                    World(segment, -13.2f, 2.35f, 49f), Vector3.right, 1.9f,
-                    new Color(.90f, .91f, .84f), new Color(.10f, .20f, .32f));
-            }
-        }
-
-        // ---------------- the repeated trio ----------------
-
-        private void BuildTrio(Segment segment)
-        {
-            var parent = segment.trio.transform;
-            // Identical in every segment, so the loop is unmistakable.
-            Box("Poste da repetição", parent, World(segment, -15.6f, 4.1f, 10f),
-                new Vector3(.24f, 8.2f, .24f), art.Pole, false, false);
-            Box("Cruzeta da repetição", parent, World(segment, -15.6f, 7.85f, 10f),
-                new Vector3(2.2f, .12f, .12f), art.Pole, false, false);
-            House(parent, World(segment, -24f, 0f, 28f), 0f, 1f);
-            Tree(parent, World(segment, -18.5f, 0f, 40f), 1.05f);
-            Tree(parent, World(segment, -21f, 0f, 18f), .75f);
-        }
-
-        // ---------------- prop builders ----------------
-
-        private void House(Transform parent, Vector3 origin, float yaw, float scale)
-        {
-            if (!houseModelLoaded)
-            {
-                houseModel = Resources.Load<GameObject>("Ermo/casa_alpende_1");
-                houseModelLoaded = true;
-            }
-
-            var root = new GameObject("Casa");
-            root.transform.SetParent(parent, false);
-            root.transform.position = origin;
-            root.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
-            root.transform.localScale = Vector3.one * (.45f * scale);
-            if (houseModel == null)
-            {
-                Debug.LogWarning("Prólogo: modelo casa_alpende_1 ausente em Resources/Ermo.");
+                position = pathStart + (bayEnd - pathStart) * (d / BayLength);
+                Vector3 flat = bayEnd - pathStart;
+                yaw = Mathf.Atan2(flat.x, flat.z) * Mathf.Rad2Deg;
                 return;
             }
-
-            var instance = UnityEngine.Object.Instantiate(houseModel, root.transform, false);
-            instance.name = "Casa Alpende 1";
-            instance.transform.localPosition = Vector3.zero;
-            instance.transform.localRotation = Quaternion.identity;
-
-            var renderers = instance.GetComponentsInChildren<Renderer>(true);
-            if (renderers.Length == 0) return;
-
-            // The veranda and its roof stick out past the body on one side;
-            // the bounds tell which, so the porch faces the road after the
-            // importer has mirrored the model whichever way it does.
-            var bounds = WorldBounds(renderers);
-            if (root.transform.InverseTransformPoint(bounds.center).x < -.5f)
-                instance.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
-
-            var wall = art.Tiled(art.HouseWall, "road house wall", 6, 3, 3);
-            var roof = art.Tiled(art.HouseRoof, "road house roof", 6.5f, 3, 2);
-            bounds = WorldBounds(renderers);
-            float span = Mathf.Max(.01f, bounds.size.y);
-            foreach (var renderer in renderers)
+            if (d <= BayLength + curveLength)
             {
-                float height = (renderer.bounds.center.y - bounds.min.y) / span;
-                renderer.sharedMaterial = height > .62f ? roof : wall;
-                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                renderer.receiveShadows = true;
+                float t = Mathf.Clamp01((d - BayLength) / Mathf.Max(.001f, curveLength));
+                position = Bezier(t);
+                Vector3 tangent = BezierTangent(t);
+                yaw = Mathf.Atan2(tangent.x, tangent.z) * Mathf.Rad2Deg;
+                return;
+            }
+            position = new Vector3(CorridorX, 0f, StraightStartZ + (d - BayLength - curveLength));
+            yaw = 0f;
+        }
+
+        // ---------------- the physical terminal exit and corridor ----------------
+
+        private void BuildExitRamp(float startYaw)
+        {
+            var ramp = art.Tiled(art.RoadAsphalt, "exit ramp", 7.2f, 4f, 3f);
+            const int steps = 16;
+            Vector3 last = bayEnd;
+            for (int i = 1; i <= steps; i++)
+            {
+                Vector3 point = Bezier(i / (float)steps);
+                RampSegment("Rampa de saída", last, point, 7.2f, ramp, .035f);
+                last = point;
+            }
+            // Dashes pick up the yellow centre marking of the bay.
+            var paint = art.RoadCenter;
+            for (int i = 0; i < 9; i++)
+            {
+                float t = (i + .5f) / 9f;
+                Vector3 center = Bezier(t);
+                Vector3 tangent = BezierTangent(t);
+                float len = Mathf.Min(2.6f, tangent.magnitude * .22f);
+                MakeBox("Faixa central da rampa", center + Vector3.up * .077f,
+                    new Vector3(.14f, .02f, len), paint,
+                    Quaternion.LookRotation(tangent.sqrMagnitude > .001f ? tangent.normalized : Vector3.forward),
+                    false, false);
             }
         }
 
-        private static Bounds WorldBounds(Renderer[] renderers)
+        private void RampSegment(string name, Vector3 a, Vector3 b, float width, Material material, float top)
         {
-            var bounds = renderers[0].bounds;
-            for (int i = 1; i < renderers.Length; i++) bounds.Encapsulate(renderers[i].bounds);
-            return bounds;
+            Vector3 delta = b - a;
+            float length = delta.magnitude;
+            if (length < .02f) return;
+            Vector3 center = (a + b) * .5f + Vector3.up * top;
+            MakeBox(name, center, new Vector3(width, .05f, length + .35f), material,
+                Quaternion.LookRotation(delta.normalized), false, false);
         }
 
-        private void Tree(Transform parent, Vector3 origin, float scale)
+        private void BuildCorridor()
         {
-            var root = new GameObject("Árvore");
-            root.transform.SetParent(parent, false);
-            root.transform.position = origin;
-            root.transform.localScale = Vector3.one * scale;
+            float roadStart = 78f;
+            float roadEnd = EndZ + 18f;
+            float length = roadEnd - roadStart;
+            float centerZ = (roadStart + roadEnd) * .5f;
+            var asphalt = art.Tiled(art.RoadAsphalt, "corridor asphalt", 9f, length, 3f);
+            var shoulder = art.RoadShoulder;
+            var edge = art.RoadLine;
+            var centre = art.RoadCenter;
+            var grass = art.Grass;
 
-            LocalPrimitive(PrimitiveType.Cylinder, "Tronco", root.transform,
-                new Vector3(0f, 1.15f, 0f), new Vector3(.26f, 1.15f, .26f), art.TreeTrunk, false);
-            LocalPrimitive(PrimitiveType.Sphere, "Copa", root.transform,
-                new Vector3(0f, 2.85f, 0f), new Vector3(2.6f, 2f, 2.6f), art.TreeLeaf, false);
-            LocalPrimitive(PrimitiveType.Sphere, "Copa", root.transform,
-                new Vector3(.55f, 3.55f, .25f), new Vector3(1.7f, 1.5f, 1.7f), art.TreeLeaf, false);
-            LocalPrimitive(PrimitiveType.Sphere, "Copa", root.transform,
-                new Vector3(-.5f, 3.25f, -.3f), new Vector3(1.5f, 1.3f, 1.5f), art.TreeLeaf, false);
+            MakeBox("Pista do corredor", new Vector3(CorridorX, .015f, centerZ),
+                new Vector3(9f, .09f, length), asphalt, Quaternion.identity, false, false);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                MakeBox("Acostamento", new Vector3(CorridorX + side * 5.4f, .015f, centerZ),
+                    new Vector3(1.8f, .08f, length), shoulder, Quaternion.identity, false, false);
+                MakeBox("Faixa da borda", new Vector3(CorridorX + side * 4.25f, .068f, centerZ),
+                    new Vector3(.13f, .02f, length), edge, Quaternion.identity, false, false);
+            }
+            for (float z = 86f; z < roadEnd - 4f; z += 9f)
+                MakeBox("Faixa central", new Vector3(CorridorX, .068f, z),
+                    new Vector3(.15f, .02f, 3.8f), centre, Quaternion.identity, false, false);
+
+            // Plains around the corridor, flush with the terminal's terrain
+            // (the terminal ground ends at z = 210) and reaching the new end.
+            float fieldStart = 210f;
+            float fieldEnd = roadEnd + 60f;
+            MakeBox("Campo do corredor", new Vector3(CorridorX, -.25f, (fieldStart + fieldEnd) * .5f),
+                new Vector3(300f, .2f, fieldEnd - fieldStart), grass, Quaternion.identity, false, false);
+
+            // Two receding rows of trees on each side along the whole route.
+            int nearRows = Mathf.CeilToInt((roadEnd - 96f) / 13.8f);
+            for (int i = 0; i < nearRows; i++)
+            {
+                float z = 96f + i * 13.8f;
+                float lane = 25f + ((i * 7) % 5) * 1.3f;
+                float scale = 1.05f + ((i * 3) % 4) * .22f;
+                CreateTree(transform, art, new Vector3(CorridorX - lane, -.15f, z), scale);
+                float laneRight = 25f + ((i * 5 + 2) % 5) * 1.3f;
+                CreateTree(transform, art, new Vector3(CorridorX + laneRight, -.15f, z + 3.2f), scale * .94f);
+            }
+            int farRows = Mathf.CeilToInt((roadEnd - 104f) / 23.5f);
+            for (int i = 0; i < farRows; i++)
+            {
+                float z = 104f + i * 23.5f;
+                CreateTree(transform, art, new Vector3(CorridorX - 31f - (i % 3) * 2.5f, -.15f, z), 1.45f + (i % 3) * .18f);
+                CreateTree(transform, art, new Vector3(CorridorX + 31f + (i % 3) * 2.5f, -.15f, z + 5f), 1.4f + (i % 4) * .16f);
+            }
+
+            // White concrete poles alternate sides along the straight.
+            int poleCount = Mathf.CeilToInt((roadEnd - 100f) / 39f);
+            for (int i = 0; i < poleCount; i++)
+            {
+                float z = 100f + i * 39f;
+                float x = CorridorX + (i % 2 == 0 ? -7.3f : 7.3f);
+                MakeBox("Poste do corredor", new Vector3(x, 3.9f, z),
+                    new Vector3(.24f, 7.8f, .24f), art.WhitePaint, Quaternion.identity, false, false);
+                MakeBox("Cruzeta do poste", new Vector3(x, 7.55f, z),
+                    new Vector3(1.9f, .12f, .12f), art.WhitePaint, Quaternion.identity, false, false);
+                MakeBox("Topo do poste", new Vector3(x, 7.86f, z),
+                    new Vector3(.32f, .12f, .32f), art.WhitePaint, Quaternion.identity, false, false);
+            }
+
+            // Mountain ranges: low sides all along and a tall wall at the end.
+            int hillRows = Mathf.CeilToInt((EndZ - 190f) / 210f);
+            for (int i = 0; i < hillRows; i++)
+            {
+                float z = 190f + i * 210f;
+                float width = 100f + (i % 3) * 6f;
+                CreateHill(transform, art,
+                    new Vector3(CorridorX - 105f - (i % 2) * 7f, -7f - (i % 3), z),
+                    new Vector3(width, 27f + (i % 4) * 4f, 85f + (i % 3) * 4f));
+                CreateHill(transform, art,
+                    new Vector3(CorridorX + 108f + (i % 2) * 5f, -7f, z + 30f),
+                    new Vector3(width + 3f, 26f + (i % 3) * 5f, 88f));
+            }
+            CreateHill(transform, art, new Vector3(CorridorX - 62f, -6f, EndZ + 34f), new Vector3(105f, 32f, 68f));
+            CreateHill(transform, art, new Vector3(CorridorX + 2f, -8f, EndZ + 68f), new Vector3(150f, 44f, 88f));
+            CreateHill(transform, art, new Vector3(CorridorX + 66f, -6f, EndZ + 36f), new Vector3(105f, 33f, 68f));
+            CreateHill(transform, art, new Vector3(CorridorX - 42f, -6f, EndZ + 6f), new Vector3(68f, 22f, 52f));
+            CreateHill(transform, art, new Vector3(CorridorX + 46f, -6f, EndZ + 8f), new Vector3(70f, 23f, 52f));
         }
 
-        private void WaterTower(Transform parent, Vector3 origin)
-        {
-            var root = new GameObject("Caixa d'água");
-            root.transform.SetParent(parent, false);
-            root.transform.position = origin;
-            for (int x = -1; x <= 1; x += 2)
-                for (int z = -1; z <= 1; z += 2)
-                    LocalBox("Perna", root.transform, new Vector3(x * 1.1f, 2.4f, z * 1.1f),
-                        new Vector3(.12f, 4.8f, .12f), art.WaterTower, false, false);
-            LocalBox("Tanque", root.transform, new Vector3(0f, 5.4f, 0f), new Vector3(3.2f, 2.2f, 3.2f),
-                art.WaterTower, false, false);
-            LocalBox("Tampa", root.transform, new Vector3(0f, 6.55f, 0f), new Vector3(3.4f, .2f, 3.4f),
-                art.DarkMetal, false, false);
-        }
-
-        // ---------------- primitives ----------------
-
-        private GameObject Box(string name, Transform parent, Vector3 worldCenter, Vector3 size,
-            Material material, bool collider, bool shadows)
+        private GameObject MakeBox(string name, Vector3 center, Vector3 size, Material material,
+            Quaternion rotation, bool collider, bool shadows)
         {
             var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
             go.name = name;
-            go.transform.SetParent(parent, false);
-            go.transform.position = worldCenter;
+            go.transform.SetParent(transform, false);
+            go.transform.position = center;
+            go.transform.rotation = rotation;
             go.transform.localScale = size;
             var renderer = go.GetComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
@@ -296,99 +237,115 @@ namespace Ermo
             return go;
         }
 
-        private GameObject Primitive(PrimitiveType type, string name, Transform parent, Vector3 worldCenter,
-            Vector3 scale, Material material, bool collider)
+        // ---------------- shared vegetation vocabulary ----------------
+
+        public static GameObject CreateTree(Transform parent, EstacaoAssets art, Vector3 localPosition,
+            float scale, bool shadows = false)
         {
-            var go = GameObject.CreatePrimitive(type);
-            go.name = name;
+            var root = new GameObject("Árvore").transform;
+            root.SetParent(parent, false);
+            root.localPosition = localPosition;
+            root.localRotation = Quaternion.identity;
+            root.localScale = Vector3.one * scale;
+
+            var trunk = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            trunk.name = "Tronco";
+            trunk.transform.SetParent(root, false);
+            trunk.transform.localPosition = new Vector3(0f, 1.5f, 0f);
+            trunk.transform.localScale = new Vector3(.28f, 1.5f, .28f);
+            Apply(trunk, art.TreeTrunk, shadows, false);
+            Sphere(root, "Copa", new Vector3(0f, 3.7f, 0f), new Vector3(3.4f, 2.5f, 3.4f), art.TreeLeaf, shadows);
+            Sphere(root, "Copa", new Vector3(.6f, 4.5f, .3f), new Vector3(2.1f, 1.8f, 2.1f), art.TreeLeaf, shadows);
+            return root.gameObject;
+        }
+
+        public static GameObject CreateHill(Transform parent, EstacaoAssets art, Vector3 localPosition, Vector3 scale)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            go.name = "Serra";
             go.transform.SetParent(parent, false);
-            go.transform.position = worldCenter;
+            go.transform.localPosition = localPosition;
+            go.transform.localRotation = Quaternion.identity;
             go.transform.localScale = scale;
-            go.GetComponent<MeshRenderer>().sharedMaterial = material;
-            if (!collider) UnityEngine.Object.Destroy(go.GetComponent<Collider>());
+            Apply(go, art.HillGrass, false, false);
             return go;
         }
 
-        private GameObject LocalBox(string name, Transform parent, Vector3 localCenter, Vector3 size,
-            Material material, bool collider, bool shadows)
+        private static void Sphere(Transform parent, string name, Vector3 localPosition, Vector3 localScale,
+            Material material, bool shadows)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             go.name = name;
             go.transform.SetParent(parent, false);
-            go.transform.localPosition = localCenter;
-            go.transform.localScale = size;
+            go.transform.localPosition = localPosition;
+            go.transform.localRotation = Quaternion.identity;
+            go.transform.localScale = localScale;
+            Apply(go, material, shadows, false);
+        }
+
+        private static void Apply(GameObject go, Material material, bool shadows, bool receive)
+        {
             var renderer = go.GetComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
             renderer.shadowCastingMode = shadows
                 ? UnityEngine.Rendering.ShadowCastingMode.On
                 : UnityEngine.Rendering.ShadowCastingMode.Off;
-            renderer.receiveShadows = true;
-            if (!collider) UnityEngine.Object.Destroy(go.GetComponent<Collider>());
-            return go;
+            renderer.receiveShadows = receive;
+            UnityEngine.Object.Destroy(go.GetComponent<Collider>());
         }
 
-        private GameObject LocalPrimitive(PrimitiveType type, string name, Transform parent, Vector3 localCenter,
-            Vector3 scale, Material material, bool collider)
-        {
-            var go = GameObject.CreatePrimitive(type);
-            go.name = name;
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = localCenter;
-            go.transform.localScale = scale;
-            go.GetComponent<MeshRenderer>().sharedMaterial = material;
-            if (!collider) UnityEngine.Object.Destroy(go.GetComponent<Collider>());
-            return go;
-        }
-
-        // ---------------- playback ----------------
-
-        public void SetVisible(bool value)
-        {
-            visible = value;
-            gameObject.SetActive(value);
-        }
+        // ---------------- driving ----------------
 
         public void SetSpeed(float metersPerSecond) => targetSpeed = Mathf.Max(0f, metersPerSecond);
 
-        public void EnterRepeat()
+        // Abrupt stop used only by the crash at the end of the prologue.
+        public void Brake()
         {
-            if (RepeatMode) return;
-            RepeatMode = true;
-            targetSpeed = 22f;
-            for (int i = 0; i < segments.Length; i++)
-            {
-                segments[i].varied.SetActive(false);
-                segments[i].trio.SetActive(true);
-            }
+            targetSpeed = 0f;
+            braking = true;
         }
 
-        // A short, impossible jump of the whole strip. Used once on the blink,
-        // so the repeated scenery arrives without a visible cut.
+        // A short, impossible jolt used by the dream, if ever needed.
         public void Jolt(float meters)
         {
-            for (int i = 0; i < segments.Length; i++)
-            {
-                var position = segments[i].root.position;
-                position.z += meters;
-                segments[i].root.position = position;
-            }
-            Distance += Mathf.Abs(meters);
+            if (busRoot == null) return;
+            distance = Mathf.Clamp(distance + meters, 0f, totalLength);
+            ApplyPose();
+        }
+
+        private void ApplyPose()
+        {
+            if (busRoot == null) return;
+            Evaluate(distance, out Vector3 position, out float yaw);
+            busRoot.position = position;
+            busRoot.rotation = Quaternion.Euler(0f, yaw, 0f);
         }
 
         private void Update()
         {
-            if (!visible || segments == null) return;
+            if (busRoot == null || totalLength <= 0f) return;
             float dt = Mathf.Min(Time.deltaTime, .05f);
-            speed = Mathf.MoveTowards(speed, targetSpeed, dt * 7f);
-            if (speed <= .0001f) return;
-            float move = speed * dt;
-            Distance += move;
-            for (int i = 0; i < segments.Length; i++)
+            if (distance >= totalLength)
             {
-                var position = segments[i].root.position;
-                position.z -= move;
-                if (position.z < StartZ - SegmentLength) position.z += SegmentCount * SegmentLength;
-                segments[i].root.position = position;
+                speed = 0f;
+                targetSpeed = 0f;
+                return;
+            }
+            speed = Mathf.MoveTowards(speed, targetSpeed, dt * (braking ? 80f : 4.5f));
+            if (speed <= .0001f) return;
+            distance += speed * dt;
+            if (distance >= totalLength)
+            {
+                distance = totalLength;
+                speed = 0f;
+                targetSpeed = 0f;
+            }
+            ApplyPose();
+            if (wheels != null)
+            {
+                float spin = speed * dt / .48f * Mathf.Rad2Deg;
+                for (int i = 0; i < wheels.Length; i++)
+                    if (wheels[i] != null) wheels[i].Rotate(0f, spin, 0f, Space.Self);
             }
         }
     }

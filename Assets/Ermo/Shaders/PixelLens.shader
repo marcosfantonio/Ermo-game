@@ -13,13 +13,14 @@ Shader "Ermo/Pixel Lens"
             #include "UnityCG.cginc"
             sampler2D _MainTex;
             float4 _MainTex_TexelSize;
-            float _Distortion, _Strength, _Grain, _Vignette, _Chromatic, _Dither, _RunEdgeEffect;
+            float _Distortion, _Strength, _Grain, _Vignette, _Chromatic, _Dither, _RunEdgeEffect, _WindBlur;
             float _LegacyVhs, _TapeStrength, _Saturation, _Contrast;
             float _FoundFootage, _CaptureSoftness, _CaptureSaturation, _CaptureContrast;
             float _CaptureExposure, _CaptureSharpness, _CaptureBloom, _DigitalCompression;
             float _ChromaNoise, _WhiteClip, _EdgeSoftness, _FocusBlur, _CaptureFrame;
             float3 _WhiteBalance;
             float _WaterImmersion, _WaterWetness, _WaterEffectTime, _WaterSplash;
+            float _AbyssDarkness;
             // Deslocamento do sino da escola: valores globais escritos por
             // SchoolShift. Ficam fora do material para a fase não precisar
             // conhecer o PixelDisplay.
@@ -174,6 +175,25 @@ Shader "Ermo/Pixel Lens"
                         runBlur += CaptureSample(input.uv-radial*pixel*12);
                         center = lerp(center,(center+runBlur)/5,runEdges);
                     }
+                    // Dedicated radial wind blur: more taps toward the frame
+                    // edges plus speed streaks, strong during the giant slide.
+                    if (_WindBlur > .001)
+                    {
+                        float2 radial = normalize(p+float2(.0001,.0001));
+                        float radius2 = length(p);
+                        float edgeWeight = smoothstep(.04,1.35,radius2);
+                        float3 streaks = center*.22;
+                        [unroll] for (int wi = 1; wi <= 5; wi++)
+                        {
+                            float wt = wi/5.0;
+                            float offset = (wt*wt*20.0 + wt*5.0) * _WindBlur * pixel.x;
+                            streaks += CaptureSample(input.uv - radial*offset);
+                        }
+                        float windAmount = saturate(_WindBlur*(.32+edgeWeight*.45));
+                        center = lerp(center,streaks/6.0,windAmount);
+                        float streak = Hash(float2(atan2(p.y,p.x)*7.0,floor(_Time.y*26.0)));
+                        center += float3(.75,.86,.95)*step(.86,streak)*edgeWeight*_WindBlur*.055;
+                    }
                     float3 neighbors = CaptureSample(input.uv+float2(pixel.x*radius,0));
                     neighbors += CaptureSample(input.uv-float2(pixel.x*radius,0));
                     neighbors += CaptureSample(input.uv+float2(0,pixel.y*radius));
@@ -210,6 +230,14 @@ Shader "Ermo/Pixel Lens"
                     float3 drop = LensDrop(input.uv);
                     grade = lerp(grade,grade*.88+float3(.075,.085,.09),drop.z*.45);
                     grade += _WaterSplash*.035;
+                    if (_AbyssDarkness > .001)
+                    {
+                        float2 ap = input.uv*2-1;
+                        float vig = smoothstep(.15,1.55,dot(ap,ap));
+                        float fogNoise = sin(input.uv.x*7+_WaterEffectTime*.7)*sin(input.uv.y*6-_WaterEffectTime*.5)*.035;
+                        float mask = saturate(_AbyssDarkness*(.62+vig*.42+fogNoise));
+                        grade = lerp(grade,float3(.002,.005,.011),mask);
+                    }
                     return half4(GammaToLinearSpace(saturate(ShiftGrade(grade,input.uv))),1);
                 }
                 if (_LegacyVhs > .5)
