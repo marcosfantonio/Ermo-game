@@ -120,33 +120,72 @@ namespace Ermo
         {
             Looping = true;
             announcer.Silence();
-            sound.PlayDoor("door_open");
             walker.BeginTraversal(true);
             var fade = ScreenFade.Instance;
-            yield return fade.To(1f, 1.1f, LoopFade);
+            Vector3 startPosition = walker.transform.position;
+            float heading = walker.transform.eulerAngles.y;
+            float startPitch = walker.LookPitch;
+
+            // Passing out: the view drops and tilts while the screen closes.
+            fade.StartCoroutine(fade.To(1f, 1.35f, LoopFade));
+            const float slump = 1.15f;
+            for (float t = 0f; t < slump; t += Time.deltaTime)
+            {
+                float u = Mathf.Clamp01(t / slump);
+                float ease = u * u * (3f - 2f * u);
+                walker.SetVortexPose(startPosition, heading,
+                    Mathf.Lerp(startPitch, 22f, ease),
+                    Mathf.Lerp(0f, 48f, ease),
+                    Mathf.Lerp(1.65f, .42f, ease));
+                yield return null;
+            }
+            yield return new WaitForSecondsRealtime(.55f);
+
             BuildAround(loopArrivalLayout);
-            walker.SetSlidePose(LayoutToWorld(loopArrivalLayout), 0f, -3f, 1.65f);
             Physics.SyncTransforms();
-            walker.EndTraversal();
+            Vector3 spawn = SafeWakePoint(walker, LayoutToWorld(loopArrivalLayout));
+            walker.SetVortexPose(spawn, 0f, 16f, 42f, .42f);
+            Physics.SyncTransforms();
             sound.ResetFeet();
             announcer.AnnounceLoop(Loops);
             Loops++;
-            yield return new WaitForSecondsRealtime(.6f);
-            yield return fade.To(0f, 1.2f);
+
+            // Waking up at the vestibule: the eyes open and the head levels.
+            fade.StartCoroutine(fade.To(0f, 1.5f, LoopFade));
+            const float wake = 1.55f;
+            for (float t = 0f; t < wake; t += Time.deltaTime)
+            {
+                float u = Mathf.Clamp01(t / wake);
+                float ease = u * u * (3f - 2f * u);
+                walker.SetVortexPose(spawn, 0f,
+                    Mathf.Lerp(16f, -3f, ease),
+                    Mathf.Lerp(42f, 0f, ease),
+                    Mathf.Lerp(.42f, 1.65f, ease));
+                yield return null;
+            }
+            walker.EndTraversal();
+            yield return new WaitForSecondsRealtime(.25f);
             Looping = false;
         }
 
         // Builds the school corridor physically behind the staff door. The
-        // market stays active so the player can walk back into it.
-        public bool OpenStaffDoor()
+        // market stays active so the player can walk back into it. Each
+        // repeated cold room has its own staff door anchor.
+        public bool OpenStaffDoor(Vector3 layoutAnchor)
         {
             if (!CanLeaveToNextPhase) return false;
+            if (corridor != null &&
+                (corridor.LayoutAnchor - layoutAnchor).sqrMagnitude > .01f)
+            {
+                Destroy(corridor.gameObject);
+                corridor = null;
+            }
             if (corridor == null)
             {
                 var corridorObject = new GameObject("Corredor para a próxima fase");
                 corridorObject.transform.SetParent(transform, false);
                 corridor = corridorObject.AddComponent<AtacarejoCorridor>();
-                corridor.Build(this, walker, nextPhase);
+                corridor.Build(this, walker, nextPhase, layoutAnchor);
             }
             return true;
         }
@@ -178,6 +217,36 @@ namespace Ermo
             sound.StopAll();
             if (environment != null) environment.SetActive(false);
             AtacarejoLights.Clear();
+        }
+
+        // A loop wake must never place the capsule inside a shelf or prop left
+        // by the rebuilt vestibule. Probe the spot and, if blocked, search
+        // nearby in the same open vestibule area.
+        static Vector3 SafeWakePoint(FirstPersonWalker player, Vector3 point)
+        {
+            if (WakeFree(player, point)) return point;
+            for (int ring = 1; ring <= 6; ring++)
+            for (int i = -ring; i <= ring; i++)
+            for (int j = -ring; j <= ring; j++)
+            {
+                if (Mathf.Max(Mathf.Abs(i), Mathf.Abs(j)) != ring) continue;
+                Vector3 candidate = point + new Vector3(i * .45f, 0f, j * .45f);
+                if (WakeFree(player, candidate)) return candidate;
+            }
+            return point;
+        }
+
+        static bool WakeFree(FirstPersonWalker player, Vector3 feet)
+        {
+            Vector3 bottom = feet + Vector3.up * .32f;
+            Vector3 top = feet + Vector3.up * 1.5f;
+            foreach (var hit in Physics.OverlapCapsule(bottom, top, .3f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (hit == null) continue;
+                if (hit.transform == player.transform || hit.transform.IsChildOf(player.transform)) continue;
+                return false;
+            }
+            return true;
         }
 
         // ---- Plan coordinates --------------------------------------------

@@ -10,21 +10,34 @@ namespace Ermo
         public const float SectorSize = 32f;
         public const float Half = 16f;
         public const float Inset = 4f;
+        public const float BaseCeilingHeight = 5.5f;
+        public const float CeilingHeight = 10f;
+        public const float RackHeight = 6f;
+        public const float RackScale = RackHeight / 4.2f;
+        public const float RackStackScale = 1.45f;
         public const float AislePitch = 8f;
         public const float GondolaDepth = 1.2f;
         public const float GondolaStep = 2f;
+        public const float RackDepth = 1.1f;
         public const float RackStep = 2.2f;
         public const float CrossHalf = 2f;
+        public const int LandmarkPeriod = 4;
+        public const float LandmarkPeriodMeters = LandmarkPeriod * SectorSize;
         public static readonly Vector2Int ColdSector = new Vector2Int(3, 1);
         public static readonly Vector2Int ExitSector = new Vector2Int(0, 2);
+        // The room 13 lattice sits one row after the false-exit row: every
+        // exit is at sector y ≡ 2 and every room 13 at sector y ≡ 3.
+        public const int ColdLandmarkYResidue = 3;
+        public static readonly Vector3 ColdFirstShift = new Vector3(0f, 0f, 64f);
         public static readonly Vector3 Spawn = new Vector3(0f, 0.1f, -8f);
         // The lit row. It starts at the vestibule and stops at the exit wall.
         public const float PathX = 4f;
         public const float PathStartZ = -8f;
         public const float PathEndZ = 56f;
         public static readonly Vector3 ExitDoor = new Vector3(4f, 0f, 62f);
+        public static readonly Rect ExitAntessala = Rect.MinMaxRect(2.9f, 62.35f, 5.1f, 64.95f);
         public static readonly Vector3 ColdDoor = new Vector3(102.9f, 0f, 39f);
-        public const float ColdRouteZ = 32f;
+        public const float ColdRouteZ = 96f;
         public const float ColdAisleX = 100f;
         // Room interior, wall faces included.
         public static readonly Rect ColdRoom = Rect.MinMaxRect(103f, 34.3f, 107.6f, 43.7f);
@@ -41,8 +54,8 @@ namespace Ermo
         // Cold lamps every 16 m along the cross aisle, then up the last aisle.
         static readonly Vector2[] ColdLamps =
         {
-            new Vector2(20f, 32f), new Vector2(36f, 32f), new Vector2(52f, 32f),
-            new Vector2(68f, 32f), new Vector2(84f, 32f), new Vector2(100f, 32f), new Vector2(100f, 40f)
+            new Vector2(20f, 96f), new Vector2(36f, 96f), new Vector2(52f, 96f),
+            new Vector2(68f, 96f), new Vector2(84f, 96f), new Vector2(100f, 96f), new Vector2(100f, 104f)
         };
 
         // Variant of Kind.Luminaria.
@@ -66,9 +79,11 @@ namespace Ermo
             public readonly Vector3 World;
             public readonly float Yaw;
             public readonly int Variant;
-            public Item(Kind kind, Vector3 world, float yaw, int variant = 0)
+            public readonly Vector3 Scale;
+            public Item(Kind kind, Vector3 world, float yaw, int variant = 0, Vector3 scale = default)
             {
                 Kind = kind; World = world; Yaw = yaw; Variant = variant;
+                Scale = scale.sqrMagnitude > 0f ? scale : Vector3.one;
             }
         }
 
@@ -79,21 +94,36 @@ namespace Ermo
         // lighting leave behind. The route itself stays lit.
         public bool Powered { get; }
         public List<Item> Items { get; } = new List<Item>();
+        public bool HasColdRoom => IsColdLandmark(Sector);
+        public bool HasExit => IsExitLandmark(Sector);
+        public bool ColdLightsOff { get; }
+        public Vector3 ColdDoorWorld => ColdDoor + SectorShift(Sector, ColdSector);
+        public Vector3 ExitDoorWorld => ExitDoor + SectorShift(Sector, ExitSector);
+
+        public static int PositiveMod(int value, int mod) => ((value % mod) + mod) % mod;
+        public static bool IsColdLandmark(Vector2Int sector) =>
+            PositiveMod(sector.x, LandmarkPeriod) == PositiveMod(ColdSector.x, LandmarkPeriod) &&
+            PositiveMod(sector.y, LandmarkPeriod) == ColdLandmarkYResidue;
+        public static bool IsExitLandmark(Vector2Int sector) =>
+            PositiveMod(sector.x, LandmarkPeriod) == PositiveMod(ExitSector.x, LandmarkPeriod) &&
+            PositiveMod(sector.y, LandmarkPeriod) == PositiveMod(ExitSector.y, LandmarkPeriod);
+        public static Vector3 SectorShift(Vector2Int sector, Vector2Int template) =>
+            new Vector3((sector.x - template.x) * SectorSize, 0f, (sector.y - template.y) * SectorSize);
 
         public AtacarejoLayout(string seed, Vector2Int sector)
         {
             Sector = sector;
             Theme = (int)(WorldHash.Of(seed + "/atacarejo/" + sector.x + "/" + sector.y) % 4u);
             Powered = PowerOn(seed, sector);
+            ColdLightsOff = HasColdRoom &&
+                (WorldHash.Of(seed + "/frios/" + sector.x + "/" + sector.y) & 1u) == 0u;
             AddShell();
             AddAisles(seed);
-            AddRacks(seed);
             AddPillarsAndSigns();
             AddLamps(seed);
-            AddRouteSigns();
             if (sector == Vector2Int.zero) AddVestibule();
-            if (sector == ColdSector) AddColdRoom();
-            if (sector == ExitSector) AddExit();
+            if (HasColdRoom) AddColdRoom(SectorShift(sector, ColdSector));
+            if (HasExit) AddExit(SectorShift(sector, ExitSector));
         }
 
         public static bool IsCrossAisle(float worldZ)
@@ -107,7 +137,8 @@ namespace Ermo
         // are always powered so the player can still read the way out.
         static bool PowerOn(string seed, Vector2Int sector)
         {
-            if (sector == Vector2Int.zero || sector == ColdSector || sector == ExitSector) return true;
+            if (sector == Vector2Int.zero || IsExitLandmark(sector)) return true;
+            if (IsColdLandmark(sector)) return false;
             uint hash = WorldHash.Of(seed + "/energia/" + sector.x + "/" + sector.y);
             if (hash % 9u == 0u) return false;
             return (sector.x * 5 + sector.y * 3) % 7 != 0;
@@ -128,12 +159,26 @@ namespace Ermo
             return z0 < nearest + CrossHalf && z1 > nearest - CrossHalf;
         }
 
+        static bool OverlapsPeriodic(float a0, float a1, float min, float width, float period)
+        {
+            float k = Mathf.Floor((a0 - min) / period);
+            for (int i = -1; i <= 2; i++)
+            {
+                float start = min + (k + i) * period;
+                if (a0 < start + width && a1 > start) return true;
+            }
+            return false;
+        }
+
         static bool HitsReserve(float x0, float x1, float z0, float z1) =>
-            Overlaps(x0, x1, z0, z1, -10f, 10f, -12f, -2f) ||
-            Overlaps(x0, x1, z0, z1, -6f, 10f, 58f, 70f) ||
-            Overlaps(x0, x1, z0, z1, 102.5f, 112.05f, 34f, 44f) ||
-            Overlaps(x0, x1, z0, z1, NextDoor.x, NextDoor.x + CorridorLength + .3f,
-                NextDoor.z - CorridorHalfWidth, NextDoor.z + CorridorHalfWidth);
+            Overlaps(x0, x1, z0, z1, -11f, 11f, -13f, -1f) ||
+            (OverlapsPeriodic(x0, x1, -6f, 16f, LandmarkPeriodMeters) &&
+             OverlapsPeriodic(z0, z1, 58f, 12f, LandmarkPeriodMeters)) ||
+            (OverlapsPeriodic(x0, x1, 102.5f, 9.55f, LandmarkPeriodMeters) &&
+             OverlapsPeriodic(z0, z1, 34f + ColdFirstShift.z, 10f, LandmarkPeriodMeters)) ||
+            (OverlapsPeriodic(x0, x1, NextDoor.x, CorridorLength + .3f, LandmarkPeriodMeters) &&
+             OverlapsPeriodic(z0, z1, NextDoor.z - CorridorHalfWidth + ColdFirstShift.z,
+                 CorridorHalfWidth * 2f, LandmarkPeriodMeters));
 
         bool Interior(float x0, float x1, float z0, float z1)
         {
@@ -146,8 +191,8 @@ namespace Ermo
 
         bool Owns(float x, float z) => SectorOf(x, z) == Sector;
 
-        void Add(Kind kind, float x, float y, float z, float yaw, int variant = 0)
-            => Items.Add(new Item(kind, new Vector3(x, y, z), yaw, variant));
+        void Add(Kind kind, float x, float y, float z, float yaw, int variant = 0, Vector3 scale = default)
+            => Items.Add(new Item(kind, new Vector3(x, y, z), yaw, variant, scale));
 
         void AddShell()
         {
@@ -157,32 +202,34 @@ namespace Ermo
                 float x = Sector.x * SectorSize - 14f + ix * 4f;
                 float z = Sector.y * SectorSize - 14f + iz * 4f;
                 Add(Kind.Piso, x, 0f, z, 0f);
-                Add(Kind.Forro, x, 5.5f, z, 0f);
+                Add(Kind.Forro, x, CeilingHeight, z, 0f);
             }
         }
 
+        // Every aisle is now a tall warehouse rack (4.2 m) filled across its
+        // four levels. The theme only changes the product mix and how the
+        // load is packed, never the height of the racks.
         void AddAisles(string seed)
         {
             int n0 = Mathf.FloorToInt((Sector.x * SectorSize - Half) / AislePitch) - 1;
             int n1 = Mathf.CeilToInt((Sector.x * SectorSize + Half) / AislePitch) + 1;
-            int k0 = Mathf.FloorToInt((Sector.y * SectorSize - Half) / GondolaStep) - 1;
-            int k1 = Mathf.CeilToInt((Sector.y * SectorSize + Half) / GondolaStep) + 1;
+            int r0 = Mathf.FloorToInt((Sector.y * SectorSize - Half) / RackStep) - 1;
+            int r1 = Mathf.CeilToInt((Sector.y * SectorSize + Half) / RackStep) + 1;
             for (int n = n0; n <= n1; n++)
             for (int side = 0; side < 2; side++)
             {
                 float x0 = side == 0 ? n * AislePitch : n * AislePitch + 6.8f;
-                float x1 = x0 + GondolaDepth;
+                float x1 = x0 + RackDepth;
                 float yaw = side == 0 ? 0f : 180f;
-                for (int k = k0; k <= k1; k++)
+                for (int r = r0; r <= r1; r++)
                 {
-                    float z0 = k * GondolaStep, z1 = z0 + GondolaStep;
+                    float z0 = r * RackStep, z1 = z0 + RackStep;
                     if (!ShelfHere(x0, x1, z0, z1, true)) continue;
-                    bool stocked = !Interior(x0, x1, z0, z1) || Theme == 0;
-                    if (stocked) AddBay(seed, n, k, side, (x0 + x1) * 0.5f, (z0 + z1) * 0.5f, yaw, z0);
-                    else if (Interior(x0, x1, z0, z1) && Theme == 2)
-                        Add(k % 2 == 0 ? Kind.Ilha : Kind.Freezer, (x0 + x1) * 0.5f, 0f, (z0 + z1) * 0.5f, yaw);
-                    else if (Interior(x0, x1, z0, z1) && Theme == 3 && (WorldHash.Of(seed + ":vazio:" + n + ":" + k + ":" + side) % 5u) == 0)
-                        Add(Kind.Caixa, (x0 + x1) * 0.5f, 0f, (z0 + z1) * 0.5f, yaw, 1);
+                    float x = (x0 + x1) * 0.5f, z = (z0 + z1) * 0.5f;
+                    Add(Kind.PortaPalete, x, 0f, z, yaw, 0, new Vector3(1f, RackScale, 1f));
+                    AddRackStock(seed, n, r, side, x, z, yaw);
+                    if (!ShelfHere(x0, x1, z0 - RackStep, z0, true) && !IsCrossAisle(z0 - .075f))
+                        Add(Kind.Testeira, x, 0f, z0 - .075f, yaw, 0, new Vector3(1f, RackHeight / 2.2f, 1f));
                 }
             }
         }
@@ -195,51 +242,73 @@ namespace Ermo
             return true;
         }
 
-        void AddBay(string seed, int n, int k, int side, float x, float z, float yaw, float z0)
-        {
-            Add(Kind.Gondola, x, 0f, z, yaw);
-            Add(Kind.Bandeja, x, 0.45f, z, yaw);
-            Add(Kind.Bandeja, x, 1.05f, z, yaw);
-            Add(Kind.Bandeja, x, 1.65f, z, yaw);
-            if (!ShelfHere(x - 0.6f, x + 0.6f, z0 - GondolaStep, z0, true) && !IsCrossAisle(z0 - 0.075f))
-                Add(Kind.Testeira, x, 0f, z0 - 0.075f, yaw);
-            int count = (int)(WorldHash.Of(seed + ":baia:" + n + ":" + k + ":" + side) % 5u);
-            for (int i = 0; i < count; i++)
-            {
-                float localZ = -0.7f + (i % 4) * 0.45f;
-                float localX = 0.12f;
-                float y = 0.49f + (i % 3) * 0.6f;
-                Vector3 point = Rotate(x, z, yaw, localX, localZ);
-                Add(Kind.Produto, point.x, y, point.z, yaw, i % 4);
-            }
-        }
+        static readonly float[] RackLevels = { .28f, 1.48f, 2.68f, 3.88f };
 
-        void AddRacks(string seed)
+        // Fills the four rack levels with tall stacks, leaving only the
+        // occasional booked hole so it still reads as a working store.
+        void AddRackStock(string seed, int n, int r, int side, float x, float z, float yaw)
         {
-            if (Theme != 1) return;
-            int n0 = Mathf.FloorToInt((Sector.x * SectorSize - Half) / AislePitch) - 1;
-            int n1 = Mathf.CeilToInt((Sector.x * SectorSize + Half) / AislePitch) + 1;
-            int r0 = Mathf.FloorToInt((Sector.y * SectorSize - Half) / RackStep) - 1;
-            int r1 = Mathf.CeilToInt((Sector.y * SectorSize + Half) / RackStep) + 1;
-            for (int n = n0; n <= n1; n++)
-            for (int side = 0; side < 2; side++)
+            bool bulk = Theme == 1;
+            int columns = bulk ? 2 : 3;
+            for (int level = 0; level < RackLevels.Length; level++)
+            for (int column = 0; column < columns; column++)
             {
-                float x0 = side == 0 ? n * AislePitch : n * AislePitch + 6.8f;
-                float x1 = x0 + GondolaDepth;
-                float yaw = side == 0 ? 0f : 180f;
-                for (int r = r0; r <= r1; r++)
+                uint hash = WorldHash.Of(seed + ":estoque:" + n + ":" + r + ":" + side + ":" + level + ":" + column);
+                if (hash % 29u == 0u) continue;
+                float localZ = bulk
+                    ? (column == 0 ? -.52f : .52f)
+                    : -.66f + column * .66f;
+                Vector3 point = Rotate(x, z, yaw, 0f, localZ);
+
+                Kind kind;
+                int variant;
+                Vector3 scale;
+                if (bulk)
                 {
-                    float z0 = r * RackStep, z1 = z0 + RackStep;
-                    if (!ShelfHere(x0, x1, z0, z1, false)) continue;
-                    float x = (x0 + x1) * 0.5f, z = (z0 + z1) * 0.5f;
-                    Add(Kind.PortaPalete, x, 0f, z, yaw);
-                    if ((WorldHash.Of(seed + ":palete:" + n + ":" + r + ":" + side) % 3u) == 0)
+                    kind = Kind.Caixa;
+                    variant = 0;
+                    scale = new Vector3(1.45f, 2.5f, 2.2f);
+                }
+                else
+                {
+                    int pick = (int)(hash % 3u);
+                    if (Theme == 2)
                     {
-                        Vector3 front = Rotate(x, z, yaw, 0.9f, 0f);
-                        Add(Kind.Palete, front.x, 0f, front.z, yaw);
-                        Add(Kind.Caixa, front.x, 0.14f, front.z, yaw);
+                        // Beverage aisle: jugs and can packs.
+                        kind = Kind.Produto;
+                        variant = pick == 0 ? 2 : 1;
+                        scale = variant == 2
+                            ? new Vector3(2.2f, 2.4f, 2.6f)
+                            : new Vector3(2.4f, 3.0f, 4.5f);
+                    }
+                    else if (Theme == 3)
+                    {
+                        // Dry goods and household packs.
+                        kind = Kind.Produto;
+                        variant = pick == 0 ? 3 : 0;
+                        scale = variant == 3
+                            ? new Vector3(1.75f, 6.4f, 1.9f)
+                            : new Vector3(1.45f, 2.9f, 2.1f);
+                    }
+                    else if (pick == 2)
+                    {
+                        // Mixed aisle with some cartons and retail packs.
+                        kind = Kind.Produto;
+                        variant = (int)((hash >> 4) % 4u);
+                        scale = variant == 0 ? new Vector3(1.55f, 2.7f, 1.7f)
+                            : variant == 1 ? new Vector3(2.6f, 3.1f, 3.4f)
+                            : variant == 2 ? new Vector3(2f, 2.4f, 2f)
+                            : new Vector3(1.7f, 6.2f, 1.7f);
+                    }
+                    else
+                    {
+                        kind = Kind.Caixa;
+                        variant = 0;
+                        scale = new Vector3(1.45f, 2.5f, 1.45f);
                     }
                 }
+                scale.y *= RackStackScale;
+                Add(kind, point.x, RackLevels[level] * RackScale, point.z, yaw, variant, scale);
             }
         }
 
@@ -253,15 +322,6 @@ namespace Ermo
                 if (!Owns(x, z) || IsCrossAisle(z) || HitsReserve(x - 0.2f, x + 0.2f, z - 0.2f, z + 0.2f)) continue;
                 Add(Kind.Pilar, x, 0f, z, 0f);
             }
-            int n0 = Mathf.FloorToInt(minX / AislePitch) - 1;
-            int n1 = Mathf.CeilToInt(maxX / AislePitch) + 1;
-            for (int n = n0; n <= n1; n++)
-            for (float z = Mathf.Round(minZ / 32f) * 32f - 32f; z <= maxZ + 32f; z += 32f)
-            {
-                float x = n * AislePitch + 4f;
-                if (!Owns(x, z) || !IsCrossAisle(z)) continue;
-                Add(Kind.PlacaCorredor, x + 2.45f, 3.15f, z, 90f, (int)Mathf.Repeat(n, 4));
-            }
         }
 
         public static bool OnPath(float x, float z) =>
@@ -270,8 +330,37 @@ namespace Ermo
         public static bool OnColdRoute(float x, float z)
         {
             foreach (var lamp in ColdLamps)
-                if (Mathf.Abs(lamp.x - x) < .01f && Mathf.Abs(lamp.y - z) < .01f) return true;
+            {
+                float dx = Mathf.Repeat(x - lamp.x + LandmarkPeriodMeters * .5f, LandmarkPeriodMeters) -
+                    LandmarkPeriodMeters * .5f;
+                float dz = Mathf.Repeat(z - lamp.y + LandmarkPeriodMeters * .5f, LandmarkPeriodMeters) -
+                    LandmarkPeriodMeters * .5f;
+                if (Mathf.Abs(dx) < .01f && Mathf.Abs(dz) < .01f) return true;
+            }
             return false;
+        }
+
+        public static bool InRepeatedRect(Vector2 point, Rect rect)
+        {
+            float px = Mathf.Repeat(point.x - rect.xMin, LandmarkPeriodMeters);
+            float pz = Mathf.Repeat(point.y - rect.yMin, LandmarkPeriodMeters);
+            return px <= rect.width && pz <= rect.height;
+        }
+
+        static Rect ShiftColdRect(Rect rect) => Rect.MinMaxRect(
+            rect.xMin, rect.yMin + ColdFirstShift.z, rect.xMax, rect.yMax + ColdFirstShift.z);
+        public static bool InColdRoom(Vector2 point) => InRepeatedRect(point, ShiftColdRect(ColdRoom));
+        public static bool InLocker(Vector2 point) => InRepeatedRect(point, ShiftColdRect(Locker));
+        public static bool InColdRoomOrLocker(Vector2 point) => InColdRoom(point) || InLocker(point);
+        public static Vector2 ColdProbePoint => new Vector2(ColdAisleX, ColdDoor.z + ColdFirstShift.z);
+
+        public static bool NearRepeatedPoint(Vector2 point, Vector2 center, float radius)
+        {
+            float dx = Mathf.Repeat(point.x - center.x + LandmarkPeriodMeters * .5f, LandmarkPeriodMeters) -
+                LandmarkPeriodMeters * .5f;
+            float dz = Mathf.Repeat(point.y - center.y + LandmarkPeriodMeters * .5f, LandmarkPeriodMeters) -
+                LandmarkPeriodMeters * .5f;
+            return dx * dx + dz * dz < radius * radius;
         }
 
         // One fixture over every aisle every 8 m. The route to the exit and
@@ -297,9 +386,9 @@ namespace Ermo
                 if (OnPath(x, z))
                 {
                     bool sick = z > PathStartZ + 9f && z < PathEndZ - 1f && hash % 5u == 0u;
-                    Add(Kind.Luminaria, x, 5.5f, z, 90f, (int)(sick ? Lamp.Sick : Lamp.Path));
+                    Add(Kind.Luminaria, x, CeilingHeight, z, 90f, (int)(sick ? Lamp.Sick : Lamp.Path));
                 }
-                else if (OnColdRoute(x, z)) Add(Kind.Luminaria, x, 5.5f, z, 90f, (int)Lamp.Cold);
+                else if (OnColdRoute(x, z)) Add(Kind.Luminaria, x, CeilingHeight, z, 90f, (int)Lamp.Cold);
                 else if (Powered && !(Mathf.Abs(z - ColdRouteZ) < .01f && x > PathX + 4f))
                 {
                     // The ordinary ceiling grid. Not every tube gets a real
@@ -312,32 +401,16 @@ namespace Ermo
                     bool casts = Mathf.Abs(n + iz) % 3 == 0;
                     uint pick = hash >> 3;
                     int variant = !casts ? 2 : pick % 9u == 0u ? 1 : 0;
-                    Add(Kind.LuminariaAcesa, x, 5.5f, z, 90f, variant);
+                    Add(Kind.LuminariaAcesa, x, CeilingHeight, z, 90f, variant);
                 }
                 else
                 {
                     // Power never came back to this sector. Rarely a dead
                     // tube still twitches, far from the routes.
                     bool faint = Mathf.Abs(x - PathX) >= 16f && Mathf.Abs(z - ColdRouteZ) >= 8f && hash % 23u == 7u;
-                    Add(Kind.LuminariaMorta, x, 5.5f, z, 90f, faint ? 1 : 0);
+                    Add(Kind.LuminariaMorta, x, CeilingHeight, z, 90f, faint ? 1 : 0);
                 }
             }
-        }
-
-        // Hanging signs. Green arrows point down the lit row. The blue 13 sign
-        // points off it, to the cold room, so it never reads as the exit.
-        void AddRouteSigns()
-        {
-            AddIfOwned(Kind.Seta, PathX, 3.3f, 12f, 90f);
-            AddIfOwned(Kind.Seta, 3.1f, 3.3f, 29f, 90f);
-            AddIfOwned(Kind.Placa13, 5.15f, 3.3f, 29f, 90f);
-            AddIfOwned(Kind.Seta, PathX, 3.3f, 46f, 90f);
-            AddIfOwned(Kind.Placa13, ColdAisleX - 1.5f, 3.3f, ColdRouteZ, 0f);
-        }
-
-        void AddIfOwned(Kind kind, float x, float y, float z, float yaw, int variant = 0)
-        {
-            if (Owns(x, z)) Add(kind, x, y, z, yaw, variant);
         }
 
         void AddVestibule()
@@ -346,62 +419,62 @@ namespace Ermo
             Add(Kind.CaixaAtendimento, -3.6f, 0f, -4.5f, 90f);
             Add(Kind.CaixaAtendimento, 0f, 0f, -4.5f, 90f);
             Add(Kind.CaixaAtendimento, 3.6f, 0f, -4.5f, 90f);
-            Add(Kind.Luminaria, 0f, 5.5f, -6f, 90f, (int)Lamp.Path);
+            Add(Kind.Luminaria, 0f, CeilingHeight, -6f, 90f, (int)Lamp.Path);
         }
 
-        void AddColdRoom()
+        void AddColdRoom(Vector3 s)
         {
-            const float x = 102.9f;
-            Add(Kind.Parede, x, 0f, 36.2f, 0f);
-            Add(Kind.Parede, x, 0f, 41.8f, 0f);
-            Add(Kind.PortaCamara, x, 0f, 39f, 180f);
-            Add(Kind.Parede, 104.8f, 0f, 34.2f, 90f);
-            Add(Kind.Parede, 106.4f, 0f, 34.2f, 90f);
-            Add(Kind.Parede, 104.8f, 0f, 43.8f, 90f);
-            Add(Kind.Parede, 106.4f, 0f, 43.8f, 90f);
-            Add(Kind.Parede, 107.7f, 0f, 36.2f, 0f);
-            Add(Kind.Parede, 107.7f, 0f, 41.8f, 0f);
-            Add(Kind.PortaFrigorifico, LockerDoor.x, 0f, LockerDoor.z, 180f);
-            Add(Kind.Ilha, 105.3f, 0f, 36.6f, 0f);
-            Add(Kind.Freezer, 106.2f, 0f, 41.4f, 180f);
+            float x = 102.9f + s.x;
+            Add(Kind.Parede, x, 0f, 36.2f + s.z, 0f);
+            Add(Kind.Parede, x, 0f, 41.8f + s.z, 0f);
+            Add(Kind.PortaCamara, x, 0f, 39f + s.z, 180f);
+            Add(Kind.Parede, 104.8f + s.x, 0f, 34.2f + s.z, 90f);
+            Add(Kind.Parede, 106.4f + s.x, 0f, 34.2f + s.z, 90f);
+            Add(Kind.Parede, 104.8f + s.x, 0f, 43.8f + s.z, 90f);
+            Add(Kind.Parede, 106.4f + s.x, 0f, 43.8f + s.z, 90f);
+            Add(Kind.Parede, 107.7f + s.x, 0f, 36.2f + s.z, 0f);
+            Add(Kind.Parede, 107.7f + s.x, 0f, 41.8f + s.z, 0f);
+            Add(Kind.PortaFrigorifico, LockerDoor.x + s.x, 0f, LockerDoor.z + s.z, 180f);
+            Add(Kind.Ilha, 105.3f + s.x, 0f, 36.6f + s.z, 0f);
+            Add(Kind.Freezer, 106.2f + s.x, 0f, 41.4f + s.z, 180f);
             // The glass-door fridge wall of the cold aisle, as in a real
             // atacarejo. It faces the corridor, leaving the lane to door 13.
-            Add(Kind.Freezer, 101.45f, 0f, 34.6f, 180f);
-            Add(Kind.Freezer, 101.45f, 0f, 36.2f, 180f);
-            Add(Kind.Freezer, 101.45f, 0f, 37.6f, 180f);
-            Add(Kind.Freezer, 101.45f, 0f, 41.0f, 180f);
-            Add(Kind.Caixa, 106.9f, 0f, 35.4f, 20f);
-            Add(Kind.Caixa, 106.9f, 0.4f, 35.5f, -15f);
+            Add(Kind.Freezer, 101.45f + s.x, 0f, 34.6f + s.z, 180f);
+            Add(Kind.Freezer, 101.45f + s.x, 0f, 36.2f + s.z, 180f);
+            Add(Kind.Freezer, 101.45f + s.x, 0f, 37.6f + s.z, 180f);
+            Add(Kind.Freezer, 101.45f + s.x, 0f, 41.0f + s.z, 180f);
+            Add(Kind.Caixa, 106.9f + s.x, 0f, 35.4f + s.z, 20f);
+            Add(Kind.Caixa, 106.9f + s.x, 0.4f, 35.5f + s.z, -15f);
             // Pantry goods inside the cold room: a bay that does not belong
             // to this sector. They were put down on the floor anyway.
-            Add(Kind.Produto, 104.15f, 0f, 42.85f, 0f, 1);
-            Add(Kind.Produto, 104.55f, 0f, 42.9f, 0f, 3);
-            Add(Kind.PlacaSetor, 102.55f, 2.7f, 39f, 180f);
-            Add(Kind.Evaporador, 107.6f, 3.9f, 39f, 180f);
-            AddLocker();
+            Add(Kind.Produto, 104.15f + s.x, 0f, 42.85f + s.z, 0f, 1);
+            Add(Kind.Produto, 104.55f + s.x, 0f, 42.9f + s.z, 0f, 3);
+            Add(Kind.PlacaSetor, 102.55f + s.x, 2.7f, 39f + s.z, 180f);
+            Add(Kind.Evaporador, 107.6f + s.x, 3.9f, 39f + s.z, 180f);
+            AddLocker(s);
         }
 
         // Meat locker: 4 x 9.4 m, one lane down the middle at z = 39 from the
         // cold room to the back door. Carcasses and blood are built at run
         // time by AtacarejoBuilder (primitives, no model needed).
-        void AddLocker()
+        void AddLocker(Vector3 s)
         {
-            Add(Kind.Parede, 109.8f, 0f, 34.2f, 90f);
-            Add(Kind.Parede, 109.8f, 0f, 43.8f, 90f);
-            Add(Kind.Parede, NextDoor.x, 0f, 36.2f, 0f);
-            Add(Kind.Parede, NextDoor.x, 0f, 41.8f, 0f);
-            Add(Kind.PortaFundo, NextDoor.x, 0f, NextDoor.z, 180f);
+            Add(Kind.Parede, 109.8f + s.x, 0f, 34.2f + s.z, 90f);
+            Add(Kind.Parede, 109.8f + s.x, 0f, 43.8f + s.z, 90f);
+            Add(Kind.Parede, NextDoor.x + s.x, 0f, 36.2f + s.z, 0f);
+            Add(Kind.Parede, NextDoor.x + s.x, 0f, 41.8f + s.z, 0f);
+            Add(Kind.PortaFundo, NextDoor.x + s.x, 0f, NextDoor.z + s.z, 180f);
         }
 
         // The lit row ends at a wall with one door in it, centred on the row.
-        void AddExit()
+        void AddExit(Vector3 s)
         {
-            Add(Kind.PortaSaida, ExitDoor.x, 0f, ExitDoor.z, 90f);
-            Add(Kind.Parede, 1.3f, 0f, ExitDoor.z, 90f);
-            Add(Kind.Parede, -2.7f, 0f, ExitDoor.z, 90f);
-            Add(Kind.Parede, 6.7f, 0f, ExitDoor.z, 90f);
-            Add(Kind.PlacaSaida, ExitDoor.x, 2.4f, ExitDoor.z, 90f);
-            Add(Kind.Luminaria, PathX, 5.5f, 59.5f, 90f, (int)Lamp.Exit);
+            Add(Kind.PortaSaida, ExitDoor.x + s.x, 0f, ExitDoor.z + s.z, 90f);
+            Add(Kind.Parede, 1.3f + s.x, 0f, ExitDoor.z + s.z, 90f);
+            Add(Kind.Parede, -2.7f + s.x, 0f, ExitDoor.z + s.z, 90f);
+            Add(Kind.Parede, 6.7f + s.x, 0f, ExitDoor.z + s.z, 90f);
+            Add(Kind.PlacaSaida, ExitDoor.x + s.x, 2.4f, ExitDoor.z + s.z, 90f);
+            Add(Kind.Luminaria, PathX + s.x, CeilingHeight, 59.5f + s.z, 90f, (int)Lamp.Exit);
         }
 
         static Vector3 Rotate(float x, float z, float yaw, float localX, float localZ)

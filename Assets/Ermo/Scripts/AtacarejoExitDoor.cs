@@ -17,6 +17,7 @@ namespace Ermo
         const float OpenSpeed = 140f;
 
         Transform hinge;
+        GameObject exteriorCover;
         float angle, target;
         bool opening, opened;
 
@@ -24,18 +25,28 @@ namespace Ermo
         public bool IsOpening => opening;
         public bool IsOpen => opened;
         public Transform Hinge => hinge;
+        public Vector3 LayoutPosition { get; set; }
+        public ColdDoor RoomDoor { get; set; }
+        public void SetExteriorCover(GameObject cover) => exteriorCover = cover;
 
-        public string Prompt => Destination == Leads.NextPhase
-            ? (opening || opened ? null : "Aperte E para entrar")
-            : "Aperte E para sair";
+        public string Prompt => opening || opened
+            ? null
+            : (Destination == Leads.NextPhase ? "Aperte E para entrar" : "Aperte E para sair");
 
         public bool Use()
         {
             var market = AtacarejoWorld.Instance;
             if (market == null) return false;
-            if (Destination != Leads.NextPhase) return market.LoopToVestibule();
+            if (Destination != Leads.NextPhase)
+            {
+                if (opening || opened || market.Looping || market.Departing || PhaseTransition.Busy) return false;
+                if (hinge == null) return market.LoopToVestibule();
+                BeginOpen(market);
+                return true;
+            }
             if (opening || opened || !market.CanLeaveToNextPhase) return false;
-            if (!market.OpenStaffDoor()) return false;
+            if (!market.OpenStaffDoor(LayoutPosition)) return false;
+            if (RoomDoor != null) RoomDoor.CloseAndLock();
             if (hinge == null) { opened = true; return true; }
             BeginOpen(market);
             return true;
@@ -43,7 +54,7 @@ namespace Ermo
 
         // Replaces the whole-door prefab mesh by a static frame plus a hinged
         // leaf, keeping the root collider that the E raycast hits.
-        public void BuildHingedDoor()
+        public void BuildHingedDoor(float width = 1.6f)
         {
             var renderer = GetComponent<Renderer>();
             Material source = renderer != null ? renderer.sharedMaterial : null;
@@ -52,22 +63,28 @@ namespace Ermo
             Material leaf = Tint(source, new Color(.27f, .31f, .35f));
             Material metal = Tint(source, new Color(.62f, .65f, .67f));
 
-            Part("Marco superior", new Vector3(0f, 2.28f, 0f), new Vector3(.14f, .24f, 1.6f), frame);
-            Part("Marco esquerdo", new Vector3(0f, 1.2f, -.74f), new Vector3(.14f, 2.16f, .12f), frame);
-            Part("Marco direito", new Vector3(0f, 1.2f, .74f), new Vector3(.14f, 2.16f, .12f), frame);
+            float half = width * .5f;
+            float leafWidth = width - .26f;
+            float hingeZ = half - .12f;
+            Part("Marco superior", new Vector3(0f, 2.28f, 0f), new Vector3(.14f, .24f, width), frame);
+            Part("Marco esquerdo", new Vector3(0f, 1.2f, -(half - .06f)), new Vector3(.14f, 2.16f, .12f), frame);
+            Part("Marco direito", new Vector3(0f, 1.2f, half - .06f), new Vector3(.14f, 2.16f, .12f), frame);
 
-            hinge = new GameObject("Dobradiça — entrada de funcionários").transform;
+            hinge = new GameObject(Destination == Leads.NextPhase
+                ? "Dobradiça — entrada de funcionários"
+                : "Dobradiça — saída").transform;
             hinge.SetParent(transform, false);
-            hinge.localPosition = new Vector3(0f, 0f, .68f);
-            Part("Folha da entrada de funcionários", new Vector3(0f, 1.08f, -.68f),
-                new Vector3(.09f, 2.1f, 1.34f), leaf, hinge);
-            Part("Maçaneta da entrada de funcionários", new Vector3(.07f, 1.05f, -1.18f),
+            hinge.localPosition = new Vector3(0f, 0f, hingeZ);
+            Part(Destination == Leads.NextPhase ? "Folha da entrada de funcionários" : "Folha da saída",
+                new Vector3(0f, 1.08f, -hingeZ), new Vector3(.09f, 2.1f, leafWidth), leaf, hinge);
+            Part("Maçaneta", new Vector3(.07f, 1.05f, -width + .42f),
                 new Vector3(.04f, .035f, .12f), metal, hinge);
         }
 
         void BeginOpen(AtacarejoWorld market)
         {
             opening = true;
+            if (exteriorCover != null) exteriorCover.SetActive(false);
             var blocker = GetComponent<Collider>();
             if (blocker != null) blocker.enabled = false;
             Vector3 local = hinge.InverseTransformPoint(market.PlayerPosition);

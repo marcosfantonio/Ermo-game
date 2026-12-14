@@ -152,16 +152,16 @@ namespace Ermo
         {
             Vector3 p = world.LayoutPosition(walker.transform.position);
             var flat = new Vector2(p.x, p.z);
-            var coldDoor = new Vector2(AtacarejoLayout.ColdAisleX, AtacarejoLayout.ColdDoor.z);
+            var coldDoor = AtacarejoLayout.ColdProbePoint;
             var exitDoor = new Vector2(AtacarejoLayout.ExitDoor.x, AtacarejoLayout.ExitDoor.z);
             bool onJunction = Mathf.Abs(p.x - AtacarejoLayout.PathX) < 6f && p.z > 21f && p.z < 34f;
 
             if (!said[(int)Cue.Arrival] && Time.time - startedAt > 5f) Speak(Cue.Arrival);
             else if (!said[(int)Cue.Junction] && onJunction) Speak(Cue.Junction);
-            else if (!said[(int)Cue.Locker] && AtacarejoLayout.Locker.Contains(flat)) Speak(Cue.Locker);
-            else if (!said[(int)Cue.ColdInside] && AtacarejoLayout.ColdRoom.Contains(flat)) Speak(Cue.ColdInside);
-            else if (!said[(int)Cue.ColdNear] && Vector2.Distance(flat, coldDoor) < 13f) Speak(Cue.ColdNear);
-            else if (!said[(int)Cue.Exit] && Vector2.Distance(flat, exitDoor) < 9f) Speak(Cue.Exit);
+            else if (!said[(int)Cue.Locker] && AtacarejoLayout.InLocker(flat)) Speak(Cue.Locker);
+            else if (!said[(int)Cue.ColdInside] && AtacarejoLayout.InColdRoom(flat)) Speak(Cue.ColdInside);
+            else if (!said[(int)Cue.ColdNear] && AtacarejoLayout.NearRepeatedPoint(flat, coldDoor, 13f)) Speak(Cue.ColdNear);
+            else if (!said[(int)Cue.Exit] && AtacarejoLayout.NearRepeatedPoint(flat, exitDoor, 9f)) Speak(Cue.Exit);
             else if (Time.time - lastLost > 80f && Time.time - lastLine > 20f && RouteDistance(flat) > LostDistance)
             {
                 lastLost = Time.time;
@@ -211,7 +211,7 @@ namespace Ermo
         static float RouteDistance(Vector2 p)
         {
             float x = AtacarejoLayout.PathX, coldX = AtacarejoLayout.ColdAisleX, coldZ = AtacarejoLayout.ColdRouteZ;
-            float lane = AtacarejoLayout.LockerDoor.z;
+            float lane = AtacarejoLayout.LockerDoor.z + AtacarejoLayout.ColdFirstShift.z;
             float best = Segment(p, new Vector2(x, -12f), new Vector2(x, AtacarejoLayout.ExitDoor.z));
             best = Mathf.Min(best, Segment(p, new Vector2(x, coldZ), new Vector2(coldX, coldZ)));
             best = Mathf.Min(best, Segment(p, new Vector2(coldX, coldZ), new Vector2(coldX, lane)));

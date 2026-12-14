@@ -22,7 +22,8 @@ namespace Ermo
         const float GreenDoorHeight = 2.16f;
         const float GreenDoorOpenAngle = 105f;
         const float GreenDoorOpenSpeed = 150f;
-        const float PortalZ = .1f;
+        const float PortalZ = .16f;
+        const float CorridorStartZ = .1f;
         const float PortalHalfWidth = .8f;
         const float PortalHeight = 2.4f;
         const float LampStart = 1f;
@@ -31,8 +32,6 @@ namespace Ermo
         const float LampFade = .2f;
         const float HalfWidth = Width * .5f;
         const float WainscotHeight = 1f;
-        static readonly Vector3 LayoutAnchor =
-            new Vector3(AtacarejoLayout.NextDoor.x, 0f, AtacarejoLayout.NextDoor.z);
 
         struct Lamp
         {
@@ -63,18 +62,21 @@ namespace Ermo
         bool blackoutStarted;
         bool activated;
         bool inside;
+        Vector3 layoutAnchor;
 
+        public Vector3 LayoutAnchor => layoutAnchor;
         public bool BlackoutStarted => blackoutStarted;
         public bool LoadFinished => loadFinished;
         public bool Activated => activated;
         public bool GreenDoorOpening => greenOpening;
         public float PreloadProgress => load != null ? Mathf.Clamp01(load.progress / .9f) : 0f;
 
-        public void Build(AtacarejoWorld world, FirstPersonWalker player, PhaseDestination next)
+        public void Build(AtacarejoWorld world, FirstPersonWalker player, PhaseDestination next, Vector3 anchor)
         {
             walker = player;
             market = world;
             destination = next;
+            layoutAnchor = anchor;
             PlaceAtLayout();
             materials = CreateMaterials(world);
             BuildCorridor();
@@ -84,7 +86,7 @@ namespace Ermo
         void PlaceAtLayout()
         {
             if (market == null) return;
-            transform.position = market.LayoutToWorld(LayoutAnchor);
+            transform.position = market.LayoutToWorld(layoutAnchor);
             transform.rotation = Quaternion.Euler(0f, 90f, 0f);
         }
 
@@ -190,8 +192,12 @@ namespace Ermo
 
         void BuildCorridor()
         {
-            float span = Length + .24f;
-            float centerZ = Length * .5f;
+            // Everything starts at the market wall's east face so the school
+            // walls never poke through the locker/cold room walls.
+            float startZ = CorridorStartZ;
+            float endZ = Length + .12f;
+            float span = endZ - startZ;
+            float centerZ = (startZ + endZ) * .5f;
 
             // Floor sits 2 cm above the market slab so both never z-fight at
             // the doorway; the character controller steps that tiny lip.
@@ -207,7 +213,7 @@ namespace Ermo
                 Box("Parede superior", new Vector3(x, (Height + WainscotHeight) * .5f, centerZ),
                     new Vector3(.12f, Height - WainscotHeight, span), materials.wall);
                 Box("Rodapé", new Vector3(side * (HalfWidth - .015f), .07f, centerZ),
-                    new Vector3(.03f, .14f, Length), materials.baseboard, false);
+                    new Vector3(.03f, .14f, span), materials.baseboard, false);
             }
 
             BuildPortalWall();
@@ -281,10 +287,10 @@ namespace Ermo
         {
             const float tileWidth = 1.6f;
             const float tileLength = 2f;
-            int rows = Mathf.CeilToInt(Length / tileLength);
+            int rows = Mathf.CeilToInt((Length - CorridorStartZ) / tileLength);
             for (int row = 0; row < rows; row++)
             {
-                float z0 = row * tileLength;
+                float z0 = CorridorStartZ + row * tileLength;
                 float z1 = Mathf.Min(Length, z0 + tileLength);
                 float z = (z0 + z1) * .5f;
                 float depth = Mathf.Max(.1f, z1 - z0 - .02f);

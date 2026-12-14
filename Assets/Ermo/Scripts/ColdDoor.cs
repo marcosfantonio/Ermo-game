@@ -17,13 +17,15 @@ namespace Ermo
         Quaternion closedRotation;
         float angle, target;
         bool open;
+        bool locked;
 
         public bool IsOpen => open;
+        public bool IsLocked => locked;
         public float Angle => Mathf.Abs(angle);
         public Transform Hinge => hinge;
         // "a câmara" for room 13, "o frigorífico" for the locker behind it.
         public string Noun { get; set; } = "a câmara";
-        public string Prompt => (open ? "Aperte E para fechar " : "Aperte E para abrir ") + Noun;
+        public string Prompt => locked ? null : (open ? "Aperte E para fechar " : "Aperte E para abrir ") + Noun;
 
         void Awake()
         {
@@ -64,6 +66,7 @@ namespace Ermo
 
         public void Toggle(Vector3 from)
         {
+            if (locked) return;
             open = !open;
             if (open)
             {
@@ -75,6 +78,19 @@ namespace Ermo
             else target = 0f;
             var clip = open ? openClip : closeClip;
             if (clip != null) AudioSource.PlayClipAtPoint(clip, transform.position, .55f);
+        }
+
+        // Closes the leaf and refuses further interaction (used when the
+        // staff door behind room 13 is opened).
+        public void CloseAndLock()
+        {
+            if (locked) return;
+            bool wasOpen = open;
+            locked = true;
+            open = false;
+            target = 0f;
+            if (wasOpen && closeClip != null)
+                AudioSource.PlayClipAtPoint(closeClip, transform.position, .55f);
         }
 
         void Update()
