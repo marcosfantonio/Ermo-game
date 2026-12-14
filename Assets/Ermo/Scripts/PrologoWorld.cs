@@ -111,7 +111,6 @@ namespace Ermo
                 roadObject.transform.SetParent(transform, false);
                 Road = roadObject.AddComponent<PrologoRoad>();
                 Road.Build(Art, Signs, busExterior != null ? busExterior.transform : null, BusCenter, BusYaw);
-                if (Bus != null) Road.SetWheels(Bus.WheelPivots);
 
                 Physics.SyncTransforms();
                 Ready = true;
@@ -139,6 +138,31 @@ namespace Ermo
         public void HideStation() 
         {
             if (station != null) station.gameObject.SetActive(false);
+        }
+
+        public void HideEverything()
+        {
+            if (station != null) station.gameObject.SetActive(false);
+            if (busExterior != null) busExterior.SetActive(false);
+            if (Bus != null) Bus.SetVisible(false);
+            if (Road != null) Road.SetVisible(false);
+        }
+
+        // Acorda já sentado, com o ônibus andando e a mochila no corredor.
+        public void ShowBusOnRoad()
+        {
+            if (station != null) station.gameObject.SetActive(false);
+            if (busExterior != null) busExterior.SetActive(true);
+            if (Bus != null)
+            {
+                Bus.SetVisible(true);
+                Bus.ShowBackpack();
+            }
+            if (Road != null)
+            {
+                Road.SetVisible(true);
+                Road.SnapSpeed(16f);
+            }
         }
 
         // 0 = closed, 1 = fully open. The cutscene drives this while the

@@ -82,7 +82,7 @@ namespace Ermo
             street.Build();
 
             roadWorld = session.AddComponent<PrologoWorld>();
-            roadWorld.Initialize(runtimeSettings, false);
+            roadWorld.Initialize(runtimeSettings);
             if (!roadWorld.Ready)
             {
                 Debug.LogError("Despertar: ônibus/rodovia do prólogo falharam. " + roadWorld.LastError);

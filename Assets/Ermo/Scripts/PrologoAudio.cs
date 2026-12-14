@@ -23,7 +23,7 @@ namespace Ermo
         private readonly List<AudioClip> owned = new List<AudioClip>();
         private float master = .7f;
         private float engineTarget, roadTarget, driveLevel;
-        private bool muffled;
+        private bool muffled, stationAmbience = true;
         private Vector3 lastPosition;
         private float stepAccumulator;
         private bool stepLeft;
@@ -31,17 +31,19 @@ namespace Ermo
         public bool Muffled => muffled;
         public bool Breathing => breathing != null && breathing.isPlaying;
 
-        public void Initialize(FirstPersonWalker player, WorldSettings configuration, PrologoWorld station)
+        public void Initialize(FirstPersonWalker player, WorldSettings configuration, PrologoWorld station,
+            bool stationAmbience = true)
         {
             walker = player;
             settings = configuration;
             world = station;
+            this.stationAmbience = stationAmbience;
             master = Mathf.Clamp01(configuration != null ? configuration.audioVolume : .7f);
 
             BuildClips();
 
-            hum = Source("Zumbido do saguão", humClip, .10f);
-            crowd = Source("Pessoas ao fundo", crowdClip, .075f);
+            hum = Source("Zumbido do saguão", humClip, stationAmbience ? .10f : 0f);
+            crowd = Source("Pessoas ao fundo", crowdClip, stationAmbience ? .075f : 0f);
             engine = Source("Motor do ônibus", engineClip, 0f);
             road = Source("Pneus e vento", roadClip, 0f);
             rattle = Source("Ônibus tremendo", null, 0f);
@@ -50,8 +52,11 @@ namespace Ermo
             steps = Source("Passos no saguão", null, 1f);
             lastPosition = transform.position;
 
-            PlayOneShot(chimeClip, .18f);
-            PlayPA(0, .30f);
+            if (stationAmbience)
+            {
+                PlayOneShot(chimeClip, .18f);
+                PlayPA(0, .30f);
+            }
         }
 
         private AudioSource Source(string name, AudioClip clip, float volume)
@@ -92,13 +97,13 @@ namespace Ermo
         }
         public void PlayRustle() => PlayOneShot(glideClip, .20f);
 
-        public void StartEngine()
+        public void StartEngine(bool doorCue = true)
         {
             if (engine != null && !engine.isPlaying) engine.Play();
             if (road != null && !road.isPlaying) road.Play();
             engineTarget = .15f * master;
             roadTarget = 0f;
-            PlayDoor();
+            if (doorCue) PlayDoor();
         }
 
         public void PlayEngineStart() => PlayOneShot(engineStartClip, .9f);
@@ -243,8 +248,8 @@ namespace Ermo
             float speedNorm = Mathf.Clamp01(speed / 35f);
             engine.pitch = .80f + speedNorm * .25f + driveLevel * .75f;
             road.pitch = .82f + speedNorm * .28f + driveLevel * .75f;
-            if (hum != null) hum.volume = .10f * master;
-            if (crowd != null) crowd.volume = .075f * master;
+            if (hum != null) hum.volume = (stationAmbience ? .10f : 0f) * master;
+            if (crowd != null) crowd.volume = (stationAmbience ? .075f : 0f) * master;
             UpdateSteps();
         }
 

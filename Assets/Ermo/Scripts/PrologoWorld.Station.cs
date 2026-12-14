@@ -599,18 +599,8 @@ namespace Ermo
                 return;
             }
             busExterior.transform.SetPositionAndRotation(BusCenter, Quaternion.Euler(0f, BusYaw, 0f));
-            PrologoBusSkin.Apply(busExterior, Art);
-            var busTransform = busExterior.transform;
 
             busDoor = busExterior.GetComponentInChildren<BusDoor>();
-            var door = busDoor != null ? busDoor.Door : null;
-
-            SignTexture(busTransform, "Letreiro João Pessoa", "letreiro_transbrothers", "JOAO PESSOA 14:40",
-                new Vector3(0f, 2.55f, 5.52f), Vector3.forward, 1.25f,
-                new Color(.98f, .88f, .58f), new Color(.06f, .06f, .06f), true, 1.6f);
-            SignTexture(door != null ? door : busTransform, "Destino na porta", "destino_porta", "JOAO PESSOA\nTRANSBROTHERS 14:40",
-                new Vector3(1.74f, 1.9f, 4.2f), Vector3.right, .74f,
-                new Color(.96f, .88f, .60f), new Color(.05f, .05f, .05f), true, 1.4f);
 
             // Freestanding box sign beside the lane, facing the approach.
             var post = Anchor("Poste do box", laneFrame, new Vector3(-2.9f, 0f, 6.6f));

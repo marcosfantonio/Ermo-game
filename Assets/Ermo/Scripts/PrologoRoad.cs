@@ -21,13 +21,10 @@ namespace Ermo
         public Vector3 EndPoint => new Vector3(CorridorX, 0f, EndZ);
 
         private Transform busRoot;
-        private Transform[] wheels;
         private EstacaoAssets art;
         private Vector3 pathStart, bayEnd, curveP1, curveP2, curveEnd;
         private float curveLength, totalLength, distance, speed, targetSpeed;
         private bool braking;
-
-        public void SetWheels(Transform[] pivots) => wheels = pivots;
 
         public void Build(EstacaoAssets assets, RodoviariaSignage signs, Transform bus, Vector3 start, float startYaw)
         {
@@ -296,7 +293,18 @@ namespace Ermo
 
         // ---------------- driving ----------------
 
+        public void SetVisible(bool value)
+        {
+            gameObject.SetActive(value);
+        }
+
         public void SetSpeed(float metersPerSecond) => targetSpeed = Mathf.Max(0f, metersPerSecond);
+
+        // Já em movimento desde o primeiro frame visível (despertar final).
+        public void SnapSpeed(float metersPerSecond)
+        {
+            targetSpeed = speed = Mathf.Max(0f, metersPerSecond);
+        }
 
         // Abrupt stop used only by the crash at the end of the prologue.
         public void Brake()
@@ -341,12 +349,6 @@ namespace Ermo
                 targetSpeed = 0f;
             }
             ApplyPose();
-            if (wheels != null)
-            {
-                float spin = speed * dt / .48f * Mathf.Rad2Deg;
-                for (int i = 0; i < wheels.Length; i++)
-                    if (wheels[i] != null) wheels[i].Rotate(0f, spin, 0f, Space.Self);
-            }
         }
     }
 }

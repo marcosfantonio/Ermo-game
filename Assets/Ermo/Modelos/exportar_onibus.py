@@ -15,9 +15,9 @@
 # durante a cutscene de embarque. O vão da porta é aberto na lataria com um
 # boolean, senão a porta abriria sobre uma parede fechada.
 #
-# Materiais: o modelo original não tem materiais nomeados, só "Material.xxx".
-# Cada peça recebe um material com o nome que o jogo usa para achar a textura
-# (tex_<nome>.png) e que FixBusMaterials reconhece.
+# Materiais: o modelo já vem pré-texturizado no .blend (materiais TB_* com
+# suas cores/emissões). O script preserva esses materiais no OBJ/MTL em vez de
+# sobrescrevê-los. O objeto Asfalto é só cenário de apoio do .blend e fica de fora.
 
 import math
 import os
@@ -26,7 +26,9 @@ import bpy
 from mathutils import Matrix, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BLEND = os.path.join(HERE, "Onibus.blend")
+BLEND = os.path.join(HERE, "onibus.blend")
+if not os.path.exists(BLEND):
+    BLEND = os.path.join(HERE, "Onibus.blend")
 OUT = os.path.normpath(os.path.join(HERE, "..", "Resources", "Ermo", "Rodoviaria", "Modelos"))
 OBJ = os.path.normpath(os.path.join(OUT, "Onibus.obj"))
 DOOR_OBJ = os.path.normpath(os.path.join(OUT, "OnibusPorta.obj"))
@@ -37,49 +39,7 @@ PIVOT = os.path.normpath(os.path.join(OUT, "Onibus_porta.txt"))
 SCALE = .42          # o .blend está em ~2x; 0.42 deixa o ônibus com 10,5 m
 ROTATION_Z = -90.0   # frente na Unity +Z e porta no lado +X
 DOOR_NAME = "Porta"
-
-# Nome do material -> objetos. O resto vira carroceria.
-MATERIALS = {
-    "carroceria": ("Chassi", "Cube.001", "Cube.002", "stairs"),
-    "vidro": ("Janelas", "JanelaFrente"),
-    "porta": (DOOR_NAME,),
-    "metal": ("retrovisor", "retrovisor2"),
-    "pneu": ("roda_d_d", "roda_d_T", "roda_e_D", "roda_e_T"),
-    "emis_farol": ("farol_d", "farold esq"),
-    "emis_lanterna": ("lantera_d", "lantera_d2", "lantera_es", "lantera_es2"),
-}
-SEAT_PREFIX = "cadeira dupla"
-FALLBACK = "carroceria"
-
-# MTL: cor difusa e textura de cada material.
-MTL_DATA = {
-    "carroceria": ((1.0, 1.0, 1.0), "tex_carroceria.png"),
-    "vidro": ((1.0, 1.0, 1.0), "tex_vidro.png"),
-    "porta": ((1.0, 1.0, 1.0), "tex_porta.png"),
-    "metal": ((.55, .57, .60), None),
-    "pneu": ((1.0, 1.0, 1.0), "tex_pneu.png"),
-    "poltrona": ((1.0, 1.0, 1.0), "tex_poltrona.png"),
-    "emis_farol": ((1.0, .95, .70), None),
-    "emis_lanterna": ((.90, .10, .10), None),
-}
-
-
-def material_for(name):
-    for key, members in MATERIALS.items():
-        if name in members:
-            return key
-    if name.startswith(SEAT_PREFIX):
-        return "poltrona"
-    return FALLBACK
-
-
-def ensure_material(name):
-    material = bpy.data.materials.get(name)
-    if material is None:
-        material = bpy.data.materials.new(name)
-    material.use_nodes = False
-    material.diffuse_color = (*MTL_DATA[name][0], 1.0)
-    return material
+SKIP = {"Asfalto"}
 
 
 def world_bounds(obj):
@@ -144,6 +104,10 @@ def main():
         if obj.type in {"CAMERA", "LIGHT"}:
             bpy.data.objects.remove(obj, do_unlink=True)
 
+    for obj in list(bpy.data.objects):
+        if obj.name in SKIP:
+            bpy.data.objects.remove(obj, do_unlink=True)
+
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]
     if not meshes:
         raise SystemExit("sem malha: " + BLEND)
@@ -152,13 +116,6 @@ def main():
         raise SystemExit("sem a porta separada: " + DOOR_NAME)
 
     open_door_hole(door)
-
-    for obj in meshes:
-        if obj.data.users > 1:
-            obj.data = obj.data.copy()
-        material = ensure_material(material_for(obj.name))
-        obj.data.materials.clear()
-        obj.data.materials.append(material)
 
     # A carroceria é um objeto só; a porta sai separada para poder girar.
     body_parts = [o for o in meshes if o is not door]
@@ -210,7 +167,6 @@ def main():
     export_obj(door, DOOR_OBJ)
     patch_door_mtllib()
 
-    write_mtl()
     write_collider(low, high)
     write_pivot(hinge, offset, door_low, door_high)
     print("ONIBUS bbox x %.2f..%.2f  y %.2f..%.2f  z %.2f..%.2f" %
@@ -231,20 +187,6 @@ def patch_door_mtllib():
     companion = os.path.splitext(DOOR_OBJ)[0] + ".mtl"
     if os.path.exists(companion):
         os.remove(companion)
-
-
-def write_mtl():
-    lines = ["# Gerado por Assets/Ermo/Modelos/exportar_onibus.py", ""]
-    for name, (color, texture) in MTL_DATA.items():
-        lines.append("newmtl " + name)
-        lines.append("Kd %.3f %.3f %.3f" % color)
-        lines.append("Ka 0 0 0")
-        lines.append("Ks 0 0 0")
-        if texture:
-            lines.append("map_Kd " + texture)
-        lines.append("")
-    with open(MTL, "w", encoding="utf-8") as mtl:
-        mtl.write("\n".join(lines))
 
 
 def write_collider(low, high):

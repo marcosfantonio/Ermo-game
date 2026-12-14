@@ -354,7 +354,8 @@ namespace Ermo
                     var source = shared[i];
                     if (source == null) continue;
                     string name = source.name.Replace("Model ", "").Replace(" (Instance)", "");
-                    if (name != "body" && name != "carroceria" && name != "plastico") continue;
+                    if (name != "body" && name != "carroceria" && name != "plastico" &&
+                        name != "TB_Pintura") continue;
                     string key = "tint|" + name + "|" + tint;
                     if (!converted.TryGetValue(key, out var tinted))
                     {
@@ -390,15 +391,28 @@ namespace Ermo
                     Material replacement = null;
                     switch (name)
                     {
-                        case "tire": replacement = Rubber; break;
-                        case "metal": replacement = Metal; break;
-                        case "vidro": replacement = BusWindow; break;
+                        case "tire":
+                        case "TB_Pneu_Banda":
+                        case "TB_Pneu_Lateral": replacement = Rubber; break;
+                        case "metal":
+                        case "TB_Aro":
+                        case "TB_Cubo":
+                        case "TB_Espelho": replacement = Metal; break;
+                        case "vidro":
+                        case "TB_Vidro":
+                        case "TB_Parabrisa": replacement = BusWindow; break;
                         case "porta": replacement = BusDoorGlass; break;
-                        case "porta_frame": replacement = DarkPaint; break;
+                        case "porta_frame":
+                        case "TB_PlasticoPreto": replacement = DarkPaint; break;
                         case "porta_handle": replacement = DarkMetal; break;
-                        case "emis_letreiro": replacement = LightWarm; break;
-                        case "emis_farol": replacement = LightWarm; break;
-                        case "emis_lanterna": replacement = RedPaint; break;
+                        case "emis_letreiro":
+                        case "TB_Letreiro_LED": replacement = LightWarm; break;
+                        case "emis_farol":
+                        case "TB_Farol":
+                        case "TB_Luz_Interna": replacement = LightWarm; break;
+                        case "emis_lanterna":
+                        case "TB_Lanterna":
+                        case "TB_Pisca": replacement = RedPaint; break;
                     }
                     if (replacement == null) continue;
                     shared[i] = replacement;
