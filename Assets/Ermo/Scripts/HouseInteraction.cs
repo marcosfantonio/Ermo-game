@@ -39,7 +39,7 @@ namespace Ermo
                 };
             const float width = 280, height = 42;
             GUI.Box(new Rect((Screen.width - width) * .5f, Screen.height * .57f, width, height),
-                "Aperte E para interagir", prompt);
+                target.Prompt, prompt);
         }
     }
 }

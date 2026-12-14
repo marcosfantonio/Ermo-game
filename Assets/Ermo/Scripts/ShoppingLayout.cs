@@ -50,6 +50,9 @@ namespace Ermo
             public Vector3 upper;
             public float width;
             public Color accent;
+            // Both flights connect the same floors; the tread animation tells
+            // the rider which one is going down.
+            public bool down;
         }
 
         public readonly string seedText;
@@ -70,8 +73,9 @@ namespace Ermo
             seedText = string.IsNullOrWhiteSpace(requestedSeed) ? DefaultSeed : requestedSeed.Trim();
             seed = Hash(seedText);
 
-            // Two criss-crossing escalators. Their landings meet the upper slabs at the
-            // atrium edge and the ground floor inside the open atrium.
+            // A parallel pair, side by side: both flights run east ground to
+            // west upper, one carrying up and the other down. Their landings
+            // meet the upper slab at the atrium edge.
             escalators.Add(new Escalator
             {
                 lower = new Vector3(9.6f, GroundY, -3f),
@@ -81,10 +85,11 @@ namespace Ermo
             });
             escalators.Add(new Escalator
             {
-                lower = new Vector3(-9.6f, GroundY, 3f),
-                upper = new Vector3(AtriumHalfX, UpperY, 3f),
+                lower = new Vector3(9.6f, GroundY, 3f),
+                upper = new Vector3(-AtriumHalfX, UpperY, 3f),
                 width = 1.65f,
-                accent = new Color(1f, .30f, .78f)
+                accent = new Color(1f, .30f, .78f),
+                down = true
             });
 
             BuildStores();

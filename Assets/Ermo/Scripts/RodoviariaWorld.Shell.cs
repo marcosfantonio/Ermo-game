@@ -248,8 +248,12 @@ namespace Ermo
                     new Vector3(72f, RoofHeight(72f) - .05f, z), .035f, Art.DarkMetal);
             }
 
-            BuildGable(HallSouth - .55f, ySide, yRidge, "South");
-            BuildGable(HallNorth + .55f, ySide, yRidge, "North");
+            // The gables must overlap the roof edge: placed half a metre
+            // outside it, the seam left a slot that let the low sun into the
+            // nave as a bright stripe. Centering them just .1 m outside keeps
+            // the .55 m thick gable engaged with both the roof and the wall.
+            BuildGable(HallSouth - .1f, ySide, yRidge, "South");
+            BuildGable(HallNorth + .1f, ySide, yRidge, "North");
 
             // High clerestory windows in both gables; fog and sky pass through.
             geo.Box("South clerestory", new Vector3(0f, 22.4f, HallSouth + .02f), new Vector3(92f, 1.4f, .10f), Art.Glass, false, false);

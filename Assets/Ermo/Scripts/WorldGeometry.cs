@@ -817,7 +817,9 @@ namespace Ermo
                 float height = Range(rng,4.4f,7.8f);
                 float radius = Range(rng,.17f,.29f);
                 Vector3 ground = new Vector3(x,sampler.MeshHeight(x,z)-.18f,z)-root.position;
-                Vector3 top = ground+Vector3.up*height+new Vector3(Range(rng,-.5f,.5f),0,Range(rng,-.5f,.5f));
+                // Keep the trunk nearly upright and grow the canopy around its
+                // top so the crown never floats beside the trunk.
+                Vector3 top = ground+Vector3.up*height+new Vector3(Range(rng,-.15f,.15f),0,Range(rng,-.15f,.15f));
                 Trunk(trunks,ground,top,radius,radius*.42f,Color.white);
                 // The leaf texture already carries the greens; keep the tint near white so it
                 // only varies the canopy from tree to tree instead of darkening it.
@@ -828,7 +830,8 @@ namespace Ermo
                 for (int blob = 0; blob < blobs; blob++)
                 {
                     float y = height*(.60f+blob*.15f);
-                    Vector3 center = ground+Vector3.up*y+new Vector3(Range(rng,-.9f,.9f),0,Range(rng,-.9f,.9f));
+                    Vector3 axis = new Vector3(top.x,ground.y+y,top.z);
+                    Vector3 center = axis+new Vector3(Range(rng,-.30f,.30f),0,Range(rng,-.30f,.30f));
                     Blob(leaves,center,Range(rng,height*.21f,height*.31f),canopy);
                 }
             }

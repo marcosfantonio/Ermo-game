@@ -340,7 +340,7 @@ namespace Ermo
         public bool InAttraction(Vector2 p, float radius)
         {
             if (raisedGarden && p.x > -42-radius && p.x < 12+radius && p.y > -70-radius && p.y < -48+radius) return true;
-            if (slidePool >= 0 && p.x > 18-radius && p.x < 73+radius && p.y > -49-radius && p.y < 29+radius) return true;
+            if (slidePool >= 0 && p.x > 10-radius && p.x < 80+radius && p.y > -55-radius && p.y < 35+radius) return true;
             foreach (Vector2 kiosk in kiosks) if (Vector2.Distance(p,kiosk) < radius+7.5f) return true;
             return false;
         }

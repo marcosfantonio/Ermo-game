@@ -537,7 +537,7 @@ namespace Ermo
                 case Kind.PortaPalete: hx = 0.55f; hz = 1.1f; break;
                 case Kind.Ilha: hx = 0.5f; hz = 1f; break;
                 case Kind.Freezer: hx = 0.375f; hz = 0.6f; break;
-                case Kind.CaixaAtendimento: hx = 0.4f; hz = 0.8f; break;
+                case Kind.CaixaAtendimento: hx = 0.65f; hz = 1.15f; break;
                 case Kind.Parede: hx = 0.1f; hz = 2f; break;
                 case Kind.PortaCamara: case Kind.PortaFrigorifico: hx = 0.1f; hz = 0.8f; break;
                 case Kind.PortaFundo: hx = 0.06f; hz = 0.8f; break;

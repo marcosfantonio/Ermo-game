@@ -21,13 +21,13 @@ namespace Ermo.Editor
             if (SessionState.GetBool(Key, false)) EditorApplication.update += Tick;
         }
 
-        [MenuItem("Ermo/Debug/Ir para a Porta da Sala de Cinema Anômala (F8)")]
+        [MenuItem("Ermo/Debug/Ir para a Porta da Sala de Cinema Anômala")]
         public static void DebugEnterAnomalousCinema()
         {
             var world = ShoppingWorld.Instance;
             if (!Application.isPlaying || world == null || world.Corridor == null || !world.Corridor.Ready)
             {
-                Debug.LogWarning("ERMO SHOPPING: inicie o Play para usar o atalho da porta anômala (ou pressione F8).");
+                Debug.LogWarning("ERMO SHOPPING: inicie o Play e digite 'cinema' para usar o atalho da porta anômala.");
                 return;
             }
             world.DebugEnterAnomalousCinema();
@@ -55,8 +55,10 @@ namespace Ermo.Editor
             }
             Require(ground == 8 && upper == 8, "Shopping must have eight stores per floor.");
             Require(baseline.escalators.Count == 2, "Shopping needs two escalators.");
-            Require(baseline.escalators[0].upper.x < 0f && baseline.escalators[1].upper.x > 0f,
-                "Escalators must criss-cross the atrium.");
+            Require(baseline.escalators[0].upper.x < 0f && baseline.escalators[1].upper.x < 0f &&
+                Mathf.Abs(baseline.escalators[0].lower.x - baseline.escalators[1].lower.x) < .01f &&
+                baseline.escalators[0].down != baseline.escalators[1].down,
+                "Escalators must be a parallel pair, one up and one down.");
             Require(Vector3.Distance(baseline.spawn, ShoppingLayout.DefaultSpawn) < .001f,
                 "Spawn moved away from the south concourse.");
 
@@ -184,7 +186,7 @@ namespace Ermo.Editor
                 if (scene.path == ScenePath) listed = scene.enabled;
             Require(listed, "Shopping.unity is not enabled in the build settings.");
             Require(File.Exists(ScenePath), "Shopping.unity is missing.");
-            Debug.Log("ERMO SHOPPING LAYOUT PASSED: 16 deterministic storefronts, two criss-crossing escalators, mall shaders and build settings.");
+            Debug.Log("ERMO SHOPPING LAYOUT PASSED: 16 deterministic storefronts, one up / one down parallel escalators, mall shaders and build settings.");
         }
 
         // Batch entry point: rebuilds the scene, then runs the play-mode physics,

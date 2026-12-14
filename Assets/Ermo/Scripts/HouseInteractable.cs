@@ -12,6 +12,8 @@ namespace Ermo
         private bool isDoor;
         private bool isOpen;
 
+        public string Prompt => isOpen ? "Aperte E para fechar" : "Aperte E para abrir";
+
         public float OpeningFraction
         {
             get

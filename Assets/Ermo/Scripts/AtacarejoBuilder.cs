@@ -85,6 +85,11 @@ namespace Ermo
             go.transform.localScale = scale;
             switch (item.Kind)
             {
+                case AtacarejoLayout.Kind.CaixaAtendimento:
+                    // The imported counter reads as a toy checkout at 1:1; a
+                    // real register counter is wider and deeper.
+                    go.transform.localScale = new Vector3(1.6f, 1.15f, 1.45f);
+                    break;
                 case AtacarejoLayout.Kind.Luminaria:
                     Lamp(go, (AtacarejoLayout.Lamp)item.Variant);
                     break;
