@@ -880,7 +880,7 @@ namespace Ermo
                     float cactusScale = Mathf.Lerp(.62f,1f,Mathf.InverseLerp(5.589f,9.234f,height));
                     var cactus = MandacaruCactus.Create(root, ground, cactusScale, cactiYaw,
                         palette.mandacaruBark, palette.mandacaruBody, palette.mandacaruSpine,
-                        palette.mandacaruFlower, palette.mandacaruFruit, true, true);
+                        palette.mandacaruFlower, palette.mandacaruFruit, false, true);
                     if (cactus != null)
                     {
                         for (int blob = 0; blob < blobs; blob++)
@@ -894,7 +894,7 @@ namespace Ermo
                 {
                     float yaw = Mathf.Repeat((tint-.82f)*2000f,360f);
                     var created = AlgarobaTree.Create(root, ground, height/4.86f, yaw,
-                        palette.algarobaBark, palette.algarobaLeaf, palette.algarobaPod, true, true);
+                        palette.algarobaBark, palette.algarobaLeaf, palette.algarobaPod, false, true);
                     if (created != null)
                     {
                         for (int blob = 0; blob < blobs; blob++)

@@ -339,6 +339,11 @@ namespace Ermo
                 float z = Mathf.Lerp(zStart, zEnd, v);
                 var position = new Vector3(x, -.15f, z);
 
+                // A non-finite sample would leave the model at the parent's
+                // origin, planting a tree in the middle of the terminal.
+                if (float.IsNaN(position.x) || float.IsInfinity(position.x) ||
+                    float.IsNaN(position.z) || float.IsInfinity(position.z)) continue;
+
                 // Never let vegetation intrude on the terminal footprint.
                 if (Mathf.Abs(position.x) < 46f && position.z < 205f) continue;
 
@@ -365,7 +370,10 @@ namespace Ermo
         private static float Hash(int a, int b)
         {
             float value = Mathf.Sin(a * 127.1f + b * 311.7f) * 43758.5453f;
-            return value - Mathf.Floor(value);
+            // Mathf.Floor can round a large negative product up, leaving a
+            // small negative fraction; Mathf.Pow of that is NaN and the tree
+            // would stay at the parent's origin instead of being placed.
+            return Mathf.Repeat(value, 1f);
         }
 
         public static GameObject CreateCactus(Transform parent, EstacaoAssets art, Vector3 localPosition,

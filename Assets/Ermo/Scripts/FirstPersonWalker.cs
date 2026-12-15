@@ -61,7 +61,7 @@ namespace Ermo
             var cameraObject = new GameObject("Eye"); cameraObject.tag = "MainCamera";
             cameraObject.transform.SetParent(motion.transform, false);
             View = cameraObject.AddComponent<Camera>(); View.fieldOfView = settings.fieldOfView;
-            View.nearClipPlane = .07f; View.farClipPlane = settings.chunkSize * settings.viewDistance;
+            View.nearClipPlane = .07f; View.farClipPlane = CameraFarClip;
             cameraObject.AddComponent<AudioListener>();
             var phaseHotkeys = gameObject.AddComponent<PhaseHotkeys>();
             phaseHotkeys.Initialize(this);
@@ -76,11 +76,26 @@ namespace Ermo
             LockCursor(true);
         }
 
+        // Never draw past the point where the linear fog is already opaque:
+        // the prologue corridor is 1.7 km long, but its fog closes at ~20% of
+        // the view range (384 m). Exponential worlds keep the full range
+        // because their fog never reaches full opacity.
+        private float CameraFarClip
+        {
+            get
+            {
+                if (settings == null) return 500f;
+                float range = settings.chunkSize*settings.viewDistance;
+                if (settings.fogStyle == FogStyle.ExponentialDistance) return range;
+                return Mathf.Clamp(range*settings.fogFullFraction+40f, 80f, range);
+            }
+        }
+
         // The graphics presets can change the view distance at runtime.
         public void RefreshViewDistance()
         {
             if (View == null || settings == null) return;
-            View.farClipPlane = settings.chunkSize * settings.viewDistance;
+            View.farClipPlane = CameraFarClip;
         }
 
         public static void LockCursor(bool locked)
