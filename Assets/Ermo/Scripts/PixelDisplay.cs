@@ -28,6 +28,10 @@ namespace Ermo
         private bool lastPixelGrid;
         private bool lastPixelatedUpscale;
         private bool lastFourThree;
+        // Lets a self-contained scene (the flooded freezer arrival) drive the
+        // submerged lens grade without a WaterPassage component.
+        private float externalImmersion = -1f;
+        public void SetExternalImmersion(float value) => externalImmersion = Mathf.Clamp01(value);
         private bool FourThree => settings.captureFourThree && settings.foundFootage && !settings.legacyVhs && !settings.pixelGrid;
         private int lastRenderHeight;
         public void Initialize(Camera camera, WorldSettings worldSettings, Shader shader, Camera outputCamera = null)
@@ -118,8 +122,11 @@ namespace Ermo
             effect.SetFloat("_ChromaSubsampling",profile.chromaSubsampling);
             effect.SetFloat("_TemporalLoss",ReducedMotion ? 0 : profile.temporalDetailLoss);
             effect.SetFloat("_CameraMotion",CameraSimulation.CameraMotion);
-            effect.SetFloat("_WaterImmersion",waterPassage != null ? waterPassage.Immersion : 0);
-            var waterEffects = waterPassage != null ? waterPassage.Effects : null;
+            float immersion = waterPassage != null ? waterPassage.Immersion : 0f;
+            if (externalImmersion >= 0f) immersion = externalImmersion;
+            effect.SetFloat("_WaterImmersion",immersion);
+            var waterEffects = waterPassage != null ? waterPassage.Effects
+                : GetComponentInParent<WaterImmersionEffects>();
             effect.SetFloat("_WaterWetness",waterEffects != null ? waterEffects.Wetness : 0);
             effect.SetFloat("_WaterEffectTime",waterEffects != null ? waterEffects.EffectTime : 0);
             effect.SetFloat("_WaterSplash",waterEffects != null ? waterEffects.Splash : 0);

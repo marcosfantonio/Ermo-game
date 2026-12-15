@@ -55,6 +55,108 @@ namespace Ermo
             else AtacarejoLights.Register(wash, wash.intensity, null, Color.black, AtacarejoLights.Flicker.Sick);
         }
 
+        // Open, unpowered butcher/freezer hall in front of the cold room:
+        // red back wall split around the cross aisle, a big yellow AÇOUGUE
+        // board, dead overhead tubes and a few low cold-blue fill lights so
+        // the freezer islands and the glass-door wall stay readable.
+        public void BuildFrigorificoHall()
+        {
+            if (cube == null) cube = Primitive(PrimitiveType.Cube);
+            var red = Paint(null, new Color(.30f, .055f, .045f), .25f);
+            var deadMetal = Paint(null, new Color(.14f, .17f, .20f), .35f);
+            var deadTube = Paint(null, new Color(.055f, .065f, .075f), .15f);
+            var yellowBoard = Paint(null, new Color(.62f, .44f, .07f), .22f, new Color(.20f, .13f, .02f));
+            var redInk = Paint(null, new Color(.45f, .06f, .03f), .2f, new Color(.55f, .07f, .035f));
+            var blueBoard = Paint(null, new Color(.055f, .10f, .16f), .25f, new Color(.012f, .03f, .05f));
+            var coldInk = Paint(null, new Color(.62f, .76f, .86f), .2f, new Color(.34f, .50f, .66f));
+
+            // Feature wall with the cross aisle (z 30..34) left open.
+            SolidPiece("Parede do frigorífico norte", cube, red,
+                new Vector3(84.2f, 5f, 27f), Vector3.zero, new Vector3(.28f, 10f, 6f));
+            SolidPiece("Parede do frigorífico sul", cube, red,
+                new Vector3(84.2f, 5f, 38.75f), Vector3.zero, new Vector3(.28f, 10f, 9.5f));
+
+            HallSign("FRIGORÍFICO", new Vector3(84.39f, 8.05f, 36.2f), 5.2f, blueBoard, coldInk, 2);
+            HallSign("AÇOUGUE", new Vector3(84.39f, 6.1f, 36.2f), 6.2f, yellowBoard, redInk, 1);
+
+            // Rows of dead tubes hanging high over the hall, as in the photo.
+            float[] tubeX = { 87f, 91f, 95f, 99f };
+            foreach (float x in tubeX)
+            {
+                Piece("Luminária apagada do frigorífico", cube, deadMetal,
+                    new Vector3(x, 8.72f, 34.25f), Vector3.zero, new Vector3(.16f, .10f, 17.4f));
+                Piece("Tubo apagado do frigorífico", cube, deadTube,
+                    new Vector3(x, 8.63f, 34.25f), Vector3.zero, new Vector3(.065f, .045f, 16.6f));
+                for (int side = -1; side <= 1; side += 2)
+                    Piece("Cabo da luminária do frigorífico", cube, deadMetal,
+                        new Vector3(x, 9.32f, 34.25f + side * 7.6f), Vector3.zero, new Vector3(.025f, 1.2f, .025f));
+            }
+
+            // Low cold fill. No white ceiling light: just enough blue-grey
+            // spill to read the islands, the wall and the glass freezer doors.
+            Vector3[] fills =
+            {
+                new Vector3(87.6f, 6.8f, 27.8f), new Vector3(95.2f, 6.8f, 27.8f),
+                new Vector3(87.6f, 6.8f, 39.8f), new Vector3(95.2f, 6.8f, 39.8f)
+            };
+            foreach (Vector3 at in fills)
+            {
+                var go = new GameObject("Luz fria do frigorífico");
+                go.transform.SetParent(root, false);
+                go.transform.localPosition = at - origin;
+                var light = go.AddComponent<Light>();
+                light.type = LightType.Point;
+                light.color = new Color(.48f, .66f, .88f);
+                light.intensity = 3.2f;
+                light.range = 19f;
+                light.shadows = LightShadows.None;
+                AtacarejoLights.Register(light, light.intensity, null, Color.black, AtacarejoLights.Flicker.Gentle);
+            }
+            var signLightObject = new GameObject("Luz fria do letreiro");
+            signLightObject.transform.SetParent(root, false);
+            signLightObject.transform.localPosition = new Vector3(86f, 7.2f, 36.2f) - origin;
+            var signLight = signLightObject.AddComponent<Light>();
+            signLight.type = LightType.Point;
+            signLight.color = new Color(.60f, .68f, .82f);
+            signLight.intensity = 2.6f;
+            signLight.range = 11f;
+            signLight.shadows = LightShadows.None;
+            AtacarejoLights.Register(signLight, signLight.intensity, null, Color.black, AtacarejoLights.Flicker.Gentle);
+        }
+
+        void HallSign(string text, Vector3 layout, float width, Material board, Material ink, int face)
+        {
+            // Real Arial lettering; the blocky pixel letters are only a
+            // fallback if the built-in font is unavailable.
+            Mesh mesh = ArialSign.Build(text, width - .5f);
+            Material labelMaterial = ink;
+            float height;
+            if (mesh != null)
+            {
+                height = mesh.bounds.size.y + .42f;
+                labelMaterial = ArialSign.Ink(ink);
+            }
+            else
+            {
+                int columns = PixelLetters.Columns(text, face);
+                float pixel = (width - .24f) / columns;
+                mesh = LabelMesh(text, pixel, face);
+                height = PixelLetters.Rows * pixel + .34f;
+            }
+            Piece("Placa " + text, cube, board, layout, new Vector3(0f, -90f, 0f),
+                new Vector3(width, height, .08f));
+            var label = Piece("Letreiro " + text, mesh, labelMaterial,
+                layout + new Vector3(.055f, 0f, 0f), new Vector3(0f, -90f, 0f), Vector3.one);
+            label.name = "Letreiro " + text;
+        }
+
+        GameObject SolidPiece(string name, Mesh mesh, Material material, Vector3 layout, Vector3 euler, Vector3 scale)
+        {
+            var go = Piece(name, mesh, material, layout, euler, scale);
+            go.AddComponent<BoxCollider>();
+            return go;
+        }
+
         static Mesh cube, cylinder, capsule, sphere;
         static Material blood, meat, fat, bone, rail, bulb, letters;
         static Material metal, paper, handle, cardboard, display;
@@ -63,11 +165,11 @@ namespace Ermo
         // so streaming never leaks one per rebuild.
         static readonly Dictionary<string, Mesh> labelMeshes = new Dictionary<string, Mesh>();
 
-        static Mesh LabelMesh(string text, float pixel)
+        static Mesh LabelMesh(string text, float pixel, int face = 0)
         {
-            string key = text + "|" + pixel.ToString("0.000");
+            string key = text + "|" + pixel.ToString("0.000") + "|" + face;
             if (labelMeshes.TryGetValue(key, out var mesh) && mesh != null) return mesh;
-            mesh = PixelLetters.Build(text, pixel);
+            mesh = PixelLetters.Build(text, pixel, 2f, face);
             labelMeshes[key] = mesh;
             return mesh;
         }
@@ -166,7 +268,13 @@ namespace Ermo
                 ? layout.ExitDoorWorld.z - 5f
                 : layout.Sector.y * AtacarejoLayout.SectorSize;
             for (int n = nMin; n <= nMax; n++)
-                BuildBanner(layout, n, n * AtacarejoLayout.AislePitch + 3.95f, z);
+            {
+                float x = n * AtacarejoLayout.AislePitch + 3.95f;
+                var spot = new Vector2(x, z);
+                if (AtacarejoLayout.InFrigorificoHall(spot)) continue;
+                if (FreezerArrival.DreamRoomActive && AtacarejoLayout.InFrigorificoDarkRoom(spot)) continue;
+                BuildBanner(layout, n, x, z);
+            }
         }
 
         void BuildBanner(AtacarejoLayout layout, int aisle, float x, float z)
@@ -187,9 +295,23 @@ namespace Ermo
                 : ((aisle % 4) + 4) % 4 == 2 ? banner2 : banner3;
             const float width = 2.6f;
             const float y = 4.6f;
-            int columns = PixelLetters.Columns(text);
-            float pixel = (width - .25f) / columns;
-            float height = (PixelLetters.Rows + .8f) * pixel + .18f;
+            letters = Paint(letters, new Color(.96f, .95f, .90f), .2f, new Color(.9f, .88f, .82f));
+            // Real Arial lettering; the blocky pixel letters are the fallback.
+            Mesh label = ArialSign.Build(text, width - .35f);
+            Material labelMaterial = letters;
+            float height;
+            if (label != null)
+            {
+                height = label.bounds.size.y + .18f;
+                labelMaterial = ArialSign.Ink(letters);
+            }
+            else
+            {
+                int columns = PixelLetters.Columns(text);
+                float pixel = (width - .25f) / columns;
+                height = (PixelLetters.Rows + .8f) * pixel + .18f;
+                label = LabelMesh(text, pixel);
+            }
             Piece("Faixa " + text, cube, board, new Vector3(x, y, z), Vector3.zero, new Vector3(width, height, .04f));
             float top = y + height * .5f;
             float ceiling = AtacarejoLayout.CeilingHeight;
@@ -197,10 +319,9 @@ namespace Ermo
                 Piece("Cabo da faixa", cube, metal,
                     new Vector3(x + side * (width * .5f - .08f), (top + ceiling) * .5f, z), Vector3.zero,
                     new Vector3(.015f, ceiling - top, .015f));
-            letters = Paint(letters, new Color(.96f, .95f, .90f), .2f, new Color(.9f, .88f, .82f));
-            var front = Piece("Letreiro", LabelMesh(text, pixel), letters, new Vector3(x, y, z - .025f), Vector3.zero, Vector3.one);
+            var front = Piece("Letreiro", label, labelMaterial, new Vector3(x, y, z - .025f), Vector3.zero, Vector3.one);
             front.name = "Letreiro " + text;
-            var backside = Piece("Letreiro verso", LabelMesh(text, pixel), letters, new Vector3(x, y, z + .025f), new Vector3(0f, 180f, 0f), Vector3.one);
+            var backside = Piece("Letreiro verso", label, labelMaterial, new Vector3(x, y, z + .025f), new Vector3(0f, 180f, 0f), Vector3.one);
             backside.name = "Letreiro verso " + text;
         }
 
@@ -242,6 +363,8 @@ namespace Ermo
                 z = sectorOrigin.z + (float)(random.NextDouble() * 26.0 - 13.0);
                 var point = new Vector2(x, z);
                 if (OnRoute(point)) continue;
+                if (AtacarejoLayout.InFrigorificoHall(point)) continue;
+                if (FreezerArrival.DreamRoomActive && AtacarejoLayout.InFrigorificoDarkRoom(point)) continue;
                 if (AtacarejoLayout.InColdRoomOrLocker(point)) continue;
                 if (layout.Clearance(point) < clearance) continue;
                 return true;
@@ -386,17 +509,29 @@ namespace Ermo
         void SplashSide(System.Random random, float x, float y, float z, float facing, float size) =>
             Spatter(random, new Vector3(x, y, z), new Vector3(0f, 0f, facing), size);
 
-        // A plate with blocky letters (PixelLetters), facing -X: read from
-        // the cold room side, walking toward +X.
+        // A plate facing -X: read from the cold room side, walking toward +X.
+        // Real Arial lettering, with the blocky pixel letters as fallback.
         void Sign(string text, Vector3 layout, float width, Color back, Transform attach = null)
         {
-            int columns = PixelLetters.Columns(text);
-            int lines = text.Split('\n').Length;
-            float pixel = (width - .12f) / columns;
-            float height = (lines * PixelLetters.Rows + (lines - 1) * 2f) * pixel + .1f;
-            var plate = Piece("Placa " + text, cube, Paint(null, back, .2f), layout, new Vector3(0f, 90f, 0f), new Vector3(width, height, .02f));
             letters = Paint(letters, new Color(.93f, .91f, .86f), .2f, new Color(.95f, .93f, .88f));
-            var label = Piece("Letreiro", LabelMesh(text, pixel), letters, layout + new Vector3(-.012f, 0f, 0f),
+            Mesh mesh = ArialSign.Build(text, width - .1f);
+            Material labelMaterial = letters;
+            float height;
+            if (mesh != null)
+            {
+                height = mesh.bounds.size.y + .1f;
+                labelMaterial = ArialSign.Ink(letters);
+            }
+            else
+            {
+                int columns = PixelLetters.Columns(text);
+                int lines = text.Split('\n').Length;
+                float pixel = (width - .12f) / columns;
+                height = (lines * PixelLetters.Rows + (lines - 1) * 2f) * pixel + .1f;
+                mesh = LabelMesh(text, pixel);
+            }
+            var plate = Piece("Placa " + text, cube, Paint(null, back, .2f), layout, new Vector3(0f, 90f, 0f), new Vector3(width, height, .02f));
+            var label = Piece("Letreiro", mesh, labelMaterial, layout + new Vector3(-.012f, 0f, 0f),
                 new Vector3(0f, 90f, 0f), Vector3.one);
             label.name = "Letreiro " + text.Replace('\n', ' ');
             if (attach == null) return;

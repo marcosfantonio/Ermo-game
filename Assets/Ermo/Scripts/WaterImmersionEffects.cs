@@ -109,6 +109,16 @@ namespace Ermo
             events.PlayOneShot(waterStep,running ? .34f : .25f);
         }
 
+        // Called when the player leaves the flooded room without taking another
+        // step, so the loop does not keep playing under the dry market floor.
+        public void StopWaterWalking()
+        {
+            walkTimer = 0f;
+            if (waterWalk == null) return;
+            waterWalk.volume = 0f;
+            if (waterWalk.isPlaying) waterWalk.Stop();
+        }
+
         public void PlayLadderStep()
         {
             if (events == null || paused || ladderStep == null || Volume <= 0) return;

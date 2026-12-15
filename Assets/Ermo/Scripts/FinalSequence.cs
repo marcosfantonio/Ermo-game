@@ -10,7 +10,7 @@ namespace Ermo
     {
         private enum Stage { Waking, Walking, Collapsing, BusWake, Ending, Done }
 
-        public float totalDistance = 200f;
+        public float totalDistance = 100f;
 
         private FirstPersonWalker walker;
         private FinalStreetWorld street;
@@ -126,7 +126,7 @@ namespace Ermo
             fatigue = Mathf.Clamp01(walked / Mathf.Max(1f, totalDistance));
 
             // 3,3 m/s é o passo padrão do walker. O multiplicador cai de ~1,7 m/s
-            // para ~0,75 m/s: os 200 m ficam em torno de 2 minutos e meio.
+            // para ~0,75 m/s: os 100 m ficam em torno de 1 minuto e 20 s.
             float scale;
             if (fatigue < .35f) scale = Mathf.Lerp(.52f, .44f, fatigue / .35f);
             else if (fatigue < .75f) scale = Mathf.Lerp(.44f, .33f, (fatigue - .35f) / .4f);
