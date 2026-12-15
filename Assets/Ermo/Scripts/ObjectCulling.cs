@@ -12,7 +12,10 @@ namespace Ermo
     public sealed class ObjectCulling : MonoBehaviour
     {
         private const float CellSize = 24f;
-        private const float RescanInterval = .5f;
+        // Streamed worlds ask for a rescan when a sector changes; periodic
+        // rescans are only a safety net for gameplay-spawned renderers.
+        private const float RescanInterval = 2f;
+        private const float MinRequestedRescanSpacing = .75f;
         private const float NearSafetyRadius = 32f;
         private const float FrustumPadding = 2f;
 
@@ -53,6 +56,7 @@ namespace Ermo
         private readonly Plane[] planes = new Plane[6];
         private readonly RaycastHit[] hits = new RaycastHit[16];
         private float nextRescan;
+        private float lastRescan;
         private float nextOcclusionTick;
         private Vector3 lastPosition;
         private Quaternion lastRotation;
@@ -76,6 +80,7 @@ namespace Ermo
             if (viewer == null && view != null) viewer = view.transform.root;
             hasViewState = false;
             nextRescan = 0f;
+            lastRescan = -999f;
             nextOcclusionTick = 0f;
         }
 
@@ -83,9 +88,12 @@ namespace Ermo
         {
             if (view == null) return;
             float now = Time.unscaledTime;
-            if (rescanRequested || now >= nextRescan)
+            bool periodic = now >= nextRescan;
+            bool requested = rescanRequested && now-lastRescan >= MinRequestedRescanSpacing;
+            if (periodic || requested)
             {
                 rescanRequested = false;
+                lastRescan = now;
                 nextRescan = now + Mathf.Max(RescanInterval, RendererCount * .00005f);
                 RebuildGroups();
                 hasViewState = false;

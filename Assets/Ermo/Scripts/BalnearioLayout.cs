@@ -66,8 +66,10 @@ namespace Ermo
         public readonly float slideOpenAt;
         public readonly float slideScale = 1f;
         public readonly bool slideSpecial;
-        public const float SpecialSlideDistance = 210f;
-        public const float SpecialSlideChance = .22f;
+        public const float SpecialSlideDistance = PassageChance.MinimumDistance;
+        public const float SpecialSlideChance = PassageChance.BaseChance;
+        // A slide sector occurs on average once every four 160 m sectors.
+        public const float SpecialSlideSpacing = 640f;
         private readonly System.Random random;
         private readonly int worldHash;
         public bool IsArrival => coordinate == Vector2Int.zero;
@@ -206,9 +208,8 @@ namespace Ermo
         {
             if (slidePool < 0 || IsArrival) return false;
             Vector2 point = new Vector2(coordinate.x*SectorSize+tower.x,coordinate.y*SectorSize+tower.y);
-            if (point.magnitude < SpecialSlideDistance) return false;
             uint roll = (uint)Hash(worldHash+"/toboga-especial/"+coordinate.x+"/"+coordinate.y)%1000u;
-            return roll < (uint)Mathf.RoundToInt(SpecialSlideChance*1000f);
+            return PassageChance.Rolls(point.magnitude,SpecialSlideSpacing,roll,SpecialSlideDistance,SpecialSlideChance);
         }
         private float Range(float a, float b) => Mathf.Lerp(a,b,(float)random.NextDouble());
         // Depth is derived from seed/coordinate instead of the placement RNG so the

@@ -13,26 +13,26 @@ namespace Ermo
     public sealed class SchoolWorld : MonoBehaviour
     {
         public const string ScenePath = "Assets/Ermo/Scenes/Escola.unity";
-        public const int ViewRadius = 8;
+        public const int ViewRadius = 4;
         const float BuildBudgetSeconds = .008f;
         const int MinBuildSteps = 8;
         const float AheadDistance = 10f;
         const int RebaseChunks = 4;
 
-        // The eye clears to the fog colour: an unbuilt gap reads as distance,
-        // never as sky and never as a hole.
-        public static readonly Color Darkness = new Color(.028f, .034f, .030f, 1f);
-        // Um quarto da densidade original: a névoa esconde o limite do
-        // streaming 4x mais longe, acompanhando o raio de chunks.
-        public const float FogDensity = .0155f;
+        // The eye clears to this colour and the dense fog closes on it: an
+        // unbuilt gap reads as the dark far end, never as sky or a hole.
+        public static readonly Color Darkness = new Color(.006f, .010f, .008f, 1f);
         // Cobre o último anel de chunks carregados (e o farClip da câmera,
         // que também limita o ObjectCulling).
         public const float RenderDistance = (ViewRadius + 1) * SchoolLayout.ChunkSize;
+        // Névoa exponencial escura e densa, no estilo dos Sítios, fechando o
+        // horizonte antes do limite do streaming.
+        public const float FogDensity = .044f;
         // Só os chunks perto do jogador ganham luzes reais, mobília, sinos e
-        // colisores. Os demais ficam como casca estrutural com os painéis
-        // emissivos do prefab, o que mantém o raio 8 barato.
+        // colisores. A casca distante usa materiais autoiluminados, então as
+        // salas continuam acesas à distância sem estourar o limite de luzes.
         public const int DetailRadiusChunks = 2;
-        static readonly Color Ambient = new Color(.052f, .060f, .052f);
+        static readonly Color Ambient = new Color(.012f, .016f, .014f);
 
         sealed class Chunk
         {
@@ -212,6 +212,7 @@ namespace Ermo
             var lightAudio = GetComponent<SchoolLightAudio>();
             if (lightAudio == null) lightAudio = gameObject.AddComponent<SchoolLightAudio>();
             lightAudio.Begin(player, settings);
+            player.SetWorldViewRange(RenderDistance);
             ApplyAtmosphere(player.View);
             player.SetSlidePose(Arrival, arrivalYaw, 30f, 1.12f);
             Physics.SyncTransforms();
@@ -234,7 +235,7 @@ namespace Ermo
             if (eye == null) return;
             eye.clearFlags = CameraClearFlags.SolidColor;
             eye.backgroundColor = Darkness;
-            eye.farClipPlane = Mathf.Max(eye.farClipPlane, RenderDistance);
+            eye.farClipPlane = RenderDistance;
         }
 
         static Cubemap darkCubemap;
@@ -261,7 +262,7 @@ namespace Ermo
             var light = go.AddComponent<Light>();
             light.type = LightType.Directional;
             light.color = new Color(.68f, .78f, .64f);
-            light.intensity = .05f;
+            light.intensity = .008f;
             light.shadows = LightShadows.None;
             return light;
         }
@@ -283,7 +284,7 @@ namespace Ermo
         }
 
         // Finishes the chunk holding this plan point and its neighbours now,
-        // plus the corridor cross (both axes, both signs) so the fog opens
+        // plus the corridor cross (both axes, both signs) so the view opens
         // onto built corridors in every direction, even with the random yaw
         // of the lying arrival.
         void BuildAround(Vector3 layout)
@@ -726,6 +727,33 @@ namespace Ermo
             CompleteDetailsNow(specialDoorChunk);
             Debug.Log($"[Escola] Laboratório de jogos surgiu no bloco {plan.BlockX},{plan.BlockZ} " +
                       $"lado {plan.Side}.");
+            return true;
+        }
+
+        // Atalho digitado "sino": faz nascer a sala bagunçada já no terceiro
+        // estado. Entrar nela dispara o final e chama a próxima fase.
+        public bool SpawnFinalSpecialRoom()
+        {
+            if (!Started || Busy || finaleActive || visits >= 3) return false;
+            int previousVisits = visits;
+            visits = 2;
+            if (!TryChooseSpecialPlan(out var plan))
+            {
+                visits = previousVisits;
+                return false;
+            }
+            specialActive = true;
+            specialEntered = false;
+            specialPlan = plan;
+            specialSpawnRing = ring;
+            SetSpecialChunks(plan);
+            specialChance = 100f;
+            bellsSinceFound = 0;
+            Generate(Seed, LayoutPosition(player.position));
+            EnsureSafe();
+            Physics.SyncTransforms();
+            Debug.Log($"[Escola] Atalho 'sino': sala bagunçada 3/3 no bloco " +
+                      $"{plan.BlockX},{plan.BlockZ} lado {plan.Side}.");
             return true;
         }
 

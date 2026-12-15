@@ -11,6 +11,7 @@ namespace Ermo
         const int TableSize = 4096;
         static float[] sine;
         static AudioClip hum, buzz, evaporator, muzak, chime, babble, drips, register;
+        static AudioClip elevatorMotor, elevatorDing;
         const int ShoeVariants = 4;
         static readonly AudioClip[] shoes = new AudioClip[ShoeVariants];
 
@@ -28,6 +29,8 @@ namespace Ermo
         }
         public static AudioClip Drips => drips != null ? drips : drips = MakeDrips();
         public static AudioClip Register => register != null ? register : register = MakeRegister();
+        public static AudioClip ElevatorMotor => elevatorMotor != null ? elevatorMotor : elevatorMotor = MakeElevatorMotor();
+        public static AudioClip ElevatorDing => elevatorDing != null ? elevatorDing : elevatorDing = MakeElevatorDing();
 
         static float Sin(double phase)
         {
@@ -336,6 +339,50 @@ namespace Ermo
             }
             Normalize(data, .55f);
             return Clip("Atacarejo — caixa registradora", data);
+        }
+
+        // Loading-dock elevator motor: a low, slightly uneven rumble with a
+        // faint electrical whine. Three seconds loop; every partial completes
+        // an integer number of cycles so the seam stays quiet.
+        static AudioClip MakeElevatorMotor()
+        {
+            int length = Rate * 3;
+            var data = new float[length];
+            var random = new System.Random(303);
+            for (int i = 0; i < length; i++)
+            {
+                double t = i / (double)Rate;
+                float swell = .82f + .18f * Sin(t * .333333);
+                float vibration = .68f + .32f * Sin(t * 6f);
+                data[i] = (Sin(t * 48f) * .45f + Sin(t * 96f) * .24f + Sin(t * 144f) * .07f) * swell * vibration
+                    + (float)(random.NextDouble() - .5) * .07f;
+            }
+            LoopLowPass(data, 230f);
+            Normalize(data, .75f);
+            return Clip("Atacarejo — motor do elevador", data);
+        }
+
+        // Arrival bell of the elevator: two soft metallic notes, close together.
+        static AudioClip MakeElevatorDing()
+        {
+            int length = Mathf.RoundToInt(1.15f * Rate);
+            var data = new float[length];
+            float[] notes = { 79f, 83f };
+            float[] starts = { 0f, .18f };
+            for (int n = 0; n < notes.Length; n++)
+            {
+                float freq = Midi(notes[n]);
+                int first = Mathf.RoundToInt(starts[n] * Rate);
+                for (int i = first; i < length; i++)
+                {
+                    float t = (i - first) / (float)Rate;
+                    float env = Mathf.Clamp01(t / .004f) * Mathf.Exp(-t * 5.2f);
+                    data[i] += (Sin(t * freq) + Sin(t * freq * 2f) * .22f * Mathf.Exp(-t * 8f) +
+                        Sin(t * freq * 2.76f) * .10f * Mathf.Exp(-t * 12f)) * env * .26f;
+                }
+            }
+            Normalize(data, .72f);
+            return Clip("Atacarejo — campainha do elevador", data);
         }
 
         // One step of a hard-soled shoe on polished concrete: a sharp heel

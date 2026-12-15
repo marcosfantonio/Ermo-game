@@ -8,11 +8,16 @@ namespace Ermo
     public sealed class BalnearioRadio : MonoBehaviour
     {
         public static readonly List<BalnearioRadio> Live = new List<BalnearioRadio>();
+        private static readonly Dictionary<Vector2Int,List<BalnearioRadio>> byCell = new Dictionary<Vector2Int,List<BalnearioRadio>>();
+        public Vector2Int Cell { get; private set; }
+        private bool registered;
         private float envelope;
         private AudioSource source;
         private float startOffset;
         private bool stuck;
         private bool on = true;
+        private bool nearby = true;
+        private const float AudibleDistance = 30f;
         private float loopStart, loopEnd, chimeTimer;
         private AudioSource chime;
         public bool IsOn => on;
@@ -27,8 +32,11 @@ namespace Ermo
                 data[i] = (float)Math.Tanh(x*gain*3.2f)*.65f;
             }
         }
-        public void Initialize(float offset)
+        public void Initialize(float offset, Vector2Int cell)
         {
+            if (registered) Unregister();
+            Cell = cell;
+            Register();
             source = gameObject.AddComponent<AudioSource>(); startOffset = offset;
             source.playOnAwake = false; source.loop = true; source.spatialBlend = 1;
             source.minDistance = 1.5f; source.maxDistance = 23; source.volume = .42f;
@@ -39,14 +47,35 @@ namespace Ermo
             gameObject.AddComponent<AudioDistortionFilter>().distortionLevel = .24f;
             if (isActiveAndEnabled) StartPlayback();
         }
+        public static List<BalnearioRadio> InCell(Vector2Int cell) =>
+            byCell.TryGetValue(cell,out var list) ? list : null;
+        private void Register()
+        {
+            if (registered || !Application.isPlaying) return;
+            registered = true;
+            if (!Live.Contains(this)) Live.Add(this);
+            if (!byCell.TryGetValue(Cell,out var list))
+            {
+                list = new List<BalnearioRadio>();
+                byCell.Add(Cell,list);
+            }
+            list.Add(this);
+        }
+        private void Unregister()
+        {
+            if (!registered) return;
+            registered = false;
+            Live.Remove(this);
+            if (byCell.TryGetValue(Cell,out var list)) list.Remove(this);
+        }
         private void OnEnable()
         {
-            if (Application.isPlaying && !Live.Contains(this)) Live.Add(this);
+            Register();
             StartPlayback();
         }
-        private void OnDisable() => Live.Remove(this);
+        private void OnDisable() => Unregister();
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetRegistry() => Live.Clear();
+        private static void ResetRegistry() { Live.Clear(); byCell.Clear(); }
         public void Toggle() => SetOn(!on);
         public void SetOn(bool value)
         {
@@ -54,12 +83,37 @@ namespace Ermo
             on = value;
             if (source != null)
             {
-                if (on) source.UnPause(); else source.Pause();
+                if (on && nearby) source.UnPause(); else source.Pause();
             }
             if (chime != null)
             {
-                if (on) chime.UnPause();
+                if (on && nearby) chime.UnPause();
                 else if (chime.isPlaying) chime.Pause();
+            }
+        }
+        public void SetNearby(bool value)
+        {
+            if (nearby == value) return;
+            nearby = value;
+            if (source != null)
+            {
+                if (on && nearby) source.UnPause(); else if (source.isPlaying) source.Pause();
+            }
+            if (chime != null)
+            {
+                if (on && nearby) chime.UnPause(); else if (chime.isPlaying) chime.Pause();
+            }
+        }
+        // Radios outside their audible range must not keep decoding/filtering
+        // the loop on the audio thread across all streamed sectors.
+        public static void TickNearby(Vector3 listenerPosition)
+        {
+            float limit = AudibleDistance*AudibleDistance;
+            for (int i = Live.Count-1; i >= 0; i--)
+            {
+                var radio = Live[i];
+                if (radio == null) { Live.RemoveAt(i); continue; }
+                radio.SetNearby((radio.transform.position-listenerPosition).sqrMagnitude <= limit);
             }
         }
         private void StartPlayback()
@@ -71,9 +125,9 @@ namespace Ermo
 
         // The special slide's radio is locked inside a few seconds of the
         // park tape, and the supermarket call bleeds through the same speaker.
-        public void InitializeSpecial(float offset, float loopSeconds)
+        public void InitializeSpecial(float offset, float loopSeconds, Vector2Int cell)
         {
-            Initialize(offset);
+            Initialize(offset,cell);
             stuck = true;
             loopStart = offset*source.clip.length;
             loopEnd = Mathf.Min(source.clip.length,loopStart+Mathf.Max(.5f,loopSeconds));
@@ -94,7 +148,7 @@ namespace Ermo
 
         private void Update()
         {
-            if (!stuck || source == null || !on) return;
+            if (!stuck || source == null || !on || !nearby) return;
             if (source.time >= loopEnd || source.time < loopStart-.05f) source.time = loopStart;
             chimeTimer -= Time.deltaTime;
             if (chime != null && chimeTimer <= 0f)

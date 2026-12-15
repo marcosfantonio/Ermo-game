@@ -8,7 +8,11 @@ namespace Ermo
     public sealed class WaterWorld : MonoBehaviour
     {
         public const string ScenePath = "Assets/Ermo/Scenes/Balneario.unity";
-        public const int ViewRadius = 2;
+        public const int MaxViewRadius = 2;
+        public int ViewRadius => GraphicsPresets.Current == GraphicsPreset.Ermos ? 2 : 1;
+        public float MaxHorizon => GraphicsPresets.Current == GraphicsPreset.Ermos ? 280f
+            : GraphicsPresets.Current == GraphicsPreset.Medio ? 205f : 170f;
+        public float ViewRange => MaxHorizon+40f;
         public static WaterWorld Instance { get; private set; }
         public Vector3 Arrival => transform.TransformPoint(new Vector3(-originSector.x*BalnearioLayout.SectorSize,-.55f,-originSector.y*BalnearioLayout.SectorSize));
         public float SurfaceY => transform.position.y;
@@ -16,6 +20,7 @@ namespace Ermo
         public BalnearioLayout Layout { get; private set; }
         public string Seed { get; private set; }
         public int LoadedSectorCount => sectors.Count;
+        public int SectorRevision { get; private set; }
         public Vector2Int CurrentSector { get; private set; }
         private sealed class Sector
         {
@@ -33,10 +38,13 @@ namespace Ermo
         private GameObject environment;
         private Light sun;
         private Transform player;
+        private FirstPersonWalker walker;
         private Sector building;
         private Vector2Int originSector;
         private bool visible;
         private AudioClip waterfallClip;
+        // Keep sector construction cheap enough not to drop a frame while walking.
+        private const float GenerationBudgetSeconds = .002f;
         private static string requestedSeed = "ermo-001";
         private static AudioClip requestedWaterfall;
 
@@ -64,6 +72,16 @@ namespace Ermo
             }
             waterfallClip = requestedWaterfall; Generate(requestedSeed); Instance = this;
         }
+        private void OnEnable() { GraphicsPresets.Changed += OnGraphicsChanged; }
+        private void OnDisable() { GraphicsPresets.Changed -= OnGraphicsChanged; }
+        private void OnGraphicsChanged()
+        {
+            if (environment == null) return;
+            if (!visible) { ApplyViewRange(); return; }
+            RefreshWanted(CurrentSector);
+            UpdateHorizon();
+            ApplyViewRange();
+        }
         private static System.Collections.IEnumerator BootSitios()
         {
             // The current scene must finish activating before it can be replaced.
@@ -74,7 +92,7 @@ namespace Ermo
         {
             if (environment != null) { environment.SetActive(false); Destroy(environment); }
             ReleaseResources();
-            Seed = seed; player = null; visible = false; originSector = Vector2Int.zero; CurrentSector = Vector2Int.zero;
+            Seed = seed; player = null; walker = null; visible = false; originSector = Vector2Int.zero; CurrentSector = Vector2Int.zero;
             environment = new GameObject("Endless balneario / "+seed); environment.transform.SetParent(transform,false);
             environment.SetActive(false);
             var reflections = new GameObject("Local water reflections",typeof(BalnearioReflections));
@@ -98,14 +116,16 @@ namespace Ermo
             sectors.Add(coordinate,sector); return sector;
         }
         private static Vector3 Offset(Vector2Int cell) => new Vector3(cell.x*BalnearioLayout.SectorSize,0,cell.y*BalnearioLayout.SectorSize);
-        private static void Complete(Sector sector)
+        private void Complete(Sector sector)
         {
             while (sector.steps.MoveNext()) { }
             FinishSector(sector);
         }
-        private static void FinishSector(Sector sector)
+        private void FinishSector(Sector sector)
         {
             sector.steps.Dispose(); sector.steps = null; sector.ready = true; sector.root.SetActive(true);
+            SectorRevision++;
+            ObjectCulling.RequestRescan();
         }
         private void Update() => TickStreaming();
         public void TickStreaming()
@@ -128,28 +148,74 @@ namespace Ermo
                 if (!sectors.ContainsKey(next)) building = BeginSector(next);
             }
             // Bounded work per frame; hidden preloading also advances this generator.
-            if (building != null && !building.steps.MoveNext()) { FinishSector(building); building = null; }
+            if (building != null)
+            {
+                float deadline = Time.realtimeSinceStartup+GenerationBudgetSeconds;
+                do
+                {
+                    if (!building.steps.MoveNext())
+                    {
+                        var finished = building; building = null; FinishSector(finished);
+                        break;
+                    }
+                }
+                while (Time.realtimeSinceStartup < deadline);
+            }
             UpdateHorizon();
         }
         private void RefreshWanted(Vector2Int center)
         {
             CurrentSector = center; wanted.Clear(); remove.Clear();
+            int radius = ViewRadius;
             foreach (var pair in sectors)
-                if (!InRange(pair.Key,center)) remove.Add(pair.Key);
+                if (!InRange(pair.Key,center,radius)) remove.Add(pair.Key);
             foreach (Vector2Int key in remove)
             {
                 if (building == sectors[key]) building = null;
                 Dispose(sectors[key]); sectors.Remove(key);
             }
-            for (int x = -ViewRadius; x <= ViewRadius; x++) for (int z = -ViewRadius; z <= ViewRadius; z++)
+            wanted.RemoveAll(key => sectors.ContainsKey(key));
+            for (int x = -radius; x <= radius; x++) for (int z = -radius; z <= radius; z++)
             {
                 var cell = center+new Vector2Int(x,z);
-                if (!sectors.ContainsKey(cell)) wanted.Add(cell);
+                if (!sectors.ContainsKey(cell) && !wanted.Contains(cell)) wanted.Add(cell);
             }
             wanted.Sort((a,b) => (a-center).sqrMagnitude.CompareTo((b-center).sqrMagnitude));
         }
-        private static bool InRange(Vector2Int a, Vector2Int b) => Mathf.Abs(a.x-b.x) <= ViewRadius && Mathf.Abs(a.y-b.y) <= ViewRadius;
-        public void Follow(Transform target) => player = target;
+        private static bool InRange(Vector2Int a, Vector2Int b, int radius) =>
+            Mathf.Abs(a.x-b.x) <= radius && Mathf.Abs(a.y-b.y) <= radius;
+        public void Follow(Transform target)
+        {
+            player = target;
+            walker = player != null ? player.GetComponent<FirstPersonWalker>() : null;
+            ApplyViewRange();
+        }
+        private void ApplyViewRange()
+        {
+            if (walker == null) return;
+            walker.SetWorldViewRange(visible ? ViewRange : 0f);
+        }
+        public Vector2Int LogicalCell(Vector3 worldPoint)
+        {
+            Vector3 local = transform.InverseTransformPoint(worldPoint);
+            return originSector+BalnearioLayout.Coordinate(new Vector2(local.x,local.z));
+        }
+        // Cells whose interior can be within `margin` of a world point. Used to
+        // avoid scanning furniture from every loaded sector each frame.
+        public void NearbyCells(Vector3 worldPoint, float margin, List<Vector2Int> into)
+        {
+            into.Clear();
+            const float size = BalnearioLayout.SectorSize, half = BalnearioLayout.HalfSector;
+            Vector3 local = transform.InverseTransformPoint(worldPoint);
+            Vector2 logical = new Vector2(local.x,local.z)+new Vector2(originSector.x,originSector.y)*size;
+            Vector2Int cell = BalnearioLayout.Coordinate(logical);
+            float localX = logical.x-(cell.x*size-half);
+            float localZ = logical.y-(cell.y*size-half);
+            int minX = localX < margin ? -1 : 0, maxX = localX > size-margin ? 1 : 0;
+            int minZ = localZ < margin ? -1 : 0, maxZ = localZ > size-margin ? 1 : 0;
+            for (int x = minX; x <= maxX; x++) for (int z = minZ; z <= maxZ; z++)
+                into.Add(cell+new Vector2Int(x,z));
+        }
         // Explicit safety hook used by the isolated physics test / debug teleports.
         public void EnsureSector(Vector2Int coordinate)
         {
@@ -161,7 +227,11 @@ namespace Ermo
         public Transform GetSectorRoot(Vector2Int coordinate) =>
             sectors.TryGetValue(coordinate,out var sector) ? sector.root.transform : null;
         public bool Visible => visible;
-        public void SetVisible(bool value) { visible = value; environment.SetActive(value); }
+        public void SetVisible(bool value)
+        {
+            visible = value; environment.SetActive(value);
+            ApplyViewRange();
+        }
         public bool IsWater(Vector3 worldFeet)
         {
             Vector3 feet = transform.InverseTransformPoint(worldFeet);
@@ -204,7 +274,8 @@ namespace Ermo
         {
             Vector3 feet = player != null ? transform.InverseTransformPoint(player.position) : Vector3.zero;
             float distance = float.MaxValue;
-            for (int x = -ViewRadius-1; x <= ViewRadius+1; x++) for (int z = -ViewRadius-1; z <= ViewRadius+1; z++)
+            int radius = ViewRadius;
+            for (int x = -radius-1; x <= radius+1; x++) for (int z = -radius-1; z <= radius+1; z++)
             {
                 var cell = CurrentSector+new Vector2Int(x,z);
                 if (HasSector(cell)) continue;
@@ -213,7 +284,7 @@ namespace Ermo
                 float dz = Mathf.Max(0,Mathf.Abs(feet.z-center.z)-BalnearioLayout.HalfSector);
                 distance = Mathf.Min(distance,Mathf.Sqrt(dx*dx+dz*dz));
             }
-            float end = Mathf.Clamp(distance-10,25,280);
+            float end = Mathf.Clamp(distance-10,25,MaxHorizon);
             Shader.SetGlobalVector("_BalnearioHorizon",new Vector4(Mathf.Min(95,end*.55f),end,0,0));
         }
         private void Rebase(Vector2Int delta)
@@ -229,11 +300,13 @@ namespace Ermo
             Physics.SyncTransforms(); SetShaderOrigin();
         }
         private void SetShaderOrigin() => Shader.SetGlobalVector("_BalnearioWorldOffset",new Vector4(originSector.x*BalnearioLayout.SectorSize,originSector.y*BalnearioLayout.SectorSize,0,0));
-        private static void Dispose(Sector sector)
+        private void Dispose(Sector sector)
         {
             sector.steps?.Dispose();
             if (sector.root != null) { sector.root.SetActive(false); Destroy(sector.root); }
             foreach (var resource in sector.resources) if (resource != null) Destroy(resource);
+            SectorRevision++;
+            ObjectCulling.RequestRescan();
         }
         private void ReleaseResources()
         {

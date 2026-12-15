@@ -50,7 +50,7 @@ MonoBehaviour:
   houseChance: 0.8
   waterTowerChance: 0.9
   turbineChance: 0.12
-  specialCisternDistance: 260
+  specialCisternDistance: 800
   specialCisternChance: 0.2
   cameraProfile: {fileID: 11400000, guid: be43001abcaa461092bb36a5c0e90012, type: 2}
   renderHeight: 480
@@ -108,7 +108,7 @@ MonoBehaviour:
   cementStepClip: {fileID: 8300000, guid: 1838eb76331b4522b7d5c68fdf0d8244, type: 3}
   waterStepClip: {fileID: 8300000, guid: e7c6de2fe3a345678ce260a7e96c081e, type: 3}
   waterfallClip: {fileID: 8300000, guid: 49c800d8e2fa4482abec59838c5e35e5, type: 3}
-  audioVolume: 0.7
+  audioVolume: 1
   breezeVolume: 0.18
   footstepVolume: 0.48
   landmarks:

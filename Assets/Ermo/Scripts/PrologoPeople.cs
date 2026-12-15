@@ -84,22 +84,25 @@ namespace Ermo
             BusSeat(propsRoot, aisle, -.36f, 7, .97f);
             BusSeat(propsRoot, window, -.36f, 1, 1.0f);
 
-            BusSeat(propsRoot, -window, -1.36f, 2, .96f);
-            BusSeat(propsRoot, -aisle, -1.36f, 0, 1.0f);
-            BusSeat(propsRoot, window, -1.36f, 6, 1.0f);
+            // Rows 5-9 use the actual seat centres from Onibus.obj: the
+            // double rows tighten slightly toward the back, and the rear
+            // five-seat bench sits at z = -4.99, not at a guessed 1 m step.
+            BusSeat(propsRoot, -window, -1.27f, 2, .96f);
+            BusSeat(propsRoot, -aisle, -1.27f, 0, 1.0f);
+            BusSeat(propsRoot, window, -1.27f, 6, 1.0f);
 
-            BusSeat(propsRoot, -aisle, -2.36f, 4, .96f);
-            BusSeat(propsRoot, aisle, -2.36f, 7, .97f);
-            BusSeat(propsRoot, window, -2.36f, 5, .99f);
+            BusSeat(propsRoot, -aisle, -2.18f, 4, .96f);
+            BusSeat(propsRoot, aisle, -2.18f, 7, .97f);
+            BusSeat(propsRoot, window, -2.18f, 5, .99f);
 
-            BusSeat(propsRoot, -window, -3.36f, 1, 1.0f);
-            BusSeat(propsRoot, window, -3.36f, 6, 1.01f);
+            BusSeat(propsRoot, -window, -3.11f, 1, 1.0f);
+            BusSeat(propsRoot, window, -3.11f, 6, 1.01f);
 
-            BusSeat(propsRoot, -aisle, -4.36f, 0, .98f);
-            BusSeat(propsRoot, window, -4.36f, 3, .97f);
+            BusSeat(propsRoot, -aisle, -4.03f, 0, .98f);
+            BusSeat(propsRoot, window, -4.03f, 3, .97f);
 
-            BusSeat(propsRoot, -window, -4.86f, 2, .96f);
-            BusSeat(propsRoot, window, -4.86f, 5, .98f);
+            BusSeat(propsRoot, -window, -4.99f, 2, .96f);
+            BusSeat(propsRoot, window, -4.99f, 5, .98f);
         }
 
         private static void BusSeat(Transform parent, float x, float z, int textureIndex, float scale) =>

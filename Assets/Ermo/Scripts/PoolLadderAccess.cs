@@ -8,11 +8,14 @@ namespace Ermo
     public sealed class PoolLadderAccess : MonoBehaviour
     {
         public static readonly List<PoolLadderAccess> Live = new List<PoolLadderAccess>();
+        private static readonly Dictionary<Vector2Int,List<PoolLadderAccess>> byCell = new Dictionary<Vector2Int,List<PoolLadderAccess>>();
+        public Vector2Int Cell { get; private set; }
         public float RimHeight { get; private set; } = .77f;
         public float RungOffset = .30f, DeckOffset = .78f;
         public float[] StepHeights { get; private set; } = new float[0];
+        private bool registered;
 
-        public void Initialize(float rimHeight, float[] steps = null)
+        public void Initialize(float rimHeight, float[] steps, Vector2Int cell)
         {
             RimHeight = Mathf.Max(.2f,rimHeight);
             if (steps == null || steps.Length == 0)
@@ -21,6 +24,9 @@ namespace Ermo
             foreach (float step in steps) sorted.Add(Mathf.Clamp(step,.05f,RimHeight-.01f));
             sorted.Sort();
             StepHeights = sorted.ToArray();
+            if (registered) Unregister();
+            Cell = cell;
+            Register();
         }
 
         // The moulded ladder has real treads, not a continuous rail. Each E press
@@ -44,10 +50,31 @@ namespace Ermo
         public Vector3 LadderPoint(float height) => transform.TransformPoint(new Vector3(0,height,RungOffset));
         public Vector3 TopLanding => transform.TransformPoint(new Vector3(0,RimHeight+.10f,-DeckOffset));
 
-        private void OnEnable() { if (Application.isPlaying && !Live.Contains(this)) Live.Add(this); }
-        private void OnDisable() => Live.Remove(this);
+        public static List<PoolLadderAccess> InCell(Vector2Int cell) =>
+            byCell.TryGetValue(cell,out var list) ? list : null;
+        private void Register()
+        {
+            if (registered || !Application.isPlaying) return;
+            registered = true;
+            if (!Live.Contains(this)) Live.Add(this);
+            if (!byCell.TryGetValue(Cell,out var list))
+            {
+                list = new List<PoolLadderAccess>();
+                byCell.Add(Cell,list);
+            }
+            list.Add(this);
+        }
+        private void Unregister()
+        {
+            if (!registered) return;
+            registered = false;
+            Live.Remove(this);
+            if (byCell.TryGetValue(Cell,out var list)) list.Remove(this);
+        }
+        private void OnEnable() => Register();
+        private void OnDisable() => Unregister();
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetRegistry() => Live.Clear();
+        private static void ResetRegistry() { Live.Clear(); byCell.Clear(); }
 
         public bool NearLadder(Vector3 player)
         {

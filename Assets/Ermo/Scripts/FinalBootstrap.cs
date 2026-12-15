@@ -73,7 +73,7 @@ namespace Ermo
             runtimeSettings.hazeColor = new Color(.012f, .016f, .026f);
             runtimeSettings.fieldOfView = 62f;
             runtimeSettings.breezeVolume = 0f;
-            runtimeSettings.audioVolume = .7f;
+            runtimeSettings.audioVolume = 1f;
 
             session = new GameObject("ERMO — Despertar");
             session.transform.SetParent(transform, false);

@@ -1303,15 +1303,16 @@ namespace Ermo
         }
 
         // The passage is rare and never close to the spawn: the player must
-        // leave the familiar fields before the world can tear open.
+        // leave the familiar fields before the world can tear open. Houses
+        // yield a cistern candidate roughly every 250 m along a route.
+        public const float SpecialCisternSpacing = 250f;
         public static bool IsSpecialCistern(string id, Vector3 position, WorldSettings settings)
         {
-            float minimum = settings != null ? settings.specialCisternDistance : 260f;
-            float chance = settings != null ? settings.specialCisternChance : .2f;
+            float minimum = settings != null ? settings.specialCisternDistance : PassageChance.MinimumDistance;
+            float baseChance = settings != null ? settings.specialCisternChance : PassageChance.BaseChance;
             Vector2 point = new Vector2(position.x,position.z);
-            if (point.magnitude < minimum) return false;
             uint roll = WorldHash.Of(id+":cisterna-especial") % 1000u;
-            return roll < (uint)Mathf.RoundToInt(Mathf.Clamp01(chance)*1000f);
+            return PassageChance.Rolls(point.magnitude,SpecialCisternSpacing,roll,minimum,baseChance);
         }
 
         private static bool IsSpecialCistern(Transform root, WorldSettings settings)

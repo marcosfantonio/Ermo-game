@@ -264,7 +264,7 @@ O jogo abre **na estação real**, de dia, normal, com gente, catraca, guichês,
 
 - **Entrada:** a ala de frios, molhado e com frio, saindo do freezer com a água no piso.
 - **Identidade:** supermercado atacadista infinito, escuro, uma fileira de luzes acesas, alto-falantes, câmara 13, frigorífico.
-- **Objetivo:** encontrar a câmara 13 e, atrás dela, o frigorífico; no fundo, a **entrada de funcionários**.
+- **Objetivo:** encontrar uma câmara 13 ativa e, no fundo dela, o **elevador especial** para a próxima fase. A câmara só pode aparecer a partir de 800 m das chegadas e segue a mesma curva de chance da cisterna e do tobogã (20% em 800 m, 70% em 1.600 m, 100% em 2.400 m).
 - **Saída falsa:** a porta **SAÍDA** da fileira acesa é armadilha: tela escura e volta ao vestíbulo/chegada; o alto-falante muda a cada volta e aponta o setor 13.
 - **Saída verdadeira:** a entrada de funcionários atrás da câmara 13/frigorífico → Escola.
 - **Resíduo carregado para a Escola:** frio, vapor de hálito, etiqueta de preço no sapato, zumbido do freezer/fluorescente.
@@ -384,7 +384,7 @@ O jogo abre **na estação real**, de dia, normal, com gente, catraca, guichês,
 - Linear, sem voltar; sem desbloqueio, nível, skill ou crafting.
 - O progresso é a passagem carimbada e o souvenir.
 - As saídas falsas e a exploração são o conteúdo; não há objetivo com marcador.
-- `1–6` (atalhos de fase) são **só de desenvolvimento**; não fazem parte da experiência. Digitar **`cisterna`** em jogo teleporta o jogador para a cisterna mais próxima.
+- `1–6` (atalhos de fase) são **só de desenvolvimento**; não fazem parte da experiência. Digitar **`cisterna`**, **`toboga`** ou **`treze`** em jogo teleporta para a saída especial correspondente (na câmara 13, para uma câmara ativa).
 
 ### 7.5 Save
 

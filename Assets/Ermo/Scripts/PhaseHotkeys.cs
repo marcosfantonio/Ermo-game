@@ -8,14 +8,15 @@ namespace Ermo
     {
         private const string CisternCode = "cisterna";
         private const string TobogaCode = "toboga";
-        private const string FrigorificoCode = "frigorifico";
+        private const string TrezeCode = "treze";
         private const string SkipCode = "pular";
         private const string MarlonCode = "marlon";
+        private const string SinoCode = "sino";
         private const string NoclipCode = "noclip";
         // Only letters used by the typed shortcuts reach the buffer, so plain
         // WASD movement cannot fill it with unrelated characters.
         private static readonly Key[] CodeLetterKeys =
-            { Key.A, Key.B, Key.C, Key.E, Key.F, Key.G, Key.I, Key.L, Key.M, Key.N, Key.O, Key.P, Key.R, Key.S, Key.T, Key.U };
+            { Key.A, Key.B, Key.C, Key.E, Key.F, Key.G, Key.I, Key.L, Key.M, Key.N, Key.O, Key.P, Key.R, Key.S, Key.T, Key.U, Key.Z };
         private FirstPersonWalker walker;
         private string typed = "";
         private float typedAt;
@@ -30,8 +31,8 @@ namespace Ermo
         }
 
         // Typing "cisterna" teleports the player to the nearest authored
-        // cistern; "toboga" reaches the special tobogã; "frigorifico" reaches
-        // the entrance of the Atacarejo freezer hall. Only those letters
+        // cistern; "toboga" reaches the special tobogã; "treze" reaches the
+        // level exit of the Atacarejo. Only those letters
         // matter, so WASD never interferes beyond its own A/S presses.
         private void TickTypedCodes(Keyboard keyboard)
         {
@@ -46,8 +47,9 @@ namespace Ermo
                 if (typed.Length > 24) typed = typed.Substring(typed.Length - 24);
                 if (typed.EndsWith(CisternCode)) { typed = ""; TeleportToCistern(); return; }
                 if (typed.EndsWith(TobogaCode)) { typed = ""; TeleportToToboga(); return; }
-                if (typed.EndsWith(FrigorificoCode)) { typed = ""; TeleportToFrigorifico(); return; }
+                if (typed.EndsWith(TrezeCode)) { typed = ""; TeleportToTreze(); return; }
                 if (typed.EndsWith(MarlonCode)) { typed = ""; SpawnMarlonRoom(); return; }
+                if (typed.EndsWith(SinoCode)) { typed = ""; SpawnFinalRoom(); return; }
                 if (typed.EndsWith(SkipCode)) { typed = ""; SkipFinalWalk(); return; }
                 if (typed.EndsWith(NoclipCode)) { typed = ""; ToggleNoclip(); return; }
             }
@@ -92,7 +94,8 @@ namespace Ermo
             // that contains the passage.
             Vector3 from = walker.transform.position;
             Vector2Int chunk = world.Coordinate(from);
-            int specialRadius = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(world.Settings.specialCisternDistance,900f)/world.Settings.chunkSize),4,14);
+            int specialRadius = Mathf.Clamp(Mathf.CeilToInt(
+                Mathf.Max(world.Settings.specialCisternDistance, PassageChance.FullDistance) / world.Settings.chunkSize), 4, 26);
             PropRecord best = null;
             for (int radius = 0; radius <= specialRadius && best == null; radius++)
                 best = FindCisternAtRadius(world,chunk,from,true,radius);
@@ -144,7 +147,7 @@ namespace Ermo
                 return;
             }
             Vector2Int center = world.CurrentSector;
-            const int maxRadius = 8;
+            int maxRadius = Mathf.Clamp(Mathf.CeilToInt(PassageChance.FullDistance / BalnearioLayout.SectorSize), 4, 16);
             for (int radius = 0; radius <= maxRadius; radius++)
             {
                 for (int x = -radius; x <= radius; x++)
@@ -168,18 +171,29 @@ namespace Ermo
             Debug.LogWarning("Atalho 'toboga': nenhum tobogã especial por perto.");
         }
 
-        private void TeleportToFrigorifico()
+        private void TeleportToTreze()
         {
             var world = AtacarejoWorld.Instance;
             if (world == null || !world.Started)
             {
-                Debug.LogWarning("Atalho 'frigorifico': o Atacarejo não está ativo.");
+                Debug.LogWarning("Atalho 'treze': o Atacarejo não está ativo.");
                 return;
             }
-            Vector3 point = AtacarejoLayout.FrigorificoEntry;
+            Vector3 layout = world.LayoutPosition(walker.transform.position);
+            int searchRadius = Mathf.CeilToInt(PassageChance.FullDistance / AtacarejoLayout.LandmarkPeriodMeters) + 2;
+            if (!AtacarejoLayout.TryNearestColdRoom(world.Seed, new Vector2(layout.x, layout.z),
+                searchRadius, out int slotX, out int slotY, out Vector2 door))
+            {
+                Debug.LogWarning("Atalho 'treze': nenhuma câmara 13 ativa por perto.");
+                return;
+            }
+            Vector3 point = new Vector3(
+                AtacarejoLayout.NextDoor.x - 1.1f + slotX * AtacarejoLayout.LandmarkPeriodMeters,
+                .1f,
+                AtacarejoLayout.NextDoor.z + AtacarejoLayout.ColdFirstShift.z + slotY * AtacarejoLayout.LandmarkPeriodMeters);
             world.RevealFrigorifico(point);
             walker.Teleport(world.LayoutToWorld(point), 90f);
-            Debug.Log("Atalho 'frigorifico': perto da entrada do frigorífico.");
+            Debug.Log($"Atalho 'treze': câmara 13 em ({door.x:0},{door.y:0}).");
         }
 
         private void SkipFinalWalk()
@@ -203,6 +217,18 @@ namespace Ermo
             }
             if (!world.SpawnMarlonRoom())
                 Debug.LogWarning("Atalho 'marlon': não foi possível abrir o Laboratório de jogos agora.");
+        }
+
+        private void SpawnFinalRoom()
+        {
+            var world = SchoolWorld.Instance;
+            if (world == null || !world.Started)
+            {
+                Debug.LogWarning("Atalho 'sino': a sala final só existe na Escola.");
+                return;
+            }
+            if (!world.SpawnFinalSpecialRoom())
+                Debug.LogWarning("Atalho 'sino': não foi possível abrir a sala final agora.");
         }
 
         private void ToggleNoclip()

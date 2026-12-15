@@ -87,7 +87,7 @@ namespace Ermo
             ApplyPose(0f);
         }
 
-        private float Volume => settings != null ? Mathf.Clamp01(settings.audioVolume) : .7f;
+        private float Volume => settings != null ? Mathf.Clamp01(settings.audioVolume) : 1f;
 
         private void Update()
         {

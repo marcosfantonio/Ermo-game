@@ -34,14 +34,14 @@ namespace Ermo
         public float SpeedBlur
         {
             get => speedBlur;
-            set => speedBlur = Mathf.Clamp(value, 0f, 1.4f);
+            set => speedBlur = Mathf.Clamp(value, 0f, 1.8f);
         }
 
         // Extra full-frame blur reserved for the prologue plunge.
         public float FallBlur
         {
             get => fallBlur;
-            set => fallBlur = Mathf.Clamp01(value);
+            set => fallBlur = Mathf.Clamp(value, 0f, 1.35f);
         }
 
         // Soft focus while the player lies on the ground waking up in Sítios.
@@ -69,7 +69,7 @@ namespace Ermo
         public float WindBlur
         {
             get => windBlur;
-            set => windBlur = Mathf.Clamp(value, 0f, 1.6f);
+            set => windBlur = Mathf.Clamp(value, 0f, 2.1f);
         }
         // Dark fog swallowing the screen at the bottom of the vortex.
         public float AbyssDarkness

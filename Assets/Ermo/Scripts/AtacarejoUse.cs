@@ -3,9 +3,10 @@ using UnityEngine.InputSystem;
 
 namespace Ermo
 {
-    // E inside the market: looks through the centre of the screen for a
-    // cold-room door (ColdDoor) or a way out (AtacarejoExitDoor), shows the
-    // prompt and uses it.
+    // E inside the market: looks through the centre of the screen for an
+    // elevator call panel (ElevatorButton), a cold-room door (ColdDoor), the
+    // freezer portal or the false exit (AtacarejoExitDoor), shows the prompt
+    // and uses it.
     public sealed class AtacarejoUse : MonoBehaviour
     {
         public const float Reach = 3.5f;
@@ -26,14 +27,15 @@ namespace Ermo
             if (!CanUse(requireCursor)) return null;
             Ray ray = walker.View.ViewportPointToRay(new Vector3(.5f, .5f));
             bool solid = Physics.Raycast(ray, out var hit, Reach, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            // The elevator call panel wins over anything behind its hit box.
+            var button = solid ? hit.collider.GetComponentInParent<ElevatorButton>() : null;
             var door = solid ? hit.collider.GetComponentInParent<ColdDoor>() : null;
             var exit = solid ? hit.collider.GetComponentInParent<AtacarejoExitDoor>() : null;
             var freezer = solid ? hit.collider.GetComponentInParent<FreezerPortal>() : null;
-            var elevator = solid ? hit.collider.GetComponentInParent<AtacarejoElevator>() : null;
-            if (door == null && exit == null && freezer == null && elevator == null)
+            if (button == null && door == null && exit == null && freezer == null)
                 door = OpenDoorInFrame(ray, solid ? hit.distance + .05f : Reach);
-            if (freezer != null) { Target = freezer; PromptText = freezer.Prompt; }
-            else if (elevator != null) { Target = elevator; PromptText = elevator.Prompt; }
+            if (button != null) { Target = button; PromptText = button.Prompt; }
+            else if (freezer != null) { Target = freezer; PromptText = freezer.Prompt; }
             else if (door != null) { Target = door; PromptText = door.Prompt; }
             else if (exit != null) { Target = exit; PromptText = exit.Prompt; }
             return Target;
@@ -49,8 +51,8 @@ namespace Ermo
                 case FreezerPortal freezer:
                     freezer.Use();
                     return true;
-                case AtacarejoElevator elevator:
-                    return elevator.Use();
+                case ElevatorButton button:
+                    return button.Activate();
                 case AtacarejoExitDoor exit:
                     Target = null; PromptText = null;
                     return exit.Use();

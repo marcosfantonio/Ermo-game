@@ -1,17 +1,24 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Ermo
 {
     // Turns one chunk plan (SchoolLayout) into objects. The shell (corridor
-    // tiles and room boxes) is built for the whole render radius; lamps,
-    // lights, furniture and bells are details built only near the player, so
-    // far chunks stay cheap and still carry the emissive ceiling panels.
+    // tiles and room boxes) is built for the whole render radius and carries
+    // a self-lit material so distant rooms stay bright even with URP's
+    // per-camera light limit; lamps, furniture and bells are details built
+    // only near the player.
     public sealed class SchoolBuilder
     {
         static readonly Color LampColor = new Color(.84f, .95f, .78f);
-        const float LampIntensity = 2.1f;
+        const float LampIntensity = 1.7f;
         const float LampRange = 7.5f;
+        const float SelfLitStrength = .1f;
+        static readonly Dictionary<Material, Material> glowMaterials = new Dictionary<Material, Material>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetGlowMaterials() => glowMaterials.Clear();
 
         readonly Transform root;
         readonly SchoolLayout layout;
@@ -76,8 +83,50 @@ namespace Ermo
             go.transform.localPosition = item.World - layout.Origin;
             go.transform.localRotation = Quaternion.Euler(0f, item.Yaw, 0f);
             go.transform.localScale = Vector3.one;
+            ApplySelfLit(go);
             tiles.Add(go);
             tileItems.Add(item);
+        }
+
+        // URP no OpenGL só enxerga 32 luzes adicionais por câmera. A casca
+        // usa materiais com emissão na cor base para as salas e corredores
+        // continuarem iluminados além desse limite; as luzes reais entram
+        // como destaque perto do jogador.
+        static void ApplySelfLit(GameObject go)
+        {
+            var renderers = go.GetComponentsInChildren<Renderer>(true);
+            for (int r = 0; r < renderers.Length; r++)
+            {
+                var renderer = renderers[r];
+                var source = renderer.sharedMaterials;
+                if (source == null || source.Length == 0) continue;
+                var lit = new Material[source.Length];
+                for (int i = 0; i < source.Length; i++)
+                    lit[i] = GlowMaterial(source[i]);
+                renderer.sharedMaterials = lit;
+            }
+        }
+
+        static Material GlowMaterial(Material source)
+        {
+            if (source == null) return null;
+            if (glowMaterials.TryGetValue(source, out var cached)) return cached;
+            // Painéis de luz já têm emissão própria; mantém o brilho original.
+            if (source.HasProperty("_EmissionColor") &&
+                source.GetColor("_EmissionColor").maxColorComponent > .01f)
+            {
+                glowMaterials[source] = source;
+                return source;
+            }
+            var glow = new Material(source) { name = source.name + " (escola acesa)" };
+            glow.hideFlags = HideFlags.DontSave;
+            Color baseColor = glow.HasProperty("_BaseColor") ? glow.GetColor("_BaseColor") : glow.color;
+            Color emission = baseColor * LampColor * SelfLitStrength;
+            emission.a = 1f;
+            glow.SetColor("_EmissionColor", emission);
+            glow.SetKeyword(new LocalKeyword(glow.shader, "_EMISSION"), true);
+            glowMaterials[source] = glow;
+            return glow;
         }
 
         void SpawnRoomShell(SchoolLayout.Room room)
@@ -94,6 +143,7 @@ namespace Ermo
             go.transform.localRotation = Quaternion.Euler(0f, room.Yaw, 0f);
             go.transform.localScale = Vector3.one;
             AddCeiling(go, room.Large);
+            ApplySelfLit(go);
             rooms.Add(go);
             roomSpecs.Add(room);
         }

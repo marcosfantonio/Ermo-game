@@ -9,6 +9,7 @@ namespace Ermo
     // hands the actual descent/dive/current to TobogaTransitionRide.
     public sealed class TobogaTransitionWorld : MonoBehaviour
     {
+        public const float DescentStartSeconds = 20f;
         [SerializeField] WorldSettings settings;
         [SerializeField] Shader lensShader;
         [SerializeField] AudioClip descentClip;
@@ -54,7 +55,7 @@ namespace Ermo
         public Vector3 VortexCenter => vortexCenter;
         public AudioSource Wind => wind;
         public float BaseFieldOfView => settings != null ? settings.fieldOfView : 62f;
-        public float AudioVolume => settings != null ? settings.audioVolume : .7f;
+        public float AudioVolume => settings != null ? settings.audioVolume : 1f;
         public AudioClip FlumeClip => settings != null && settings.waterfallClip != null
             ? settings.waterfallClip : Resources.Load<AudioClip>("Ermo/Audio/cachoeira");
         public bool Active => active;
@@ -591,6 +592,7 @@ namespace Ermo
             go.transform.SetParent(transform, false);
             wind = go.GetComponent<AudioSource>();
             wind.clip = descentClip;
+            wind.time = DescentStartSeconds;
             wind.loop = true; wind.playOnAwake = false; wind.spatialBlend = 0f;
             wind.volume = 0f; wind.dopplerLevel = 0f;
         }

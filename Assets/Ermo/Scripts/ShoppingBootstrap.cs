@@ -55,7 +55,7 @@ namespace Ermo
             runtimeSettings.viewDistance = 2;
             runtimeSettings.fieldOfView = 64f;
             runtimeSettings.captureFourThree = true;
-            runtimeSettings.audioVolume = .7f;
+            runtimeSettings.audioVolume = 1f;
             runtimeSettings.renderHeight = 480;
 
             ConfigureAtmosphere();

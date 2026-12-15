@@ -30,7 +30,7 @@ namespace Ermo
         {
             walker = player;
             street = streetWorld;
-            master = Mathf.Clamp01(settings != null ? settings.audioVolume : .7f);
+            master = Mathf.Clamp01(settings != null ? settings.audioVolume : 1f);
             if (settings != null) footstepVolume = settings.footstepVolume;
             lastPosition = transform.position;
 

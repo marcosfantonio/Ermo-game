@@ -96,16 +96,23 @@ namespace Ermo
                 cadence.Reset();
                 return;
             }
-            if (surface == Surface.Grass && UpdateGrass(canMove))
+            if (surface == Surface.Grass)
             {
-                cadence.Reset();
-                return;
+                StopConcrete();
+                if (UpdateGrass(canMove))
+                {
+                    cadence.Reset();
+                    return;
+                }
             }
             StopGrass();
-            if (waterWorld && surface == Surface.Tile && UpdateConcrete(canMove))
+            if (waterWorld && surface == Surface.Tile)
             {
-                cadence.Reset();
-                return;
+                if (UpdateConcrete(canMove))
+                {
+                    cadence.Reset();
+                    return;
+                }
             }
             StopConcrete();
             if (surface == Surface.None)

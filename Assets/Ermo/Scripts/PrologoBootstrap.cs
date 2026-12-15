@@ -87,7 +87,7 @@ namespace Ermo
             runtimeSettings.hazeColor = new Color(.56f, .63f, .67f);
             runtimeSettings.fieldOfView = 62f;
             runtimeSettings.breezeVolume = 0f;
-            runtimeSettings.audioVolume = .7f;
+            runtimeSettings.audioVolume = 1f;
 
             session = new GameObject("ERMO — Prólogo");
             session.transform.SetParent(transform, false);

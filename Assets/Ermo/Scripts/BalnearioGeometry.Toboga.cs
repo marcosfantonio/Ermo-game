@@ -70,7 +70,7 @@ namespace Ermo
             Box("Radio casing",radio,new Vector3(0,.105f,0),new Vector3(.28f,.21f,.12f),wood,false);
             Box("Speaker grille",radio,new Vector3(-.045f,.105f,-.064f),new Vector3(.15f,.15f,.012f),metal,false);
             Pole("Radio aerial",radio,new Vector3(.10f,.21f,0),new Vector3(.16f,.51f,0),.004f,metal);
-            radio.gameObject.AddComponent<BalnearioRadio>().InitializeSpecial(.37f,3.1f);
+            radio.gameObject.AddComponent<BalnearioRadio>().InitializeSpecial(.37f,3.1f,layout.coordinate);
 
             // A shopping cart at the bottom of the runout, in the wrong park.
             var cart = Group("Abandoned shopping cart in the runout",

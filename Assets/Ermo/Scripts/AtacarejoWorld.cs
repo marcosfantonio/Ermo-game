@@ -7,9 +7,9 @@ namespace Ermo
 {
     // The market itself: builds 32 m sectors around the player a few pieces
     // per frame, keeps a floating origin, sets the dark atmosphere, and owns
-    // the two ways a door can take the player:
-    //   LoopToVestibule  - the SAÍDA door: dark screen, back at the arrival.
-    //   LeaveToNextPhase - the staff entrance behind room 13: the next phase.
+    // the hand-off to the next phase once the special elevator behind room 13
+    // finishes its fall. The false-exit elevators only fake a ride and reopen
+    // in place; LoopToVestibule remains available as the old trapping helper.
     // Sound lives in AtacarejoAudio, the PA in AtacarejoAnnouncer, flickering
     // in AtacarejoLights. Setup (player, spawn, next phase) in AtacarejoBootstrap.
     public sealed class AtacarejoWorld : MonoBehaviour
@@ -25,11 +25,12 @@ namespace Ermo
         // The eye clears to the fog colour: an unbuilt gap or the end of a
         // corridor reads as distance, never sky, never a hole. The store is
         // meant to be readable now; the dark comes from sectors without power,
-        // not from a black room.
-        public static readonly Color Darkness = new Color(.14f, .16f, .18f, 1f);
-        public const float FogDensity = .0068f;
+        // not from a black room. Like the Sítios, the gray fog is exponential
+        // so it builds up softly with distance and dissolves the folded mirror
+        // corridors without turning into a solid gray wall.
+        public static readonly Color FogColor = new Color(.22f, .22f, .22f, 1f);
+        public const float FogDensity = .0045f;
         static readonly Color Ambient = new Color(.24f, .25f, .26f);
-        static readonly Color CorridorAmbient = new Color(.0025f, .0035f, .003f);
         const float FillIntensity = .75f;
         static readonly Color LoopFade = new Color(.012f, .014f, .011f);
         static readonly Color NextPhaseFade = new Color(.05f, .004f, .004f);
@@ -72,27 +73,26 @@ namespace Ermo
         PhaseDestination nextPhase;
         AtacarejoAudio sound;
         AtacarejoAnnouncer announcer;
-        AtacarejoCorridor corridor;
         Light fillLight;
-        bool corridorLighting;
 
         public static AtacarejoWorld Instance { get; private set; }
         public string Seed { get; private set; }
         public bool Started => player != null;
         public bool Looping { get; private set; }
         public bool Departing { get; private set; }
-        public bool InCorridor { get; private set; }
         public int Loops { get; private set; }
         public Vector2Int CurrentSector { get; private set; }
         public int LoadedSectorCount => sectors.Count;
         public Vector3 Arrival => LayoutToWorld(arrivalLayout);
         public Vector3 PlayerPosition => player != null ? player.position : Vector3.zero;
+        public FirstPersonWalker Walker => walker;
+        public Transform Player => player;
+        public PhaseDestination NextPhase => nextPhase;
         public bool CanLeaveToNextPhase => Started && !Looping && !Departing && !PhaseTransition.Busy &&
             nextPhase != null && nextPhase.IsValid;
         public AtacarejoKit Kit => kit;
         public AtacarejoAudio Sound => sound;
         public AtacarejoAnnouncer Announcer => announcer;
-        public AtacarejoCorridor Corridor => corridor;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics() => Instance = null;
@@ -191,65 +191,14 @@ namespace Ermo
             Looping = false;
         }
 
-        // Builds the school corridor physically behind the staff door. The
-        // market stays active so the player can walk back into it. Each
-        // repeated cold room has its own staff door anchor.
-        public bool OpenStaffDoor(Vector3 layoutAnchor)
-        {
-            if (!CanLeaveToNextPhase) return false;
-            if (corridor != null &&
-                (corridor.LayoutAnchor - layoutAnchor).sqrMagnitude > .01f)
-            {
-                Destroy(corridor.gameObject);
-                corridor = null;
-            }
-            if (corridor == null)
-            {
-                var corridorObject = new GameObject("Corredor para a próxima fase");
-                corridorObject.transform.SetParent(transform, false);
-                corridor = corridorObject.AddComponent<AtacarejoCorridor>();
-                corridor.Build(this, walker, nextPhase, layoutAnchor);
-            }
-            return true;
-        }
-
-        // While the player is past the threshold, the market sound/PA are
-        // muted; walking back into the store brings them back.
-        public void SetCorridorMode(bool inside)
-        {
-            if (InCorridor == inside) return;
-            InCorridor = inside;
-            if (sound != null) sound.SetMuted(inside);
-            if (inside && announcer != null) announcer.Silence();
-            ApplyCorridorLighting(inside);
-        }
-
-        // Inside the school corridor only its own faint lamps should light the
-        // space: drop the market ambient, fill light and registered fixtures.
-        void ApplyCorridorLighting(bool inside)
-        {
-            corridorLighting = inside;
-            RenderSettings.ambientLight = inside ? CorridorAmbient : Ambient;
-            AtacarejoLights.Suspended = inside;
-            if (fillLight != null) fillLight.intensity = inside ? 0f : FillIntensity;
-        }
-
-        // Called by the corridor when the lights are out and the next scene is
-        // ready: only now the market is hidden and handed to PhaseTransition.
-        public bool LeaveToNextPhase()
-        {
-            if (!CanLeaveToNextPhase) return false;
-            HandOffToNextPhase();
-            return true;
-        }
-
+        // Called by the special elevator when the screen is already black:
+        // only now the market is hidden and handed to PhaseTransition.
         public void HandOffToNextPhase()
         {
             if (Departing) return;
             Departing = true;
             announcer.LowChime();
             sound.StopAll();
-            if (corridorLighting) ApplyCorridorLighting(false);
             if (environment != null) environment.SetActive(false);
             AtacarejoLights.Clear();
         }
@@ -321,7 +270,7 @@ namespace Ermo
             RenderSettings.ambientLight = Ambient;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Exponential;
-            RenderSettings.fogColor = Darkness;
+            RenderSettings.fogColor = FogColor;
             RenderSettings.fogDensity = FogDensity;
             // Played on its own, the scene would still reflect and be lit by
             // Unity's default blue sky. Reflections come from the dark instead.
@@ -330,7 +279,7 @@ namespace Ermo
             DynamicGI.UpdateEnvironment();
             if (eye == null) return;
             eye.clearFlags = CameraClearFlags.SolidColor;
-            eye.backgroundColor = Darkness;
+            eye.backgroundColor = FogColor;
         }
 
         static Cubemap darkCubemap;
@@ -340,7 +289,7 @@ namespace Ermo
             if (darkCubemap != null) return darkCubemap;
             darkCubemap = new Cubemap(4, TextureFormat.RGBA32, false) { name = "Reflexo escuro do mercado" };
             var pixels = new Color[16];
-            for (int i = 0; i < pixels.Length; i++) pixels[i] = Darkness;
+            for (int i = 0; i < pixels.Length; i++) pixels[i] = FogColor;
             foreach (CubemapFace face in System.Enum.GetValues(typeof(CubemapFace)))
                 if (face != CubemapFace.Unknown) darkCubemap.SetPixels(pixels, face);
             darkCubemap.Apply();
@@ -380,7 +329,6 @@ namespace Ermo
             environment.transform.SetParent(transform, false);
             fillLight = CreateFillLight(environment.transform);
             RenderSettings.sun = fillLight;
-            corridorLighting = false;
             AtacarejoLights.Suspended = false;
             RenderSettings.ambientLight = Ambient;
             BuildMirrorOffsets();
@@ -462,7 +410,7 @@ namespace Ermo
             {
                 Vector3 layout = LayoutPosition(player.position);
                 float dx = layout.x - arrivalLayout.x, dz = layout.z - arrivalLayout.z;
-                if (freezerArrival || AtacarejoLayout.IsFrigorificoArea(cell) ||
+                if (freezerArrival || AtacarejoLayout.IsFrigorificoArea(Seed, cell) ||
                     dx * dx + dz * dz >= AtacarejoLayout.FrigorificoMinDistance * AtacarejoLayout.FrigorificoMinDistance)
                 {
                     frigorificoRevealed = true;
@@ -524,7 +472,7 @@ namespace Ermo
             {
                 var cell = center + new Vector2Int(x, z);
                 if (!frigorificoRevealed && cell != center &&
-                    AtacarejoLayout.IsFrigorificoArea(cell)) continue;
+                    AtacarejoLayout.IsFrigorificoArea(Seed, cell)) continue;
                 if (!sectors.ContainsKey(cell)) wanted.Add(cell);
             }
             wanted.Sort((a, b) => (a - center).sqrMagnitude.CompareTo((b - center).sqrMagnitude));

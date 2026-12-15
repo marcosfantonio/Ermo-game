@@ -41,9 +41,9 @@ namespace Ermo
         [Range(0, 1)] public float waterTowerChance = .9f;
         [Range(0, 1)] public float turbineChance = .12f;
         [Header("Cisterns — the passage only appears far from the spawn")]
-        [Tooltip("Cisterns closer than this (metres, from the world origin used by the spawn) keep ordinary water.")]
-        [Min(0)] public float specialCisternDistance = 260f;
-        [Tooltip("Share of eligible distant cisterns that open into the Balneário.")]
+        [Tooltip("Cisterns closer than this (metres, from the world origin used by the spawn) keep ordinary water. Beyond it the chance rises from specialCisternChance to 70% at 1600 m and 100% at 2400 m.")]
+        [Min(0)] public float specialCisternDistance = 800f;
+        [Tooltip("Base chance at specialCisternDistance, scaled by the candidate spacing.")]
         [Range(0, 1)] public float specialCisternChance = .2f;
         [Header("Camera")]
         public CyberShotProfile cameraProfile;
@@ -116,7 +116,7 @@ namespace Ermo
         public AudioClip waterStepClip;
         [Tooltip("Loop used by slides, waterfalls and splash fountains.")]
         public AudioClip waterfallClip;
-        [Range(0, 1)] public float audioVolume = .7f;
+        [Range(0, 1)] public float audioVolume = 1f;
         [Range(0, 1)] public float breezeVolume = .18f;
         [Range(0, 1)] public float footstepVolume = .48f;
         [Header("Future authored locations (IDs must remain stable)")]

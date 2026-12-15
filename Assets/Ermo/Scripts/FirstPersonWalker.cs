@@ -50,6 +50,7 @@ namespace Ermo
         private float crouchAmount;
         private bool riseHeld;
         private float seatedEyeHeight = StandEye;
+        private float worldViewRange;
         private Vector3 seatedReturnPosition;
         private float seatedReturnYaw, seatedReturnPitch;
         public bool IsCrouching => crouchAmount > .5f;
@@ -100,11 +101,21 @@ namespace Ermo
             }
         }
 
+        // Active destinations (the Balneário) close their own fog horizon much
+        // earlier than the rural range. 0 restores the settings-based range.
+        public void SetWorldViewRange(float farClip)
+        {
+            worldViewRange = farClip > 0f ? farClip : 0f;
+            RefreshViewDistance();
+        }
+
         // The graphics presets can change the view distance at runtime.
         public void RefreshViewDistance()
         {
-            if (View == null || settings == null) return;
-            View.farClipPlane = CameraFarClip;
+            if (View == null) return;
+            View.farClipPlane = worldViewRange > 0f
+                ? Mathf.Min(worldViewRange, CameraFarClip)
+                : CameraFarClip;
         }
 
         public static void LockCursor(bool locked)

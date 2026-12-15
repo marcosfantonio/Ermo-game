@@ -186,8 +186,8 @@ namespace Ermo
         public IEnumerable<int> BuildSteps()
         {
             layout.Validate();
-            BuildDeck(-BalnearioLayout.HalfSector,BalnearioLayout.HalfSector,BalnearioLayout.LowerDeck);
-            yield return 0;
+            foreach (int step in BuildDeckSteps(-BalnearioLayout.HalfSector,BalnearioLayout.HalfSector,BalnearioLayout.LowerDeck))
+                yield return 0;
             BuildPaths();
             foreach (var pool in layout.pools) { BuildPool(pool); BuildPoolDeck(pool); yield return 0; }
             if (layout.slidePool >= 0) { BuildSlides(); yield return 0; }
@@ -201,7 +201,7 @@ namespace Ermo
                 else if (site.kind == 1) { Lounger(group,new Vector3(-.8f,0,0)); Lounger(group,new Vector3(.8f,0,0)); }
                 else if (site.kind == 2) Palm(group,site.scale);
                 else Bush(group,site.scale);
-                if (i%12 == 11) yield return 0;
+                if (i%6 == 5) yield return 0;
             }
             if (layout.playground && layout.pools.Count > 0)
             {
@@ -209,9 +209,9 @@ namespace Ermo
                 Mushroom(layout.pools[0],new Vector2(4,2),1.15f);
             }
             BuildWaterPlay(); yield return 0;
-            BatchRenderers();
+            foreach (int step in BatchRenderersSteps()) yield return 0;
         }
-        private void BuildDeck(float minZ, float maxZ, float y)
+        private IEnumerable<int> BuildDeckSteps(float minZ, float maxZ, float y)
         {
             // Subtract each star-shaped pool as a fan of convex triangles. This leaves real holes,
             // including concave kidney outlines, instead of hiding a solid plane under water.
@@ -226,8 +226,10 @@ namespace Ermo
                 }
                 cutouts.Add(cutout);
             }
-            for (float z = minZ; z < maxZ; z += 4) for (float x = -BalnearioLayout.HalfSector; x < BalnearioLayout.HalfSector; x += 4)
+            for (float z = minZ; z < maxZ; z += 4)
             {
+                for (float x = -BalnearioLayout.HalfSector; x < BalnearioLayout.HalfSector; x += 4)
+                {
                 float endZ = Mathf.Min(z+4,maxZ);
                 var pieces = new List<List<Vector2>> { new List<Vector2> { new Vector2(x,z),new Vector2(x+4,z),new Vector2(x+4,endZ),new Vector2(x,endZ) } };
                 foreach (var pool in cutouts)
@@ -258,6 +260,8 @@ namespace Ermo
                         if (Mathf.Abs(Cross(piece[i]-piece[0],piece[i+1]-piece[0])) > .00001f)
                             triangles.AddRange(new[] { start,start+i+1,start+i });
                 }
+                }
+                yield return 0;
             }
             MeshObject("Continuous garden ground / real pool cutouts",root,vertices,triangles,grass,true);
         }
@@ -425,7 +429,7 @@ namespace Ermo
             }
             var treads = new float[PoolLadderTreadDrops.Length];
             for (int i = 0; i < treads.Length; i++) treads[i] = pool.depth+PoolLadderLift-PoolLadderTreadDrops[i];
-            ladder.gameObject.AddComponent<PoolLadderAccess>().Initialize(pool.depth,treads);
+            ladder.gameObject.AddComponent<PoolLadderAccess>().Initialize(pool.depth,treads,layout.coordinate);
         }
         private void Fence(Vector3 a, Vector3 b)
         {
@@ -504,7 +508,7 @@ namespace Ermo
                     foreach (float x in new[] { -.19f,.19f }) foreach (float z in new[] { -.17f,.17f })
                         Pole("Chair leg",seat,new Vector3(x,0,z),new Vector3(x,.44f,z),.025f,white);
                 }
-                seat.gameObject.AddComponent<BalnearioSeat>().Initialize(chairModel != null ? 1.32f : 1.22f);
+                seat.gameObject.AddComponent<BalnearioSeat>().Initialize(chairModel != null ? 1.32f : 1.22f,layout.coordinate);
             }
             // Separate hash: radios do not perturb the existing furniture/layout RNG.
             int hash = unchecked(layout.seed*397 ^ Mathf.RoundToInt(group.localPosition.x*31) ^ Mathf.RoundToInt(group.localPosition.z*131));
@@ -525,7 +529,7 @@ namespace Ermo
                     Box("Speaker grille",radio,new Vector3(-.045f,.105f,-.064f),new Vector3(.15f,.15f,.012f),metal,false);
                     Primitive("Tuning knob",PrimitiveType.Sphere,radio,new Vector3(.095f,.14f,-.07f),Vector3.one*.035f,white,false);
                     Pole("Radio aerial",radio,new Vector3(.10f,.21f,0),new Vector3(.16f,.51f,0),.004f,metal);
-                    radio.gameObject.AddComponent<BalnearioRadio>().Initialize(((uint)hash%1000)/1000f);
+                    radio.gameObject.AddComponent<BalnearioRadio>().Initialize(((uint)hash%1000)/1000f,layout.coordinate);
                 }
             }
         }
@@ -535,7 +539,7 @@ namespace Ermo
             var anchor = new GameObject("Sun lounger seat anchor").transform;
             anchor.SetParent(group,false);
             anchor.localPosition = p+new Vector3(0,0,.15f);
-            anchor.gameObject.AddComponent<BalnearioSeat>().Initialize(1.02f);
+            anchor.gameObject.AddComponent<BalnearioSeat>().Initialize(1.02f,layout.coordinate);
             var back = Box("Reclining back",group,p+new Vector3(0,.59f,-.65f),new Vector3(.64f,.09f,.85f),white);
             back.transform.localRotation = Quaternion.Euler(32,0,0);
             foreach (float x in new[] { -.26f,.26f }) foreach (float z in new[] { -.6f,.7f })
@@ -1186,7 +1190,14 @@ namespace Ermo
             return false;
         }
 
-        private void BatchRenderers()
+        private bool CastsShadow(Material mat)
+        {
+            if (mat == null) return false;
+            if (mat == grass || mat == paving || mat == tile || mat == coping || mat == water || mat == specialWater) return false;
+            if (mat.renderQueue >= (int)RenderQueue.Transparent) return false;
+            return true;
+        }
+        private IEnumerable<int> BatchRenderersSteps()
         {
             // One mesh per material/sector. Discard source renderers, not thousands of disabled copies.
             var batches = new Dictionary<Material,List<CombineInstance>>();
@@ -1224,7 +1235,11 @@ namespace Ermo
                 var go = new GameObject(mesh.name,typeof(MeshFilter),typeof(MeshRenderer)); go.transform.SetParent(root,false);
                 if (pair.Key == water || pair.Key == specialWater || pair.Key.shader.name == "Ermo/Slide Water" ||
                     pair.Key.shader.name == "Ermo/Shower Water") go.layer = 4;
-                go.GetComponent<MeshFilter>().sharedMesh = mesh; go.GetComponent<MeshRenderer>().sharedMaterial = pair.Key;
+                var renderer = go.GetComponent<MeshRenderer>();
+                renderer.sharedMaterial = pair.Key;
+                renderer.shadowCastingMode = CastsShadow(pair.Key) ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                go.GetComponent<MeshFilter>().sharedMesh = mesh;
+                yield return 0;
             }
             var detailRenderers = new List<Renderer>();
             foreach (var pair in detailBatches)
@@ -1232,10 +1247,12 @@ namespace Ermo
                 var mesh = new Mesh { name = "Balneario detail batch / "+pair.Key.name, indexFormat = IndexFormat.UInt32 };
                 mesh.CombineMeshes(pair.Value.ToArray(),true,true); owned.Add(mesh);
                 var go = new GameObject(mesh.name,typeof(MeshFilter),typeof(MeshRenderer)); go.transform.SetParent(root,false);
-                go.GetComponent<MeshFilter>().sharedMesh = mesh;
                 var renderer = go.GetComponent<MeshRenderer>();
                 renderer.sharedMaterial = pair.Key;
+                renderer.shadowCastingMode = GraphicsPresets.Current == GraphicsPreset.Baixo ? ShadowCastingMode.Off : ShadowCastingMode.On;
                 detailRenderers.Add(renderer);
+                go.GetComponent<MeshFilter>().sharedMesh = mesh;
+                yield return 0;
             }
             if (detailRenderers.Count > 0)
                 LodProxy.AttachDetail(root.gameObject, detailRenderers.ToArray(), 150f,
@@ -1251,12 +1268,15 @@ namespace Ermo
                 renderer.shadowCastingMode = ShadowCastingMode.Off;
                 renderer.receiveShadows = false;
                 go.GetComponent<MeshFilter>().sharedMesh = mesh;
+                yield return 0;
             }
+            int cleanup = 0;
             foreach (var filter in sources)
             {
                 var collider = filter.GetComponent<Collider>();
                 if ((collider == null || !collider.enabled) && filter.transform.childCount == 0) Object.Destroy(filter.gameObject);
                 else { Object.Destroy(filter.GetComponent<MeshRenderer>()); Object.Destroy(filter); }
+                if (++cleanup%64 == 0) yield return 0;
             }
         }
     }

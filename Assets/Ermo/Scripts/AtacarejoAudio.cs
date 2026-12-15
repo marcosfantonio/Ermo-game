@@ -21,7 +21,7 @@ namespace Ermo
         bool stopped;
         bool muted;
 
-        public float Volume => settings != null ? settings.audioVolume : .7f;
+        public float Volume => settings != null ? settings.audioVolume : 1f;
         float FootstepVolume => settings != null ? settings.footstepVolume : .48f;
         public int StepsPlayed { get; private set; }
 

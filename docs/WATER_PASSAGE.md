@@ -11,6 +11,12 @@
 
 O destino é **`Assets/Ermo/Scenes/Balneario.unity`**: um parque aquático procedural contínuo, com streaming de setores, piscinas variadas, jardins, mobiliário e atrações, sem limite externo cercado. O jogador emerge obrigatoriamente no centro livre da piscina principal, sobre um fundo raso com colisão. A trajetória e a animação de emersão permanecem iguais. Veja [BALNEARIO.md](BALNEARIO.md) para referências e regras de distribuição. Voltar a uma seed pelo menu recria **Sitios** e prepara novamente a chegada do balneário correspondente; ainda não há passagem de retorno pela água.
 
+## Regra da passagem
+
+- A cisterna especial só pode existir a partir de **800 m** do spawn. A partir daí a chance é determinística por seed/cisterna e sobe de **20% em 800 m** para **70% em 1.600 m** e **100% em 2.400 m**.
+- Como as casas aparecem a cada 180 m e ~72% delas têm cisterna, o candidato médio fica a cada ~250 m; a curva é ajustada por esse espaçamento (`PassageChance`). O teto de 100% é antecipado em um espaçamento de candidato para garantir a saída até 2.400 m.
+- A regra é compartilhada com o tobogã especial e a câmara 13 do Atacarejo; a distância é medida a partir da chegada da fase.
+
 ## Integração
 
 - A distribuição procedural e os registros salvos continuam iguais. `WorldGeometry` substitui o visual/física das antigas caixas-d'água pelo modelo autoral `Resources/Ermo/cisterna.fbx`; se o modelo faltar, a torre procedural antiga continua como fallback.

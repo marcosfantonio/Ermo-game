@@ -37,8 +37,8 @@ namespace Ermo
         static readonly List<Entry> entries = new List<Entry>();
         static MaterialPropertyBlock block;
 
-        // While the player is inside the school corridor the whole market goes
-        // dark so no store light bleeds through the non-shadowing walls.
+        // Kept for scripted dark moments; the old school corridor was replaced
+        // by the special elevator, which hands the market off already black.
         public static bool Suspended { get; set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

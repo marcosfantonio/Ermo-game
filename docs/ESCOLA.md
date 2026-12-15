@@ -4,7 +4,7 @@
 
 `Assets/Ermo/Scenes/Escola.unity` é uma fase independente e **infinita**: abra a cena e aperte **Play**. A cena não depende de nenhuma outra — ela mesma cria o jogador, a câmera e a escola ao redor.
 
-O cenário é um colégio vazio de corredores longos, luz fluorescente esverdeada e salas fechadas. Um corredor nunca termina numa parede: ele segue até a névoa e se dobra em cruzamentos que se repetem. Andar para qualquer lado reconstrói a mesma planta, porque a escola é uma função pura da posição na grade — não há layout salvo, e a seed só escolhe o estilo (A, B ou C), nunca o traçado.
+O cenário é um colégio vazio de corredores longos, luz fluorescente esverdeada e salas fechadas. Um corredor nunca termina numa parede: ele segue até o fundo escuro e se dobra em cruzamentos que se repetem. Andar para qualquer lado reconstrói a mesma planta, porque a escola é uma função pura da posição na grade — não há layout salvo, e a seed só escolhe o estilo (A, B ou C), nunca o traçado.
 
 Esta é a **Etapa 3**: corredores, cruzamentos e os blocos de 8 × 8 m entre eles, que podem conter uma sala grande, duas salas pequenas ou continuar fechados. As salas abrem para o corredor por portas que giram com **E**. De tempos em tempos um sino toca e a distribuição das salas muda. Entre uma badalada e outra, uma **sala bagunçada** pode nascer no chunk atual; entrar nela três vezes termina a fase.
 
@@ -21,7 +21,7 @@ Esta é a **Etapa 3**: corredores, cruzamentos e os blocos de 8 × 8 m entre ele
 | **F3** | Mostrar ou ocultar o HUD de depuração |
 | **F5** | Tocar o sino na hora (depuração; só no miolo do corredor) |
 
-O jogador nasce no meio de um corredor, olhando para o fundo. A abertura tem o mesmo "acordar" de duas câmeras do resto do projeto: o olho sobe de 1,12 m para 1,65 m enquanto o olhar endireita.
+O jogador nasce no meio de um corredor, olhando para o fundo. A abertura tem o mesmo "acordar" de duas câmeras do resto do projeto: o olho sobe de 1,12 m para 1,65 m enquanto o olhar endireita. Quando chega pelo **elevador especial do Atacarejo**, o `SchoolBootstrap.RequestLyingArrival()` é chamado antes da troca de cena e ele acorda deitado no chão do corredor, com o olho baixo e a câmera inclinada, endireitando ao longo de alguns segundos.
 
 Em Play, as teclas **1–6** pulam para sítios, balneário, atacarejo, escola, rodoviária e shopping (atalho de desenvolvimento, disponível em todas as fases).
 
@@ -32,7 +32,7 @@ Em Play, as teclas **1–6** pulam para sítios, balneário, atacarejo, escola, 
 | Tile do módulo | 4 × 4 m |
 | Distância entre corredores | 12 m (3 tiles) |
 | Chunk | 24 m (6 × 6 tiles) |
-| Chunks carregados | 5 × 5 ao redor do jogador (a sala especial pode pinar mais um ou dois até a entrada) |
+| Chunks carregados | raio de 4 chunks ao redor do jogador (~49 chunks; a sala especial pode pinar mais um ou dois até a entrada) |
 | Altura do pé-direito | 3,0 m (A), 3,2 m (C), 3,4 m (B) |
 
 A regra é global: existe corredor onde `célula % 3 == 0` em X ou em Z, e cruzamento onde as duas divisões acontecem. Por isso dois chunks vizinhos sempre concordam na emenda — a borda de um chunk cai sempre sobre um cruzamento.
@@ -78,6 +78,7 @@ A fase tem um objetivo sem HUD e sem tutorial: encontrar a **sala bagunçada** e
 - **Mobília:** `SchoolFurniture.PlanSpecial` usa a mesma sala grande, mas aumenta a densidade (10–13, 15–19 e 20–25 conjuntos), tomba carteiras/cadeiras e, no terceiro estado, empilha alguns conjuntos. A faixa de entrada de 2,6 m continua livre.
 - **Final:** na terceira entrada o jogador perde o controle, a tela sofre uma náusea forte (`SchoolShift` com 3,4 s e intensidade 1,5), o sino bate cinco vezes com tom mais grave e a fase chama `PhaseTransition` para a próxima cena. O destino fica no campo **Next Phase** do `SchoolBootstrap` (padrão: Sítios).
 - **Sino manual:** não existe. O sino automático de 60–90 s é o único relógio; **F5** continua sendo o atalho de depuração.
+- **Atalho digitado `sino`:** em Play, digitar **sino** na Escola faz nascer a sala bagunçada já na terceira visita; entrar nela dispara o final e chama a próxima fase. Também funciona o atalho **marlon** do Laboratório de jogos.
 - As salas bagunçadas normais de ~4% continuam existindo como variação de mobília. A sala especial se distingue pela luz fria na porta, pelo quadro com riscos e pela evolução em três estados.
 
 ## Mobília
@@ -119,7 +120,7 @@ Todas as caixas dos modelos originais estão modeladas de dentro para fora (volu
 
 A seed escolhe **um estilo para a fase inteira** (`WorldHash.Of(seed + "/escola/estilo") % 3`), não um por chunk: assim não aparecem emendas de altura de parede entre A, B e C.
 
-Cada tile ganha um fluorescente fraco, verde, determinístico por tile: ele respira devagar e muito raramente pisca. O brilho real vem do painel emissivo (`luz`) no forro; a luz direcional é só um sussurro e não faz sombra. Cada porta com sala recebe ainda uma luz fraca logo abaixo do batente: o vão tem 0,75 m de profundidade e a luz do forro não alcança a face voltada para baixo, que antes lia como um buraco preto. As duas emissões usam a keyword **local** `_EMISSION` do URP. O céu é removido, a névoa é exponencial e o reflexo padrão é um cubemap quase preto — o olho limpa na cor da névoa, então um vão não construído lê como distância, nunca como buraco.
+Cada tile ganha um fluorescente fraco, verde, determinístico por tile: ele respira devagar e muito raramente pisca. O brilho real vem do painel emissivo (`luz`) no forro; a luz direcional é só um sussurro e não faz sombra. Cada porta com sala recebe ainda uma luz fraca logo abaixo do batente: o vão tem 0,75 m de profundidade e a luz do forro não alcança a face voltada para baixo, que antes lia como um buraco preto. As duas emissões usam a keyword **local** `_EMISSION` do URP. O céu é removido e o reflexo padrão é um cubemap quase preto. Uma névoa exponencial escura e densa (`FogDensity = .044`), no estilo dos Sítios, fecha o horizonte em `RenderDistance = (ViewRadius + 1) × 24 m` (120 m com `ViewRadius = 4`); o olho limpa na mesma cor, então um vão não construído lê como escuridão, nunca como buraco. A casca de cada chunk usa materiais autoiluminados discretos na cor base: como o URP no OpenGL só renderiza 32 luzes adicionais por câmera, as salas e corredores distantes continuam visíveis mesmo quando as luzes reais saem do limite; perto do jogador, as luzes reais continuam ativas como destaque.
 
 ## Testes
 

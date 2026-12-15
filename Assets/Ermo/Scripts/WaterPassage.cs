@@ -43,6 +43,7 @@ namespace Ermo
         private float poolStepFrom, poolStepTo, poolStepElapsed, poolStepDuration, poolStepPause;
         private bool poolStepActive;
         private readonly StepCadence waterCadence = new StepCadence();
+        private readonly System.Collections.Generic.List<Vector2Int> nearbyCells = new System.Collections.Generic.List<Vector2Int>();
         private float cisternLensAmount, cisternSkyAmount;
         private Light cisternBaseSun;
         private float cisternBaseSunIntensity, cisternBaseFogDensity;
@@ -51,6 +52,7 @@ namespace Ermo
         private bool cisternAtmosphereCaptured;
         private GUIStyle prompt;
         private Vector3 previousHead;
+        private float radioAudibilityTimer;
         private bool mantling;
         private bool jumpingToWaterWorld;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -113,6 +115,12 @@ namespace Ermo
             { Effects.StopWaterWalking(); TickCrossing(); return; }
             if (State == PassageState.WaterWorld)
             {
+                radioAudibilityTimer -= Time.deltaTime;
+                if (radioAudibilityTimer <= 0f)
+                {
+                    radioAudibilityTimer = .25f;
+                    BalnearioRadio.TickNearby(walker.transform.position);
+                }
                 candidate = null; seatCandidate = null; radioCandidate = null;
                 if (walker.Seated)
                 {
@@ -124,11 +132,13 @@ namespace Ermo
                     poolCandidate = NearPoolLadder(walker.transform.position);
                     if (poolCandidate != null && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
                     {
+                        Effects.StopWaterWalking();
                         AttachPoolLadder(poolCandidate); return;
                     }
                     FindFurnitureCandidate();
                     if ((seatCandidate != null || radioCandidate != null) && GameInput.InteractPressed())
                     {
+                        Effects.StopWaterWalking();
                         if (radioCandidate != null) { radioCandidate.Toggle(); return; }
                         if (seatCandidate != null &&
                             walker.BeginSeated(seatCandidate.transform.position,seatCandidate.FacingYaw,seatCandidate.EyeHeight))
@@ -220,6 +230,7 @@ namespace Ermo
             Immersion = 0f;
             previousWaterPosition = walker.transform.position;
             waterCadence.Reset();
+            Effects.StopWaterWalking();
             Physics.SyncTransforms();
             ReleaseSourceScene();
             jumpingToWaterWorld = false;
@@ -265,6 +276,19 @@ namespace Ermo
 
         private PoolLadderAccess NearPoolLadder(Vector3 position)
         {
+            var world = WaterWorld.Instance;
+            if (world != null)
+            {
+                world.NearbyCells(position,1.8f,nearbyCells);
+                for (int i = 0; i < nearbyCells.Count; i++)
+                {
+                    var list = PoolLadderAccess.InCell(nearbyCells[i]);
+                    if (list == null) continue;
+                    for (int j = 0; j < list.Count; j++)
+                        if (list[j] != null && list[j].NearLadder(position)) return list[j];
+                }
+                return null;
+            }
             foreach (var access in PoolLadderAccess.Live)
                 if (access.NearLadder(position)) return access;
             return null;
@@ -276,30 +300,53 @@ namespace Ermo
             Vector3 eye = walker.View.transform.position;
             Vector3 forward = walker.View.transform.forward;
             float best = float.MaxValue;
-            foreach (var seat in BalnearioSeat.Live)
+            var world = WaterWorld.Instance;
+            if (world != null)
             {
-                if (seat == null) continue;
-                Vector3 point = seat.InteractionPoint;
-                float distance = Vector3.Distance(probe,point);
-                if (distance > 1.45f) continue;
-                Vector3 toTarget = point-eye;
-                float aim = toTarget.sqrMagnitude > .0001f ? Vector3.Dot(forward,toTarget.normalized) : 0f;
-                float score = distance - Mathf.Max(0f,aim) * .25f;
-                if (score >= best) continue;
-                best = score; seatCandidate = seat; radioCandidate = null;
+                world.NearbyCells(walker.transform.position,2f,nearbyCells);
+                for (int i = 0; i < nearbyCells.Count; i++)
+                {
+                    var seats = BalnearioSeat.InCell(nearbyCells[i]);
+                    if (seats != null) for (int j = 0; j < seats.Count; j++)
+                        ConsiderSeat(seats[j],probe,eye,forward,ref best);
+                    var radios = BalnearioRadio.InCell(nearbyCells[i]);
+                    if (radios != null) for (int j = 0; j < radios.Count; j++)
+                        ConsiderRadio(radios[j],probe,eye,forward,ref best);
+                }
+                return;
             }
-            foreach (var radio in BalnearioRadio.Live)
-            {
-                if (radio == null) continue;
-                Vector3 point = radio.InteractionPoint;
-                float distance = Vector3.Distance(probe,point);
-                if (distance > 1.7f) continue;
-                Vector3 toTarget = point-eye;
-                float aim = toTarget.sqrMagnitude > .0001f ? Vector3.Dot(forward,toTarget.normalized) : 0f;
-                float score = distance - Mathf.Max(0f,aim) * .25f;
-                if (score >= best) continue;
-                best = score; radioCandidate = radio; seatCandidate = null;
-            }
+            foreach (var seat in BalnearioSeat.Live) ConsiderSeat(seat,probe,eye,forward,ref best);
+            foreach (var radio in BalnearioRadio.Live) ConsiderRadio(radio,probe,eye,forward,ref best);
+        }
+
+        private void ConsiderSeat(BalnearioSeat seat, Vector3 probe, Vector3 eye, Vector3 forward, ref float best)
+        {
+            if (seat == null) return;
+            Vector3 point = seat.InteractionPoint;
+            Vector3 delta = point-probe;
+            float sqr = delta.sqrMagnitude;
+            if (sqr > 1.45f*1.45f) return;
+            float distance = Mathf.Sqrt(sqr);
+            Vector3 toTarget = point-eye;
+            float aim = toTarget.sqrMagnitude > .0001f ? Vector3.Dot(forward,toTarget.normalized) : 0f;
+            float score = distance - Mathf.Max(0f,aim) * .25f;
+            if (score >= best) return;
+            best = score; seatCandidate = seat; radioCandidate = null;
+        }
+
+        private void ConsiderRadio(BalnearioRadio radio, Vector3 probe, Vector3 eye, Vector3 forward, ref float best)
+        {
+            if (radio == null) return;
+            Vector3 point = radio.InteractionPoint;
+            Vector3 delta = point-probe;
+            float sqr = delta.sqrMagnitude;
+            if (sqr > 1.7f*1.7f) return;
+            float distance = Mathf.Sqrt(sqr);
+            Vector3 toTarget = point-eye;
+            float aim = toTarget.sqrMagnitude > .0001f ? Vector3.Dot(forward,toTarget.normalized) : 0f;
+            float score = distance - Mathf.Max(0f,aim) * .25f;
+            if (score >= best) return;
+            best = score; radioCandidate = radio; seatCandidate = null;
         }
 
         public bool AttachLadder(WaterTowerAccess tower)
@@ -646,7 +693,7 @@ namespace Ermo
 
         private void OnDisable()
         {
-            if (Effects != null) Effects.Tick(0,true,0);
+            if (Effects != null) { Effects.StopWaterWalking(); Effects.Tick(0,true,0); }
             Shader.SetGlobalFloat("_ErmoLensAmount",0f);
             Shader.SetGlobalFloat("_ErmoCisternSun",0f);
             if (!sourceReleased) ResetCisternLens();
@@ -731,6 +778,7 @@ namespace Ermo
             destinationDeep = destination.Arrival+Vector3.down*3.45f;
             previousWaterPosition = destinationDeep;
             waterCadence.Reset();
+            Effects.StopWaterWalking();
             walker.transform.rotation = Quaternion.Euler(0,sourceYaw,0);
             walker.SetTraversalPose(destinationDeep,-entryPitch,180);
             elapsed = 0; State = PassageState.Emerging;

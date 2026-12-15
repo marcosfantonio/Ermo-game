@@ -99,7 +99,7 @@ namespace Ermo
 
             float nearestDistance = nearest != null ? Mathf.Sqrt(nearestSqr) : HumRadius;
             float near = nearest != null ? Mathf.Clamp01(1f - nearestDistance / HumRadius) : 0f;
-            float volume = settings != null ? settings.audioVolume : .7f;
+            float volume = settings != null ? settings.audioVolume : 1f;
             float lampLevel = nearest != null ? nearest.CurrentLevel : 0f;
             float influence = SchoolGuide.Influence(walker.transform.position, out float wave);
             // Perto da sala especial a crepitação precisa dominar; o zumbido

@@ -62,7 +62,7 @@ namespace Ermo
             if (audioCarry != null) audioCarry.SetDescent(startNorm, 0f);
             if (world.Wind != null)
             {
-                world.Wind.time = 0f;
+                world.Wind.time = TobogaTransitionWorld.DescentStartSeconds;
                 world.Wind.pitch = Mathf.Lerp(.85f, 1.22f, startNorm);
                 world.Wind.volume = Mathf.Lerp(.22f, .95f, startNorm) * world.AudioVolume;
                 if (!world.Wind.isPlaying) world.Wind.Play();
@@ -228,7 +228,11 @@ namespace Ermo
                     Mathf.Lerp(world.BaseFieldOfView, 86f, norm), 1f - Mathf.Exp(-dt * 2.2f));
             if (world.Wind != null && world.Wind.clip != null)
             {
-                if (!world.Wind.isPlaying) { world.Wind.time = 0f; world.Wind.Play(); }
+                if (!world.Wind.isPlaying)
+                {
+                    world.Wind.time = TobogaTransitionWorld.DescentStartSeconds;
+                    world.Wind.Play();
+                }
                 float target = Mathf.Lerp(.22f, .95f, norm) * world.AudioVolume;
                 world.Wind.volume = Mathf.MoveTowards(world.Wind.volume, target, dt * 2.6f);
                 world.Wind.pitch = Mathf.Lerp(.85f, 1.22f, norm);

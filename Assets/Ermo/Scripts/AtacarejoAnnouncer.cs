@@ -108,7 +108,8 @@ namespace Ermo
             if (voice != null) voice.Stop();
         }
 
-        // The chime pitched down, used when the staff door closes behind you.
+        // The chime pitched down, used when the special elevator hands off
+        // the market to the next phase.
         public void LowChime()
         {
             Silence();
@@ -143,17 +144,18 @@ namespace Ermo
         {
             Vector3 p = world.LayoutPosition(walker.transform.position);
             var flat = new Vector2(p.x, p.z);
-            var coldDoor = new Vector2(AtacarejoLayout.ColdAisleX, AtacarejoLayout.ColdDoor.z);
             var exitDoor = new Vector2(AtacarejoLayout.ExitDoor.x, AtacarejoLayout.ExitDoor.z);
             bool onJunction = Mathf.Abs(p.x - AtacarejoLayout.PathX) < 6f && p.z > 21f && p.z < 34f;
+            bool nearColdDoor = AtacarejoLayout.TryNearestColdRoom(world.Seed, flat, 2, out _, out _, out var coldDoor) &&
+                Vector2.Distance(flat, coldDoor) < 13f;
 
             if (!said[(int)Cue.Arrival] && Time.time - startedAt > 5f) Speak(Cue.Arrival);
             else if (!said[(int)Cue.Junction] && onJunction) Speak(Cue.Junction);
-            else if (!said[(int)Cue.Locker] && AtacarejoLayout.Locker.Contains(flat)) Speak(Cue.Locker);
-            else if (!said[(int)Cue.ColdInside] && AtacarejoLayout.ColdRoom.Contains(flat)) Speak(Cue.ColdInside);
-            else if (!said[(int)Cue.ColdNear] && Vector2.Distance(flat, coldDoor) < 13f) Speak(Cue.ColdNear);
+            else if (!said[(int)Cue.Locker] && AtacarejoLayout.InLocker(world.Seed, flat)) Speak(Cue.Locker);
+            else if (!said[(int)Cue.ColdInside] && AtacarejoLayout.InColdRoom(world.Seed, flat)) Speak(Cue.ColdInside);
+            else if (!said[(int)Cue.ColdNear] && nearColdDoor) Speak(Cue.ColdNear);
             else if (!said[(int)Cue.Exit] && Vector2.Distance(flat, exitDoor) < 9f) Speak(Cue.Exit);
-            else if (Time.time - lastLost > 80f && Time.time - lastLine > 20f && RouteDistance(flat) > LostDistance)
+            else if (Time.time - lastLost > 80f && Time.time - lastLine > 20f && RouteDistance(world.Seed, flat) > LostDistance)
             {
                 lastLost = Time.time;
                 Say(LostLine);
@@ -198,15 +200,13 @@ namespace Ermo
             voice.PlayDelayed(1.05f);
         }
 
-        // Distance to the nearest route (lit row, cold route, locker lane), in plan metres.
-        static float RouteDistance(Vector2 p)
+        // Distance to the nearest route (lit row or an active cold route), in plan metres.
+        static float RouteDistance(string seed, Vector2 p)
         {
-            float x = AtacarejoLayout.PathX, coldX = AtacarejoLayout.ColdAisleX, coldZ = AtacarejoLayout.ColdRouteZ;
-            float lane = AtacarejoLayout.LockerDoor.z;
+            float x = AtacarejoLayout.PathX;
             float best = Segment(p, new Vector2(x, -12f), new Vector2(x, AtacarejoLayout.ExitDoor.z));
-            best = Mathf.Min(best, Segment(p, new Vector2(x, coldZ), new Vector2(coldX, coldZ)));
-            best = Mathf.Min(best, Segment(p, new Vector2(coldX, coldZ), new Vector2(coldX, lane)));
-            return Mathf.Min(best, Segment(p, new Vector2(coldX, lane), new Vector2(AtacarejoLayout.NextDoor.x, lane)));
+            best = Mathf.Min(best, AtacarejoLayout.DistanceToColdRoute(seed, p));
+            return best;
         }
 
         static float Segment(Vector2 p, Vector2 a, Vector2 b)

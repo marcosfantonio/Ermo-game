@@ -17,6 +17,7 @@ namespace Ermo
         private AudioSource events, bed, waterWalk;
         private AudioClip entry, exit, underwater, waterStep, waterJump, ladderStep;
         private float wetRemaining, walkTimer, captureTimer;
+        private int capturedSectorRevision = -1;
         private bool submerged, paused, ownsWaterStep;
         private readonly List<FilterState> filters = new List<FilterState>();
         private sealed class FilterState
@@ -117,7 +118,9 @@ namespace Ermo
             walkTimer = 0f;
             if (waterWalk == null) return;
             waterWalk.volume = 0f;
-            if (waterWalk.isPlaying) waterWalk.Stop();
+            // Stop even when the source was paused (menu): isPlaying is not a
+            // reliable guard for paused sources and would leave them stuck.
+            waterWalk.Stop();
         }
 
         public void PlayLadderStep()
@@ -134,7 +137,7 @@ namespace Ermo
             events.volume = Volume; events.PlayOneShot(exit,.7f);
         }
 
-        private float Volume => settings != null ? settings.audioVolume : .7f;
+        private float Volume => settings != null ? settings.audioVolume : 1f;
 
         public void Tick(float immersion, bool menuOpen, float dt)
         {
@@ -164,11 +167,31 @@ namespace Ermo
                 captureTimer -= dt;
                 if (captureTimer <= 0f || filters.Count == 0)
                 {
-                    captureTimer = .15f;
-                    CaptureNewFilters();
+                    var water = WaterWorld.Instance;
+                    if (water != null && water.Visible)
+                    {
+                        // Streamed sectors only add sources when they finish.
+                        // Rebuild the list then instead of scanning every .15 s.
+                        if (water.SectorRevision != capturedSectorRevision)
+                        {
+                            capturedSectorRevision = water.SectorRevision;
+                            captureTimer = .15f;
+                            CaptureNewFilters();
+                        }
+                        else captureTimer = .5f;
+                    }
+                    else
+                    {
+                        captureTimer = .15f;
+                        CaptureNewFilters();
+                    }
                 }
             }
-            else captureTimer = 0f;
+            else
+            {
+                captureTimer = 0f;
+                capturedSectorRevision = -1;
+            }
             MuffleCutoff = Mathf.Lerp(22000,650,Mathf.SmoothStep(0,1,immersion));
             foreach (var state in filters)
             {
@@ -263,6 +286,14 @@ namespace Ermo
             var clip = AudioClip.Create("Metal ladder rung",data.Length,1,rate,false);
             clip.SetData(data,0);
             return clip;
+        }
+
+        private void OnDisable()
+        {
+            walkTimer = 0f;
+            if (events != null) events.Stop();
+            if (bed != null) bed.Stop();
+            if (waterWalk != null) { waterWalk.volume = 0f; waterWalk.Stop(); }
         }
 
         private void OnDestroy()

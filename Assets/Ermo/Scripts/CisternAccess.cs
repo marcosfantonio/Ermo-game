@@ -102,7 +102,7 @@ namespace Ermo
             Special = special;
             waterSurfaceY = waterSurface;
             waterBottomY = waterBottom;
-            volume = settings != null ? settings.audioVolume : .7f;
+            volume = settings != null ? settings.audioVolume : 1f;
 
             AudioClip waterClip = special
                 ? (settings != null ? settings.waterfallClip : null)

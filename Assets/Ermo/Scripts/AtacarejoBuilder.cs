@@ -5,8 +5,8 @@ namespace Ermo
 {
     // Turns one sector plan (AtacarejoLayout) into objects: floor and ceiling
     // first so the sector is walkable at once, then one piece per step.
-    // Fixtures get their lights here; the cold room interior, the meat locker
-    // and door lintels come from AtacarejoDressing.
+    // Fixtures get their lights here; the cold room interior, the shared
+    // elevators and door lintels come from AtacarejoDressing.
     public sealed class AtacarejoBuilder
     {
         // Light levels are tuned against the Dreamcore auto exposure, which
@@ -29,7 +29,6 @@ namespace Ermo
         readonly bool freezerArrival;
         readonly List<Bounds> proxyBounds = new List<Bounds>();
         readonly List<Material> proxyMaterials = new List<Material>();
-        ColdDoor roomDoor;
         const float SectorLodDistance = 64f;
         const float DressingProxyMinSize = 1.6f;
 
@@ -48,6 +47,9 @@ namespace Ermo
             foreach (var item in layout.Items)
             {
                 if (item.Kind != AtacarejoLayout.Kind.Piso && item.Kind != AtacarejoLayout.Kind.Forro) continue;
+                if (item.Kind == AtacarejoLayout.Kind.Piso && layout.HasColdRoom &&
+                    AtacarejoLayout.SpecialElevatorFloorTileOverlaps(layout.Sector, item.World.x, item.World.z))
+                    continue;
                 Spawn(item);
             }
             yield return 1;
@@ -244,28 +246,11 @@ namespace Ermo
                     break;
                 }
                 case AtacarejoLayout.Kind.PortaCamara:
-                {
-                    var door = go.AddComponent<ColdDoor>();
-                    if (layout.HasColdRoom) roomDoor = door;
+                    go.AddComponent<ColdDoor>();
                     break;
-                }
                 case AtacarejoLayout.Kind.PortaFrigorifico:
                     go.AddComponent<ColdDoor>().Noun = "o frigorífico";
                     break;
-                case AtacarejoLayout.Kind.PortaFundo:
-                {
-                    // The exit gap is 1.6 m: keep the root collider at that
-                    // size and let the hinged door build its own frame/leaf.
-                    go.transform.localScale = Vector3.one;
-                    var box = go.GetComponent<BoxCollider>();
-                    if (box != null) box.size = new Vector3(.12f, 2.4f, 1.6f);
-                    var exit = go.AddComponent<AtacarejoExitDoor>();
-                    exit.Destination = AtacarejoExitDoor.Leads.NextPhase;
-                    exit.LayoutPosition = item.World;
-                    exit.RoomDoor = roomDoor;
-                    exit.BuildHingedDoor();
-                    break;
-                }
             }
             if (IsProxyStructure(item.Kind)) CollectProxy(go);
         }

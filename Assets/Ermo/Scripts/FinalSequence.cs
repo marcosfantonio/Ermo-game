@@ -198,6 +198,23 @@ namespace Ermo
         private void LateUpdate()
         {
             if (walker == null || walker.ViewOrientation == null) return;
+
+            // O ônibus e a estrada se movem no Update do PrologoRoad; a pose
+            // do passageiro é reaplicada aqui, depois de todos os Updates,
+            // para a câmera acompanhar o banco sem atrasar um quadro (o que
+            // a jogava para trás e a fazia tremer dentro do ônibus).
+            if (stage == Stage.BusWake)
+            {
+                ApplySeatedPose(false);
+                return;
+            }
+            if (stage == Stage.Departing || stage == Stage.Ending)
+            {
+                if (departureOutside) UpdateOutsideCamera();
+                else ApplySeatedPose(true);
+                return;
+            }
+
             if (stage != Stage.Walking || walker.LookPitch != walker.LookPitch) return;
 
             // O walker reescreve a pose no Update; aqui entram só o abatimento
@@ -309,7 +326,6 @@ namespace Ermo
             seatedYaw = yaw + swayYaw;
             seatedPitch = pitch + breathPitch;
             seatedRoll = swayRoll;
-            ApplySeatedPose(false);
 
             // O primeiro frame visível já é dentro do ônibus em movimento; a
             // cabeça sobe enquanto o preto some e os olhos piscam devagar.
@@ -469,7 +485,7 @@ namespace Ermo
         private void UpdateMemoryMusic(float dt, bool open, bool fadeOut)
         {
             if (memoryMusic == null) return;
-            float master = settings != null ? settings.audioVolume : .7f;
+            float master = settings != null ? settings.audioVolume : 1f;
             float target = fadeOut ? 0f : (open ? .5f : .16f) * master;
             float speed = fadeOut ? .4f * master : (open ? .35f : .18f);
             memoryMusic.volume = Mathf.MoveTowards(memoryMusic.volume, target, dt * speed);
@@ -487,7 +503,6 @@ namespace Ermo
         {
             if (!departureOutside)
             {
-                ApplySeatedPose(true);
                 black = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, .55f, stageTime));
                 if (keepsakeMoment && busAudio != null && !breathingCut)
                 {
@@ -499,7 +514,6 @@ namespace Ermo
                 return;
             }
 
-            UpdateOutsideCamera();
             if (keepsakeMoment && busAudio != null && !breathingCut)
             {
                 breathAge += dt;
@@ -609,8 +623,6 @@ namespace Ermo
 
         private void UpdateEnding(float dt)
         {
-            if (departureOutside) UpdateOutsideCamera();
-            else ApplySeatedPose(true);
             UpdateMemoryMusic(dt, true, false);
             black = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, 1.2f, stageTime));
             titleAlpha = 0f;

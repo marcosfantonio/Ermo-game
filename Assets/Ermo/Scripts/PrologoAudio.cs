@@ -24,7 +24,9 @@ namespace Ermo
             rattleClip, crashClip, brakeClip, engineStartClip, deafeningClip;
         private AudioClip busStartClip, busIdleClip, busTakeoffClip, busLowClip, busMidClip, carCrashClip;
         private readonly List<AudioClip> owned = new List<AudioClip>();
-        private float master = .7f;
+        // 4 dB cut on the low-speed driving loop only; bus_mid keeps its level.
+        private const float BusLowGain = .631f;
+        private float master = 1f;
         private float engineTarget, roadTarget, driveLevel;
         private bool muffled, stationAmbience = true, recordedBus;
         private Vector3 lastPosition;
@@ -41,7 +43,7 @@ namespace Ermo
             settings = configuration;
             world = station;
             this.stationAmbience = stationAmbience;
-            master = Mathf.Clamp01(configuration != null ? configuration.audioVolume : .7f);
+            master = Mathf.Clamp01(configuration != null ? configuration.audioVolume : 1f);
 
             BuildClips();
 
@@ -213,7 +215,7 @@ namespace Ermo
         {
             if (rattle != null) rattle.Stop();
             var clip = carCrashClip != null ? carCrashClip : crashClip;
-            if (oneShot != null && clip != null) oneShot.PlayOneShot(clip, 1f);
+            if (oneShot != null && clip != null) oneShot.PlayOneShot(clip, .5f * master);
         }
 
         // The plunge into the Sítios uses the same descending wind clip as
@@ -229,6 +231,7 @@ namespace Ermo
             if (descending == null) descending = Source("Vento da queda", null, 1f);
             descending.clip = descentClip;
             descending.loop = true;
+            descending.time = Mathf.Min(20f, Mathf.Max(0f, descentClip.length - .1f));
             descending.volume = .22f * master;
             descending.pitch = .85f;
             descending.Play();
@@ -324,7 +327,7 @@ namespace Ermo
                 float midMix = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.55f, .95f, driveLevel));
                 float idleTarget = moving ? 0f : engineTarget;
                 float loopLevel = Mathf.Clamp01(engineTarget * 2f);
-                float lowTarget = moving ? loopLevel * (1f - midMix) : 0f;
+                float lowTarget = moving ? loopLevel * (1f - midMix) * BusLowGain : 0f;
                 float midTarget = moving ? loopLevel * midMix : 0f;
                 if (busIdle != null)
                 {
