@@ -40,13 +40,13 @@ Shader "Ermo/Balneario Surface"
                 return lerp(lerp(CisternCausticHash(i),CisternCausticHash(i+float2(1,0)),f.x),
                     lerp(CisternCausticHash(i+float2(0,1)),CisternCausticHash(i+1),f.x),f.y);
             }
-            struct Attributes { float4 position : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; };
-            struct Varyings { float4 position : SV_POSITION; float3 world : TEXCOORD0; float3 normal : TEXCOORD1; float2 uv : TEXCOORD2; };
+            struct Attributes { float4 position : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; half4 color : COLOR; };
+            struct Varyings { float4 position : SV_POSITION; float3 world : TEXCOORD0; float3 normal : TEXCOORD1; float2 uv : TEXCOORD2; half4 color : TEXCOORD3; };
             Varyings Vert(Attributes input)
             {
                 Varyings o; o.world = TransformObjectToWorld(input.position.xyz);
                 o.position = TransformWorldToHClip(o.world);
-                o.normal = TransformObjectToWorldNormal(input.normal); o.uv = input.uv; return o;
+                o.normal = TransformObjectToWorldNormal(input.normal); o.uv = input.uv; o.color = input.color; return o;
             }
             half4 Frag(Varyings input) : SV_Target
             {
@@ -56,7 +56,9 @@ Shader "Ermo/Balneario Surface"
                 // Warm sand bounce from below, saturated sky fill from above. This is a
                 // bright holiday palette, deliberately separate from the rural room globals.
                 half3 ambient = lerp(half3(.34,.30,.21),half3(.46,.60,.76),normalize(input.normal).y*.5+.5);
-                half3 baseColor = _BaseColor.rgb*SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,input.uv).rgb;
+                // Authored shrubs carry their PS1 palette as sRGB vertex colours;
+                // uncoloured meshes default to white, leaving the old look intact.
+                half3 baseColor = _BaseColor.rgb*SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,input.uv).rgb*SRGBToLinear(input.color.rgb);
                 if (_Caustics > .001)
                 {
                     float2 cp = input.world.xz;

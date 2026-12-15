@@ -104,6 +104,14 @@ namespace Ermo
         [Range(.5f, 1.5f)] public float tapeContrast = 1.06f;
         [Header("Audio — ambience and surface-aware footsteps")]
         public AudioClip breezeClip, grassStepClip, dirtStepClip, cementStepClip;
+        [Tooltip("Loop played while walking on grass in the Sítios and Balneário.")]
+        public AudioClip grassWalkClip;
+        [Tooltip("Loop played while running on grass in the Sítios and Balneário.")]
+        public AudioClip grassRunClip;
+        [Tooltip("Loop played while walking on concrete in the Rodoviária, Atacarejo, Escola and Despertar.")]
+        public AudioClip concreteWalkClip;
+        [Tooltip("Loop played while running on concrete in the Rodoviária, Atacarejo, Escola and Despertar.")]
+        public AudioClip concreteRunClip;
         [Tooltip("Loop used while walking inside the Balneário pools.")]
         public AudioClip waterStepClip;
         [Tooltip("Loop used by slides, waterfalls and splash fountains.")]

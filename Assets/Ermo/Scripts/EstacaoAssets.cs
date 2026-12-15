@@ -50,6 +50,14 @@ namespace Ermo
         public Material HouseDoor { get; private set; }
         public Material TreeLeaf { get; private set; }
         public Material TreeTrunk { get; private set; }
+        public Material AlgarobaBark { get; private set; }
+        public Material AlgarobaLeaf { get; private set; }
+        public Material AlgarobaPod { get; private set; }
+        public Material MandacaruBark { get; private set; }
+        public Material MandacaruBody { get; private set; }
+        public Material MandacaruSpine { get; private set; }
+        public Material MandacaruFlower { get; private set; }
+        public Material MandacaruFruit { get; private set; }
         public Material WaterTower { get; private set; }
         public Material SignalMetal { get; private set; }
         public Material Skin { get; private set; }
@@ -134,6 +142,21 @@ namespace Ermo
             HouseDoor = Lit("House door", new Color(.20f, .15f, .11f), null, .10f);
             TreeLeaf = Lit("Tree leaf", new Color(.46f, .58f, .38f), Settings != null ? Settings.leafTexture : null, .02f);
             TreeTrunk = Lit("Tree trunk", new Color(.78f, .70f, .60f), Settings != null ? Settings.woodTexture : null, .03f);
+            // The authored algaroba has flat colours instead of UVs/textures.
+            AlgarobaBark = Lit("Algaroba bark", new Color(.12f, .08f, .06f), null, .04f);
+            AlgarobaLeaf = Lit("Algaroba leaf", new Color(.38f, .52f, .14f), null, .03f);
+            AlgarobaLeaf.SetFloat("_Cull", 0f);
+            AlgarobaPod = Lit("Algaroba pod", Color.white,
+                Resources.Load<Texture2D>("Ermo/Algaroba/algaroba_vagem"), .04f);
+            MandacaruBark = Lit("Mandacaru tronco", Color.white,
+                Resources.Load<Texture2D>("Ermo/Mandacaru/mandacaru_tronco"), .04f);
+            MandacaruBody = Lit("Mandacaru cacto", Color.white,
+                Resources.Load<Texture2D>("Ermo/Mandacaru/mandacaru_ps1"), .04f);
+            MandacaruSpine = Lit("Mandacaru espinho", Color.white,
+                Resources.Load<Texture2D>("Ermo/Mandacaru/mandacaru_espinho"), .04f);
+            MandacaruFlower = Lit("Mandacaru flor", new Color(.95f, .35f, .65f), null, .35f);
+            MandacaruFruit = Lit("Mandacaru fruto", Color.white,
+                Resources.Load<Texture2D>("Ermo/Mandacaru/mandacaru_fruto"), .04f);
             WaterTower = Lit("Water tower", new Color(.58f, .60f, .58f), null, .30f, .30f);
             SignalMetal = Lit("Sign metal", new Color(.46f, .48f, .46f), null, .35f, .30f);
             Skin = Lit("Skin", new Color(.52f, .38f, .28f), null, .10f);

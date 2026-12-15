@@ -12,11 +12,13 @@ namespace Ermo
         private readonly List<Object> owned;
         private readonly List<Object> materialResources;
         private readonly Dictionary<string,Material> sharedMaterials;
-        private readonly Material paving, tile, coping, stone, grass, wood, thatch, white, metal, leaf, shrub, orange, blue, yellow, red, water;
+        private readonly Material paving, tile, coping, stone, grass, wood, thatch, white, metal, leaf, shrub, arbusto, orange, blue, yellow, red, water;
         private readonly System.Random random;
         private readonly AudioClip cascadeClip;
         private readonly GameObject poolLadderModel;
         private readonly GameObject coqueiroModel;
+        private readonly GameObject arbustoModel;
+        private readonly GameObject quiosqueModel;
         private readonly List<Vector2> radioPositions = new List<Vector2>();
         // The special tower casts no shadow: a patch of sunlight on the pool
         // where the tower should darken it is the quiet wrongness that marks it.
@@ -36,6 +38,8 @@ namespace Ermo
             cascadeClip = cascade;
             poolLadderModel = Resources.Load<GameObject>("Ermo/escada_piscina");
             coqueiroModel = Resources.Load<GameObject>("Ermo/coqueiro");
+            arbustoModel = Resources.Load<GameObject>("Ermo/Arbusto/arbusto");
+            quiosqueModel = Resources.Load<GameObject>("Ermo/Quiosque/quiosque");
             sharedMaterials = shared ?? new Dictionary<string,Material>(); materialResources = paletteResources ?? resources;
             paving = Material("Warm non-slip paving",new Color(.93f,.83f,.61f),"paving");
             paving.SetFloat("_DepthBias",-3);
@@ -51,6 +55,8 @@ namespace Ermo
             metal = Material("Galvanised slide supports",new Color(.70f,.78f,.78f));
             leaf = Material("Palm fronds",new Color(.26f,.52f,.09f)); leaf.SetFloat("_Cull",0);
             shrub = Material("Dense tropical foliage",new Color(.17f,.42f,.08f));
+            arbusto = Material("Authored caatinga shrub",Color.white);
+            arbusto.SetFloat("_Cull",0);
             orange = Material("Orange fibreglass",new Color(1f,.38f,.03f));
             blue = Material("Turquoise fibreglass",new Color(.02f,.68f,.88f));
             yellow = Material("Sun yellow",new Color(1f,.83f,.05f));
@@ -171,7 +177,7 @@ namespace Ermo
             foreach (var pool in layout.pools) { BuildPool(pool); BuildPoolDeck(pool); yield return 0; }
             if (layout.slidePool >= 0) { BuildSlides(); yield return 0; }
             if (layout.raisedGarden) BuildRaisedGarden();
-            foreach (Vector2 kiosk in layout.kiosks) BuildKiosk(kiosk,layout.IsArrival ? "Guichê / informações" : "Lanchonete",layout.theme == 1 ? yellow : blue);
+            foreach (Vector2 kiosk in layout.kiosks) BuildKiosk(kiosk,layout.IsArrival ? "Guichê / informações" : "Lanchonete");
             for (int i = 0; i < layout.sites.Count; i++)
             {
                 var site = layout.sites[i];
@@ -272,7 +278,7 @@ namespace Ermo
             }
             // Some strips wind clockwise and others counterclockwise; paving is two-sided.
             paving.SetFloat("_Cull",0);
-            MeshObject("Winding connected promenades",root,v,t,paving);
+            MeshObject("Winding connected promenades",root,v,t,paving,true);
         }
         private const float LowerPath = BalnearioLayout.LowerDeck+.012f;
         private static float Cross(Vector2 a, Vector2 b) => a.x*b.y-a.y*b.x;
@@ -569,33 +575,84 @@ namespace Ermo
         }
         private void Bush(Transform parent, float scale)
         {
+            if (arbustoModel != null)
+            {
+                var model = Object.Instantiate(arbustoModel,parent,false);
+                model.name = "Authored caatinga shrub";
+                model.transform.localPosition = Vector3.zero;
+                model.transform.localRotation = Quaternion.identity;
+                model.transform.localScale = Vector3.one*scale;
+                foreach (var renderer in model.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    renderer.sharedMaterial = arbusto;
+                    renderer.shadowCastingMode = ShadowCastingMode.On;
+                    renderer.receiveShadows = true;
+                    var filter = renderer.GetComponent<MeshFilter>();
+                    if (filter == null || filter.sharedMesh == null || filter.GetComponent<Collider>() != null) continue;
+                    var bounds = filter.sharedMesh.bounds;
+                    var capsule = filter.gameObject.AddComponent<CapsuleCollider>();
+                    capsule.center = bounds.center;
+                    capsule.height = bounds.size.y;
+                    capsule.radius = Mathf.Min(bounds.extents.x,bounds.extents.z);
+                }
+                return;
+            }
             for (int i = 0; i < 3; i++)
                 Primitive("Tropical shrub",PrimitiveType.Sphere,parent,new Vector3(Range(-.35f,.35f),.4f,Range(-.35f,.35f)),new Vector3(1.1f,.95f,1.1f)*scale,shrub);
         }
-        private void BuildKiosk(Vector2 p, string label, Material paint)
+        private static readonly Color[] KioskWallColors =
+        {
+            new Color(1f,.83f,.05f), new Color(.04f,.64f,.86f), new Color(.93f,.22f,.10f),
+            new Color(1f,.42f,.04f), new Color(.18f,.64f,.38f), new Color(.96f,.46f,.56f)
+        };
+        private Material KioskWallMaterial(Color color)
+        {
+            var material = new Material(Resources.Load<Shader>("Ermo/BalnearioSurface")) { name = "Quiosque / parede" };
+            material.SetColor("_BaseColor",color);
+            var texture = Resources.Load<Texture2D>("Ermo/Quiosque/parede");
+            if (texture != null)
+            {
+                texture.filterMode = FilterMode.Point; texture.wrapMode = TextureWrapMode.Repeat;
+                material.SetTexture("_MainTex",texture);
+            }
+            owned.Add(material); return material;
+        }
+        private void BuildKiosk(Vector2 p, string label)
         {
             var group = Group(label,At(p,layout.raisedGarden ? BalnearioLayout.UpperDeck : BalnearioLayout.LowerDeck));
-            if (!layout.raisedGarden) Box("Service patio",group,new Vector3(0,.025f,0),new Vector3(11,.05f,10),paving);
-            Box("Painted kiosk base",group,new Vector3(0,.5f,0),new Vector3(8,1,6),paint);
-            Box("Back wall",group,new Vector3(0,1.8f,2.8f),new Vector3(8,2.6f,.25f),paint);
-            foreach (float x in new[] { -3.8f,3.8f })
+            if (quiosqueModel == null) return;
+            var model = Object.Instantiate(quiosqueModel,group,false);
+            model.name = "Authored beach kiosk";
+            model.transform.localPosition = Vector3.zero;
+            model.transform.localRotation = Quaternion.Euler(0,180,0);
+            model.transform.localScale = Vector3.one;
+            int colorSeed = unchecked(layout.seed*397 ^ Mathf.RoundToInt(p.x*100)*31 ^ Mathf.RoundToInt(p.y*100)*17);
+            Material wall = KioskWallMaterial(KioskWallColors[(colorSeed & int.MaxValue)%KioskWallColors.Length]);
+            foreach (var filter in model.GetComponentsInChildren<MeshFilter>(true))
             {
-                Box("Kiosk side",group,new Vector3(x,1.8f,0),new Vector3(.22f,2.6f,6),paint);
-                Pole("Canopy support",group,new Vector3(x,0,-2.6f),new Vector3(x,3.4f,-2.6f),.10f,wood,true);
+                var renderer = filter.GetComponent<MeshRenderer>();
+                if (renderer == null) continue;
+                var materials = renderer.sharedMaterials;
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    string name = materials[i] != null ? materials[i].name.ToLowerInvariant() : "";
+                    if (name.Contains("parede")) materials[i] = wall;
+                    else if (name.Length > 0)
+                        materials[i] = TexturedMaterial("Quiosque / "+name,"Ermo/Quiosque/"+name,
+                            name == "palha" || name == "folha" || name.StartsWith("guarda_sol"));
+                }
+                renderer.sharedMaterials = materials;
+                renderer.shadowCastingMode = ShadowCastingMode.On;
+                renderer.receiveShadows = true;
+                string part = filter.gameObject.name.ToLowerInvariant();
+                if (part == "paredes" || part == "balcao" || part == "balcao_tampo" ||
+                    part == "estrutura" || part == "prateleiras")
+                {
+                    var collider = filter.GetComponent<Collider>();
+                    if (collider == null) collider = filter.gameObject.AddComponent<MeshCollider>();
+                    if (collider is MeshCollider meshCollider) meshCollider.sharedMesh = filter.sharedMesh;
+                }
             }
-            Box("Service counter",group,new Vector3(0,1.08f,-2.9f),new Vector3(7.8f,.16f,.9f),coping);
-            for (int i = 0; i < 5; i++)
-            {
-                float x = -3f+i*1.5f;
-                Box("Kiosk bottle",group,new Vector3(x,1.34f,-2.9f),new Vector3(.16f,.36f,.16f),
-                    i%2 == 0 ? orange : yellow,false);
-                Primitive("Bottle cap",PrimitiveType.Cylinder,group,new Vector3(x,1.54f,-2.9f),
-                    new Vector3(.10f,.03f,.10f),white,false);
-            }
-            for (int i = 0; i < 3; i++)
-                Primitive("Kiosk fruit",PrimitiveType.Sphere,group,new Vector3(-2.6f+i*.24f,1.24f,-2.55f),
-                    Vector3.one*.18f,red,false);
-            Canopy(group,3.4f,6,thatch);
         }
         private void Mushroom(BalnearioLayout.Pool pool, Vector2 offset, float radius)
         {

@@ -26,20 +26,21 @@ namespace Ermo
         private float vibration;
         private float wakeFromPitch, wakeFromYaw, wakeAutoPitch, wakeAutoYaw;
         private Vector3 lastSeatedFeet;
-        private bool arriving;
+        private bool arriving, tookOff;
         private string caption;
         private float captionUntil;
         private GUIStyle captionStyle;
 
+        private const float IgnitionHold = 1.1f;
         private const float SleepDuration = 6.0f;
         private const float SleepFadeStart = .5f;
         private const float SleepFadeDuration = 3.5f;
         private const float RattleDuration = 8.0f;
         private const float WakeDuration = .9f;
-        private const float CrashDuration = 1.0f;
+        private const float CrashDuration = 1.4f;
         // PhaseTransition still fades out for 1.6 s before loading, so this
-        // hold plus that fade totals the requested ~3 s of black.
-        private const float CrashBlackDuration = 1.4f;
+        // hold plus that fade totals the requested 5 s of black.
+        private const float CrashBlackDuration = 5.0f - 1.6f;
 
         public void Initialize(FirstPersonWalker player, PrologoWorld station, PrologoAudio sound,
             PixelDisplay lens = null)
@@ -150,33 +151,49 @@ namespace Ermo
 
         private void BeginDeparture()
         {
+            if (display != null) display.Ethereal = 0f;
             audio.SetMuffled(false);
             audio.SetMuffledCutoff(22000f);
             audio.PlayEngineStart();
             audio.StartEngine();
             audio.SetEngine(.28f);
-            audio.SetRoad(.18f);
-            audio.SetDrive(.2f);
-            audio.PlayDeparturePA();
+            audio.SetRoad(0f);
+            audio.SetDrive(0f);
             autoFrame = true;
             autoFrameUntil = Time.time + 3.2f;
             stage = Stage.Departure;
             stageTime = 0f;
+            tookOff = false;
             blackAmount = 0f;
             caption = "PLATAFORMA 2   O ônibus parte para JOÃO PESSOA.";
             captionUntil = Time.time + 4f;
-            world.Road.SetSpeed(16f);
+            world.Road.SetSpeed(0f);
         }
 
         private void UpdateDeparture(float dt)
         {
             vibration = Mathf.MoveTowards(vibration, 1.2f, dt * .9f);
-            float u = Mathf.Clamp01(stageTime / 5.5f);
-            audio.SetRoad(Mathf.Lerp(.18f, .28f, u));
-            audio.SetEngine(Mathf.Lerp(.28f, .36f, u));
-            audio.SetDrive(Mathf.Lerp(.2f, .36f, u));
-            world.Road.SetSpeed(Mathf.Lerp(16f, 28f, u));
-            if (stageTime > 5.5f)
+            if (!tookOff && stageTime >= IgnitionHold)
+            {
+                tookOff = true;
+                audio.PlayTakeOff();
+            }
+            float u = Mathf.Clamp01((stageTime - IgnitionHold) / 5.5f);
+            if (tookOff)
+            {
+                audio.SetRoad(Mathf.Lerp(.18f, .28f, u));
+                audio.SetEngine(Mathf.Lerp(.28f, .36f, u));
+                audio.SetDrive(Mathf.Lerp(.2f, .36f, u));
+                world.Road.SetSpeed(Mathf.Lerp(16f, 28f, u));
+            }
+            else
+            {
+                audio.SetRoad(0f);
+                audio.SetEngine(.28f);
+                audio.SetDrive(0f);
+                world.Road.SetSpeed(0f);
+            }
+            if (stageTime > IgnitionHold + 5.5f)
             {
                 stage = Stage.Ride;
                 stageTime = 0f;
@@ -201,6 +218,7 @@ namespace Ermo
             stageTime = 0f;
             caption = null;
             autoFrame = false;
+            if (display != null) display.Ethereal = 0f;
             audio.SetMuffled(false);
             audio.SetMuffledCutoff(22000f);
         }
@@ -218,6 +236,8 @@ namespace Ermo
             audio.SetRoad(Mathf.Lerp(.38f, .95f, u));
             audio.SetDrive(Mathf.Lerp(.5f, 1f, fast));
             world.Road.SetSpeed(Mathf.Lerp(40f, 95f, fast));
+            if (display != null)
+                display.Ethereal = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(stageTime / (SleepDuration * .8f)));
 
             float fade = Mathf.Clamp01((stageTime - SleepFadeStart) / SleepFadeDuration);
             blackAmount = fade * fade * (3f - 2f * fade);
@@ -242,6 +262,7 @@ namespace Ermo
             wakeAutoYaw = seatYaw;
             seatRoll = 0f;
             vibration = 1.6f;
+            if (display != null) display.Ethereal = 0f;
             audio.SetMuffled(false);
             audio.SetMuffledCutoff(22000f);
             audio.BeginRattle();
@@ -277,7 +298,7 @@ namespace Ermo
         {
             stage = Stage.Crash;
             stageTime = 0f;
-            if (world.Road != null) world.Road.Brake();
+            if (world.Road != null) world.Road.Brake(70f);
             audio.CutEngine();
             audio.PlayBrake();
             audio.PlayCrash();
@@ -287,8 +308,8 @@ namespace Ermo
         {
             float u = Mathf.Clamp01(stageTime / CrashDuration);
             float thrown = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(stageTime / (CrashDuration * .55f)));
-            vibration = Mathf.Lerp(9.5f, 0f, u);
-            Vector3 feet = lastSeatedFeet;
+            vibration = Mathf.Lerp(18f, 0f, u);
+            Vector3 feet = world.Bus != null ? world.Bus.SeatFeet : lastSeatedFeet;
             Vector3 forward = Quaternion.Euler(0f, PrologoWorld.BusYaw, 0f) * Vector3.forward;
             feet += forward * (thrown * 1.25f);
             feet += Vector3.up * (Mathf.Sin(thrown * Mathf.PI) * .12f);
@@ -302,7 +323,7 @@ namespace Ermo
             float roll = Mathf.Sin(u * 18f) * 6f * (1f - u) + Mathf.Sin(time * 22f) * 2f * (1f - u);
             walker.SetSlidePose(feet, PrologoWorld.BusYaw + seatYaw, pitch, 1.12f);
             walker.ViewOrientation.localRotation = Quaternion.Euler(pitch, 0f, roll);
-            float dark = Mathf.Clamp01(stageTime / (CrashDuration * .7f));
+            float dark = Mathf.Clamp01(stageTime / (CrashDuration * .65f));
             blackAmount = dark * dark * (3f - 2f * dark);
 
             if (stageTime >= CrashDuration)

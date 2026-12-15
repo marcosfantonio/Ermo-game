@@ -16,14 +16,17 @@ namespace Ermo
         private PrologoWorld world;
 
         private AudioSource hum, crowd, engine, road, oneShot, pa, steps, breathing, descending, rattle;
+        private AudioSource busIdle, busLow, busMid, deafening;
+        private AudioLowPassFilter deafFilter;
         private AudioClip descentClip;
         private AudioClip humClip, crowdClip, engineClip, roadClip, beepClip, clunkClip,
             punchClip, hissClip, glideClip, glitchClip, windClip, chimeClip, stepClip,
-            rattleClip, crashClip, brakeClip, engineStartClip;
+            rattleClip, crashClip, brakeClip, engineStartClip, deafeningClip;
+        private AudioClip busStartClip, busIdleClip, busTakeoffClip, busLowClip, busMidClip, carCrashClip;
         private readonly List<AudioClip> owned = new List<AudioClip>();
         private float master = .7f;
         private float engineTarget, roadTarget, driveLevel;
-        private bool muffled, stationAmbience = true;
+        private bool muffled, stationAmbience = true, recordedBus;
         private Vector3 lastPosition;
         private float stepAccumulator;
         private bool stepLeft;
@@ -46,7 +49,29 @@ namespace Ermo
             crowd = Source("Pessoas ao fundo", crowdClip, stationAmbience ? .075f : 0f);
             engine = Source("Motor do ônibus", engineClip, 0f);
             road = Source("Pneus e vento", roadClip, 0f);
+            recordedBus = busIdleClip != null && busLowClip != null && busMidClip != null;
+            busIdle = Source("Ônibus parado", null, 0f);
+            busLow = Source("Ônibus andando", null, 0f);
+            busMid = Source("Ônibus acelerando", null, 0f);
+            if (recordedBus)
+            {
+                busIdle.clip = busIdleClip;
+                busIdle.loop = true;
+                busLow.clip = busLowClip;
+                busLow.loop = true;
+                busMid.clip = busMidClip;
+                busMid.loop = true;
+                if (engine != null) { engine.Stop(); engine.volume = 0f; }
+                if (road != null) { road.Stop(); road.volume = 0f; }
+            }
             rattle = Source("Ônibus tremendo", null, 0f);
+            deafening = Source("Surdez da batida", null, 0f);
+            if (walker != null && walker.View != null)
+            {
+                deafFilter = walker.View.gameObject.AddComponent<AudioLowPassFilter>();
+                deafFilter.enabled = false;
+                deafFilter.lowpassResonanceQ = 1f;
+            }
             oneShot = Source("Efeitos do prólogo", null, 1f);
             pa = Source("Alto-falante", null, .9f);
             steps = Source("Passos no saguão", null, 1f);
@@ -99,14 +124,43 @@ namespace Ermo
 
         public void StartEngine(bool doorCue = true)
         {
-            if (engine != null && !engine.isPlaying) engine.Play();
-            if (road != null && !road.isPlaying) road.Play();
+            if (recordedBus)
+            {
+                if (busIdle != null && !busIdle.isPlaying) busIdle.Play();
+                if (busLow != null && !busLow.isPlaying) busLow.Play();
+                if (busMid != null && !busMid.isPlaying) busMid.Play();
+            }
+            else
+            {
+                if (engine != null && !engine.isPlaying) engine.Play();
+                if (road != null && !road.isPlaying) road.Play();
+            }
             engineTarget = .15f * master;
             roadTarget = 0f;
             if (doorCue) PlayDoor();
         }
 
-        public void PlayEngineStart() => PlayOneShot(engineStartClip, .9f);
+        public void PlayEngineStart() =>
+            PlayOneShot(busStartClip != null ? busStartClip : engineStartClip, .45f);
+
+        public void PlayTakeOff()
+        {
+            if (busTakeoffClip != null) PlayOneShot(busTakeoffClip, .75f);
+        }
+
+        public void PlayDeafening()
+        {
+            if (deafFilter != null)
+            {
+                deafFilter.enabled = true;
+                deafFilter.cutoffFrequency = 560f;
+            }
+            if (deafening == null || deafeningClip == null) return;
+            deafening.clip = deafeningClip;
+            deafening.loop = false;
+            deafening.volume = .95f * master;
+            deafening.Play();
+        }
 
         public void SetEngine(float level) => engineTarget = Mathf.Clamp01(level) * master;
         public void SetRoad(float level) => roadTarget = Mathf.Clamp01(level) * master;
@@ -125,6 +179,9 @@ namespace Ermo
             driveLevel = 0f;
             if (engine != null) { engine.Stop(); engine.volume = 0f; }
             if (road != null) { road.Stop(); road.volume = 0f; }
+            if (busIdle != null) { busIdle.Stop(); busIdle.volume = 0f; }
+            if (busLow != null) { busLow.Stop(); busLow.volume = 0f; }
+            if (busMid != null) { busMid.Stop(); busMid.volume = 0f; }
         }
 
         public void PlayBrake() => PlayOneShot(brakeClip, .95f);
@@ -153,7 +210,8 @@ namespace Ermo
         public void PlayCrash()
         {
             if (rattle != null) rattle.Stop();
-            if (oneShot != null && crashClip != null) oneShot.PlayOneShot(crashClip, 1f);
+            var clip = carCrashClip != null ? carCrashClip : crashClip;
+            if (oneShot != null && clip != null) oneShot.PlayOneShot(clip, 1f);
         }
 
         // The plunge into the Sítios uses the same descending wind clip as
@@ -233,21 +291,55 @@ namespace Ermo
             if (crowd != null) crowd.Stop();
             if (engine != null) engine.Stop();
             if (road != null) road.Stop();
+            if (busIdle != null) busIdle.Stop();
+            if (busLow != null) busLow.Stop();
+            if (busMid != null) busMid.Stop();
             if (pa != null) pa.Stop();
             if (breathing != null) breathing.Stop();
             if (descending != null) descending.Stop();
             if (rattle != null) rattle.Stop();
+            if (deafening != null) deafening.Stop();
         }
 
         private void Update()
         {
-            if (engine == null || road == null) return;
-            engine.volume = Mathf.MoveTowards(engine.volume, engineTarget, Time.deltaTime * .5f);
-            road.volume = Mathf.MoveTowards(road.volume, roadTarget, Time.deltaTime * .6f);
+            float dt = Time.deltaTime;
             float speed = world != null && world.Road != null ? world.Road.Speed : 0f;
             float speedNorm = Mathf.Clamp01(speed / 35f);
-            engine.pitch = .80f + speedNorm * .25f + driveLevel * .75f;
-            road.pitch = .82f + speedNorm * .28f + driveLevel * .75f;
+            if (recordedBus)
+            {
+                bool moving = speed > .35f;
+                float midMix = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.55f, .95f, driveLevel));
+                float idleTarget = moving ? 0f : engineTarget;
+                float loopLevel = Mathf.Clamp01(engineTarget * 2f);
+                float lowTarget = moving ? loopLevel * (1f - midMix) : 0f;
+                float midTarget = moving ? loopLevel * midMix : 0f;
+                if (busIdle != null)
+                {
+                    busIdle.volume = Mathf.MoveTowards(busIdle.volume, idleTarget, dt * .8f);
+                    busIdle.pitch = 1f;
+                }
+                if (busLow != null)
+                {
+                    busLow.volume = Mathf.MoveTowards(busLow.volume, lowTarget, dt * .8f);
+                    busLow.pitch = .90f + speedNorm * .20f;
+                }
+                if (busMid != null)
+                {
+                    busMid.volume = Mathf.MoveTowards(busMid.volume, midTarget, dt * .8f);
+                    busMid.pitch = .92f + speedNorm * .18f + driveLevel * .12f;
+                }
+                if (engine != null) engine.volume = 0f;
+                if (road != null) road.volume = 0f;
+            }
+            else
+            {
+                if (engine == null || road == null) return;
+                engine.volume = Mathf.MoveTowards(engine.volume, engineTarget, dt * .5f);
+                road.volume = Mathf.MoveTowards(road.volume, roadTarget, dt * .6f);
+                engine.pitch = .80f + speedNorm * .25f + driveLevel * .75f;
+                road.pitch = .82f + speedNorm * .28f + driveLevel * .75f;
+            }
             if (hum != null) hum.volume = (stationAmbience ? .10f : 0f) * master;
             if (crowd != null) crowd.volume = (stationAmbience ? .075f : 0f) * master;
             UpdateSteps();
@@ -428,6 +520,26 @@ namespace Ermo
                 float metal = (Mathf.Sin(2f * Mathf.PI * 230f * t) * .16f +
                                Mathf.Sin(2f * Mathf.PI * 410f * t) * .08f) * Mathf.Exp(-t * 7f);
                 return (boom + crunch + metal) * attack;
+            });
+
+            busStartClip = Resources.Load<AudioClip>("Ermo/Audio/bus_start");
+            busIdleClip = Resources.Load<AudioClip>("Ermo/Audio/bus_idle");
+            busTakeoffClip = Resources.Load<AudioClip>("Ermo/Audio/bus_takeoff");
+            busLowClip = Resources.Load<AudioClip>("Ermo/Audio/bus_low");
+            busMidClip = Resources.Load<AudioClip>("Ermo/Audio/bus_mid");
+            carCrashClip = Resources.Load<AudioClip>("Ermo/Audio/car_crash");
+
+            deafeningClip = OneShot("Prólogo — surdez", 5.2f, t =>
+            {
+                float attack = Mathf.Clamp01(t * 14f);
+                float tail = Mathf.Clamp01((5.2f - t) * 2.4f);
+                float ring = Mathf.Sin(2f * Mathf.PI * 360f * t) * .34f +
+                             Mathf.Sin(2f * Mathf.PI * 540f * t) * .12f;
+                float hum = Mathf.Sin(2f * Mathf.PI * 52f * t) * .30f +
+                            Mathf.Sin(2f * Mathf.PI * 104f * t) * .16f;
+                float noise = (UnityEngine.Random.value * 2f - 1f) * .14f;
+                float pulse = .78f + .22f * Mathf.Sin(2f * Mathf.PI * .7f * t);
+                return (ring + hum + noise) * pulse * attack * tail;
             });
         }
 

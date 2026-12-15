@@ -199,7 +199,7 @@ namespace Ermo
             destination.ActivateEnvironment();
             destination.Follow(walker.transform);
             var rural = walker.GetComponent<RuralAudio>();
-            if (rural != null) { rural.Breeze.Stop(); rural.Footsteps.Stop(); rural.enabled = false; }
+            if (rural != null) rural.EnterWaterWorld();
             walker.SetSlidePose(destination.Arrival, 0f, -3f, 1.65f);
             State = PassageState.WaterWorld;
             Immersion = 0f;
@@ -680,7 +680,7 @@ namespace Ermo
             destination.ActivateEnvironment();
             destination.Follow(walker.transform);
             var rural = walker.GetComponent<RuralAudio>();
-            if (rural != null) { rural.Breeze.Stop(); rural.Footsteps.Stop(); rural.enabled = false; }
+            if (rural != null) rural.EnterWaterWorld();
             destinationDeep = destination.Arrival+Vector3.down*3.45f;
             previousWaterPosition = destinationDeep;
             waterCadence.Reset();

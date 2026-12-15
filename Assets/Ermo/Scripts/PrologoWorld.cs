@@ -94,7 +94,6 @@ namespace Ermo
                 BuildCounters();
                 BuildBenches();
                 BuildSnackBars();
-                BuildTurnstiles();
                 BuildPlatform();
                 BuildPeople();
                 BuildStationSigns();
@@ -105,7 +104,6 @@ namespace Ermo
                 busObject.transform.SetParent(transform, false);
                 Bus = busObject.AddComponent<PrologoBusInterior>();
                 Bus.Build(Art, busExterior != null ? busExterior.transform : null);
-                Bus.SetVisible(false);
 
                 var roadObject = new GameObject("Rodovia — diorama rolante");
                 roadObject.transform.SetParent(transform, false);

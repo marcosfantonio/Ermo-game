@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Ermo
@@ -25,6 +26,7 @@ namespace Ermo
         private Vector3 pathStart, bayEnd, curveP1, curveP2, curveEnd;
         private float curveLength, totalLength, distance, speed, targetSpeed;
         private bool braking;
+        private float brakeDeceleration = 80f;
 
         public void Build(EstacaoAssets assets, RodoviariaSignage signs, Transform bus, Vector3 start, float startYaw)
         {
@@ -55,7 +57,6 @@ namespace Ermo
                 busRoot.rotation = Quaternion.Euler(0f, startYaw, 0f);
             }
 
-            BuildExitRamp(startYaw);
             BuildCorridor();
         }
 
@@ -94,118 +95,202 @@ namespace Ermo
 
         // ---------------- the physical terminal exit and corridor ----------------
 
-        private void BuildExitRamp(float startYaw)
+        private void BuildRoadSurface(float roadEnd)
         {
-            var ramp = art.Tiled(art.RoadAsphalt, "exit ramp", 7.2f, 4f, 3f);
-            const int steps = 16;
-            Vector3 last = bayEnd;
-            for (int i = 1; i <= steps; i++)
+            const int curveSteps = 28;
+            const float tile = 3f;
+            var centers = new List<Vector3>();
+            var rights = new List<Vector3>();
+            var arcs = new List<float>();
+            var halves = new List<float>();
+            var shoulders = new List<float>();
+            Vector3 previous = Vector3.zero;
+            float arc = 0f;
+            for (int i = 0; i <= curveSteps; i++)
             {
-                Vector3 point = Bezier(i / (float)steps);
-                RampSegment("Rampa de saída", last, point, 7.2f, ramp, .035f);
-                last = point;
-            }
-            // Dashes pick up the yellow centre marking of the bay.
-            var paint = art.RoadCenter;
-            for (int i = 0; i < 9; i++)
-            {
-                float t = (i + .5f) / 9f;
-                Vector3 center = Bezier(t);
+                float t = i / (float)curveSteps;
                 Vector3 tangent = BezierTangent(t);
-                float len = Mathf.Min(2.6f, tangent.magnitude * .22f);
-                MakeBox("Faixa central da rampa", center + Vector3.up * .077f,
-                    new Vector3(.14f, .02f, len), paint,
-                    Quaternion.LookRotation(tangent.sqrMagnitude > .001f ? tangent.normalized : Vector3.forward),
-                    false, false);
+                tangent.y = 0f;
+                AddRoadSample(centers, rights, arcs, halves, shoulders, Bezier(t), tangent,
+                    Mathf.Lerp(3.6f, 4.5f, t), Mathf.Lerp(.9f, 1.8f, t),
+                    ref previous, ref arc, i > 0);
+            }
+            for (float z = StraightStartZ + 12f; ; z += 12f)
+            {
+                if (z > roadEnd) z = roadEnd;
+                AddRoadSample(centers, rights, arcs, halves, shoulders,
+                    new Vector3(CorridorX, 0f, z), Vector3.forward, 4.5f, 1.8f,
+                    ref previous, ref arc, true);
+                if (z >= roadEnd) break;
+            }
+
+            int count = centers.Count;
+            var inner = new List<float>(count);
+            var outer = new List<float>(count);
+            for (int i = 0; i < count; i++) { inner.Add(-halves[i]); outer.Add(halves[i]); }
+            CreateRibbon("Asfalto da rampa e rodovia", centers, rights, arcs, inner, outer,
+                .06f, art.RoadAsphalt, tile, true);
+
+            inner.Clear(); outer.Clear();
+            for (int i = 0; i < count; i++) { inner.Add(-halves[i] - shoulders[i]); outer.Add(-halves[i]); }
+            CreateRibbon("Acostamento esquerdo da rampa", centers, rights, arcs, inner, outer,
+                .055f, art.RoadShoulder, tile, false);
+
+            inner.Clear(); outer.Clear();
+            for (int i = 0; i < count; i++) { inner.Add(halves[i]); outer.Add(halves[i] + shoulders[i]); }
+            CreateRibbon("Acostamento direito da rampa", centers, rights, arcs, inner, outer,
+                .055f, art.RoadShoulder, tile, false);
+
+            inner.Clear(); outer.Clear();
+            for (int i = 0; i < count; i++)
+            {
+                float line = halves[i] - .25f;
+                inner.Add(-line - .065f); outer.Add(-line + .065f);
+            }
+            CreateRibbon("Faixa esquerda da rampa", centers, rights, arcs, inner, outer,
+                .068f, art.RoadLine, tile, false);
+
+            inner.Clear(); outer.Clear();
+            for (int i = 0; i < count; i++)
+            {
+                float line = halves[i] - .25f;
+                inner.Add(line - .065f); outer.Add(line + .065f);
+            }
+            CreateRibbon("Faixa direita da rampa", centers, rights, arcs, inner, outer,
+                .068f, art.RoadLine, tile, false);
+
+            for (float d = BayLength + 3f; d < totalLength + 14f; d += 9f)
+            {
+                Evaluate(d, out Vector3 center, out float yaw);
+                MakeBox("Faixa central da rodovia", center + Vector3.up * .068f,
+                    new Vector3(.15f, .02f, 3.8f), art.RoadCenter,
+                    Quaternion.Euler(0f, yaw, 0f), false, false);
             }
         }
 
-        private void RampSegment(string name, Vector3 a, Vector3 b, float width, Material material, float top)
+        private void AddRoadSample(List<Vector3> centers, List<Vector3> rights, List<float> arcs,
+            List<float> halves, List<float> shoulders, Vector3 center, Vector3 tangent,
+            float halfWidth, float shoulderWidth, ref Vector3 previous, ref float arc, bool hasPrevious)
         {
-            Vector3 delta = b - a;
-            float length = delta.magnitude;
-            if (length < .02f) return;
-            Vector3 center = (a + b) * .5f + Vector3.up * top;
-            MakeBox(name, center, new Vector3(width, .05f, length + .35f), material,
-                Quaternion.LookRotation(delta.normalized), false, false);
+            tangent.y = 0f;
+            if (tangent.sqrMagnitude < .0001f) tangent = Vector3.forward;
+            tangent.Normalize();
+            Vector3 right = Vector3.Cross(Vector3.up, tangent).normalized;
+            if (hasPrevious) arc += Vector3.Distance(previous, center);
+            centers.Add(center);
+            rights.Add(right);
+            arcs.Add(arc);
+            halves.Add(halfWidth);
+            shoulders.Add(shoulderWidth);
+            previous = center;
+        }
+
+        private GameObject CreateRibbon(string name, List<Vector3> centers, List<Vector3> rights,
+            List<float> arcs, List<float> offsetA, List<float> offsetB, float y,
+            Material material, float tile, bool textured)
+        {
+            int count = centers.Count;
+            var vertices = new Vector3[count * 2];
+            var normals = new Vector3[count * 2];
+            var uvs = new Vector2[count * 2];
+            var triangles = new int[Mathf.Max(0, count - 1) * 6];
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 a = centers[i] + rights[i] * offsetA[i];
+                Vector3 b = centers[i] + rights[i] * offsetB[i];
+                a.y = y; b.y = y;
+                int v = i * 2;
+                vertices[v] = a; vertices[v + 1] = b;
+                normals[v] = Vector3.up; normals[v + 1] = Vector3.up;
+                if (textured)
+                {
+                    uvs[v] = new Vector2(0f, arcs[i] / tile);
+                    uvs[v + 1] = new Vector2(Mathf.Abs(offsetB[i] - offsetA[i]) / tile, arcs[i] / tile);
+                }
+                else
+                {
+                    uvs[v] = new Vector2(0f, arcs[i] / tile);
+                    uvs[v + 1] = new Vector2(1f, arcs[i] / tile);
+                }
+                if (i >= count - 1) continue;
+                int next = (i + 1) * 2;
+                int t = i * 6;
+                triangles[t] = v; triangles[t + 1] = next; triangles[t + 2] = next + 1;
+                triangles[t + 3] = v; triangles[t + 4] = next + 1; triangles[t + 5] = v + 1;
+            }
+            var mesh = new Mesh { name = name };
+            mesh.vertices = vertices;
+            mesh.normals = normals;
+            mesh.uv = uvs;
+            mesh.triangles = triangles;
+            mesh.RecalculateBounds();
+            var go = new GameObject(name);
+            go.transform.SetParent(transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = true;
+            return go;
         }
 
         private void BuildCorridor()
         {
-            float roadStart = 78f;
             float roadEnd = EndZ + 18f;
-            float length = roadEnd - roadStart;
-            float centerZ = (roadStart + roadEnd) * .5f;
-            var asphalt = art.Tiled(art.RoadAsphalt, "corridor asphalt", 9f, length, 3f);
-            var shoulder = art.RoadShoulder;
-            var edge = art.RoadLine;
-            var centre = art.RoadCenter;
-            var grass = art.Grass;
-
-            MakeBox("Pista do corredor", new Vector3(CorridorX, .015f, centerZ),
-                new Vector3(9f, .09f, length), asphalt, Quaternion.identity, false, false);
-            for (int side = -1; side <= 1; side += 2)
-            {
-                MakeBox("Acostamento", new Vector3(CorridorX + side * 5.4f, .015f, centerZ),
-                    new Vector3(1.8f, .08f, length), shoulder, Quaternion.identity, false, false);
-                MakeBox("Faixa da borda", new Vector3(CorridorX + side * 4.25f, .068f, centerZ),
-                    new Vector3(.13f, .02f, length), edge, Quaternion.identity, false, false);
-            }
-            for (float z = 86f; z < roadEnd - 4f; z += 9f)
-                MakeBox("Faixa central", new Vector3(CorridorX, .068f, z),
-                    new Vector3(.15f, .02f, 3.8f), centre, Quaternion.identity, false, false);
+            BuildRoadSurface(roadEnd);
 
             // Plains around the corridor, flush with the terminal's terrain
             // (the terminal ground ends at z = 210) and reaching the new end.
             float fieldStart = 210f;
             float fieldEnd = roadEnd + 60f;
+            float fieldWidth = 900f;
+            var grass = art.Tiled(art.Grass, "corridor ground", fieldWidth, fieldEnd - fieldStart, 7f);
             MakeBox("Campo do corredor", new Vector3(CorridorX, -.25f, (fieldStart + fieldEnd) * .5f),
-                new Vector3(300f, .2f, fieldEnd - fieldStart), grass, Quaternion.identity, false, false);
+                new Vector3(fieldWidth, .2f, fieldEnd - fieldStart), grass, Quaternion.identity, false, false);
 
-            // Two receding rows of trees on each side along the whole route.
-            int nearRows = Mathf.CeilToInt((roadEnd - 96f) / 13.8f);
-            for (int i = 0; i < nearRows; i++)
-            {
-                float z = 96f + i * 13.8f;
-                float lane = 25f + ((i * 7) % 5) * 1.3f;
-                float scale = 1.05f + ((i * 3) % 4) * .22f;
-                CreateTree(transform, art, new Vector3(CorridorX - lane, -.15f, z), scale);
-                float laneRight = 25f + ((i * 5 + 2) % 5) * 1.3f;
-                CreateTree(transform, art, new Vector3(CorridorX + laneRight, -.15f, z + 3.2f), scale * .94f);
-            }
-            int farRows = Mathf.CeilToInt((roadEnd - 104f) / 23.5f);
-            for (int i = 0; i < farRows; i++)
-            {
-                float z = 104f + i * 23.5f;
-                CreateTree(transform, art, new Vector3(CorridorX - 31f - (i % 3) * 2.5f, -.15f, z), 1.45f + (i % 3) * .18f);
-                CreateTree(transform, art, new Vector3(CorridorX + 31f + (i % 3) * 2.5f, -.15f, z + 5f), 1.4f + (i % 4) * .16f);
-            }
+            // Vegetation is scattered organically, denser near the road and
+            // thinning out toward the fogged edges, instead of regular rows.
+            // It starts where the corridor ground begins (z = 210) so no tree
+            // ever lands inside the terminal lot.
+            ScatterVegetation(transform, art, CorridorX, 1f, 18f, fieldWidth * .5f,
+                fieldStart, roadEnd, 320, 10f, 17, .05f);
+            ScatterVegetation(transform, art, CorridorX, -1f, 18f, fieldWidth * .5f,
+                fieldStart, roadEnd, 320, 10f, 29, .05f);
+            // Mandacarus line the road itself in a loose band.
+            ScatterVegetation(transform, art, CorridorX, 1f, 18f, 110f,
+                fieldStart, roadEnd, 55, 13f, 53, 1f);
+            ScatterVegetation(transform, art, CorridorX, -1f, 18f, 110f,
+                fieldStart, roadEnd, 55, 13f, 61, 1f);
 
-            // White concrete poles alternate sides along the straight.
+            // Concrete poles alternate sides along the straight.
             int poleCount = Mathf.CeilToInt((roadEnd - 100f) / 39f);
             for (int i = 0; i < poleCount; i++)
             {
                 float z = 100f + i * 39f;
                 float x = CorridorX + (i % 2 == 0 ? -7.3f : 7.3f);
-                MakeBox("Poste do corredor", new Vector3(x, 3.9f, z),
-                    new Vector3(.24f, 7.8f, .24f), art.WhitePaint, Quaternion.identity, false, false);
-                MakeBox("Cruzeta do poste", new Vector3(x, 7.55f, z),
-                    new Vector3(1.9f, .12f, .12f), art.WhitePaint, Quaternion.identity, false, false);
-                MakeBox("Topo do poste", new Vector3(x, 7.86f, z),
-                    new Vector3(.32f, .12f, .32f), art.WhitePaint, Quaternion.identity, false, false);
+                if (PosteConcreto.Create(transform, new Vector3(x, 0f, z), 1f, 0f,
+                        art.Pole, art.Metal, art.Dark, false, false) == null)
+                {
+                    MakeBox("Poste do corredor", new Vector3(x, 3.9f, z),
+                        new Vector3(.24f, 7.8f, .24f), art.WhitePaint, Quaternion.identity, false, false);
+                    MakeBox("Cruzeta do poste", new Vector3(x, 7.55f, z),
+                        new Vector3(1.9f, .12f, .12f), art.WhitePaint, Quaternion.identity, false, false);
+                    MakeBox("Topo do poste", new Vector3(x, 7.86f, z),
+                        new Vector3(.32f, .12f, .32f), art.WhitePaint, Quaternion.identity, false, false);
+                }
             }
 
             // Mountain ranges: low sides all along and a tall wall at the end.
-            int hillRows = Mathf.CeilToInt((EndZ - 190f) / 210f);
+            int hillRows = Mathf.CeilToInt((EndZ + 230f - 190f) / 210f);
             for (int i = 0; i < hillRows; i++)
             {
                 float z = 190f + i * 210f;
                 float width = 100f + (i % 3) * 6f;
                 CreateHill(transform, art,
-                    new Vector3(CorridorX - 105f - (i % 2) * 7f, -7f - (i % 3), z),
+                    new Vector3(CorridorX - 320f - (i % 2) * 14f, -7f - (i % 3), z),
                     new Vector3(width, 27f + (i % 4) * 4f, 85f + (i % 3) * 4f));
                 CreateHill(transform, art,
-                    new Vector3(CorridorX + 108f + (i % 2) * 5f, -7f, z + 30f),
+                    new Vector3(CorridorX + 322f + (i % 2) * 12f, -7f, z + 30f),
                     new Vector3(width + 3f, 26f + (i % 3) * 5f, 88f));
             }
             CreateHill(transform, art, new Vector3(CorridorX - 62f, -6f, EndZ + 34f), new Vector3(105f, 32f, 68f));
@@ -236,9 +321,71 @@ namespace Ermo
 
         // ---------------- shared vegetation vocabulary ----------------
 
+        // Deterministic organic scatter. Trees cluster toward `nearOffset`
+        // from the road/building and thin out to `farOffset`, with a minimum
+        // spacing so nothing overlaps and a sparse share of mandacaru.
+        public static void ScatterVegetation(Transform parent, EstacaoAssets art, float centerX, float side,
+            float nearOffset, float farOffset, float zStart, float zEnd, int count, float minSpacing, int seed,
+            float cactusChance = .12f)
+        {
+            var placed = new List<Vector3>();
+            int attempts = count * 24;
+            for (int i = 0; i < attempts && placed.Count < count; i++)
+            {
+                float u = Hash(i * 2 + 1, seed);
+                float v = Hash(i * 2 + 2, seed + 1013);
+                float offset = nearOffset + Mathf.Pow(u, 1.7f) * (farOffset - nearOffset);
+                float x = centerX + side * offset;
+                float z = Mathf.Lerp(zStart, zEnd, v);
+                var position = new Vector3(x, -.15f, z);
+
+                // Never let vegetation intrude on the terminal footprint.
+                if (Mathf.Abs(position.x) < 46f && position.z < 205f) continue;
+
+                bool tooClose = false;
+                float spacing2 = minSpacing * minSpacing;
+                for (int p = 0; p < placed.Count; p++)
+                {
+                    float dx = placed[p].x - position.x;
+                    float dz = placed[p].z - position.z;
+                    if (dx * dx + dz * dz < spacing2) { tooClose = true; break; }
+                }
+                if (tooClose) continue;
+                placed.Add(position);
+
+                float yaw = Hash(i + 7, seed + 77) * 360f;
+                float scale = 1.15f + Hash(i + 13, seed + 311) * .75f;
+                if (Hash(i + 19, seed + 907) < cactusChance)
+                    CreateCactus(parent, art, position, scale * .85f, yaw);
+                else
+                    CreateTree(parent, art, position, scale);
+            }
+        }
+
+        private static float Hash(int a, int b)
+        {
+            float value = Mathf.Sin(a * 127.1f + b * 311.7f) * 43758.5453f;
+            return value - Mathf.Floor(value);
+        }
+
+        public static GameObject CreateCactus(Transform parent, EstacaoAssets art, Vector3 localPosition,
+            float scale, float yaw)
+        {
+            var model = MandacaruCactus.Create(parent, localPosition, scale, yaw,
+                art.MandacaruBark, art.MandacaruBody, art.MandacaruSpine,
+                art.MandacaruFlower, art.MandacaruFruit, false, false);
+            if (model != null) return model;
+            return CreateTree(parent, art, localPosition, scale * .7f);
+        }
+
         public static GameObject CreateTree(Transform parent, EstacaoAssets art, Vector3 localPosition,
             float scale, bool shadows = false)
         {
+            float yaw = Mathf.Repeat(Mathf.Sin(localPosition.x*12.9898f+localPosition.z*78.233f)*43758.5453f,1f)*360f;
+            var model = AlgarobaTree.Create(parent, localPosition, scale, yaw,
+                art.AlgarobaBark, art.AlgarobaLeaf, art.AlgarobaPod, shadows, false);
+            if (model != null) return model;
+
             var root = new GameObject("Árvore").transform;
             root.SetParent(parent, false);
             root.localPosition = localPosition;
@@ -306,11 +453,12 @@ namespace Ermo
             targetSpeed = speed = Mathf.Max(0f, metersPerSecond);
         }
 
-        // Abrupt stop used only by the crash at the end of the prologue.
-        public void Brake()
+        // Controlled stop used by the crash at the end of the prologue.
+        public void Brake(float deceleration = 80f)
         {
             targetSpeed = 0f;
             braking = true;
+            brakeDeceleration = Mathf.Max(.1f, deceleration);
         }
 
         // A short, impossible jolt used by the dream, if ever needed.
@@ -339,7 +487,7 @@ namespace Ermo
                 targetSpeed = 0f;
                 return;
             }
-            speed = Mathf.MoveTowards(speed, targetSpeed, dt * (braking ? 80f : 4.5f));
+            speed = Mathf.MoveTowards(speed, targetSpeed, dt * (braking ? brakeDeceleration : 4.5f));
             if (speed <= .0001f) return;
             distance += speed * dt;
             if (distance >= totalLength)

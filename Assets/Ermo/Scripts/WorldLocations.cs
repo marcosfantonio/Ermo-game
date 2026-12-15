@@ -103,7 +103,9 @@ namespace Ermo
                         kind = house ? PropKind.House : (rng.NextDouble() < settings.turbineChance ? PropKind.Turbine : PropKind.WaterTower),
                         tower = rng.NextDouble() < settings.waterTowerChance,
                         turbine = rng.NextDouble() < settings.turbineChance,
-                        rotation = Range(rng, -25, 25)
+                        rotation = house
+                            ? FaceRoadRotation(anchor, Range(rng, -8, 8))
+                            : Range(rng, -25, 25)
                     };
                     candidate.priority = WorldHash.Of(settings.seed + candidate.id);
                     result.Add(candidate);
@@ -137,6 +139,8 @@ namespace Ermo
         private Candidate Authored(LandmarkRule rule, Vector2 anchor, string id, int rank) => new Candidate
         {
             id = id, anchor = anchor, kind = rule.kind, tower = rule.includeWaterTower, turbine = rule.includeTurbine,
+            rotation = rule.kind == PropKind.House || rule.kind == PropKind.OpenHouse
+                ? FaceRoadRotation(anchor, 0f) : 0f,
             rank = rank, priority = WorldHash.Of(settings.seed + id)
         };
         private static bool HigherPriority(Candidate a, Candidate b)
@@ -144,6 +148,16 @@ namespace Ermo
             if (a.rank != b.rank) return a.rank > b.rank;
             if (a.priority != b.priority) return a.priority > b.priority;
             return string.CompareOrdinal(a.id, b.id) < 0;
+        }
+        // Point the veranda at the nearest lane; the old free yaw left many
+        // houses showing a side or the back to the dirt road.
+        private float FaceRoadRotation(Vector2 anchor, float jitter)
+        {
+            float roadX = sampler.RoadX(anchor.y, sampler.RoadLane(anchor.x));
+            float target = roadX >= anchor.x ? 90f : -90f;
+            Vector3 front = WorldGeometry.HouseFront();
+            float frontYaw = Mathf.Atan2(front.x, front.z) * Mathf.Rad2Deg;
+            return Mathf.Repeat(target - frontYaw + jitter, 360f);
         }
         private void Add(ChunkRecord record, Candidate group, PropKind kind, Vector2 offset, string id)
         {

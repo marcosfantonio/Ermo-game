@@ -76,8 +76,14 @@ namespace Ermo
             runtimeProfile.ApplyTo(runtimeSettings);
 
             runtimeSettings.seed = "prologo-estacao";
-            runtimeSettings.fogStyle = FogStyle.ExponentialDistance;
-            runtimeSettings.fogDensity = .0028f;
+            runtimeSettings.chunkSize = 160;
+            runtimeSettings.viewDistance = 12;
+            // Dense global fog: it wraps the whole world and dissolves the
+            // lateral chunk border, not just the far horizon.
+            runtimeSettings.fogStyle = FogStyle.HorizonOnly;
+            runtimeSettings.fogStartFraction = .06f;
+            runtimeSettings.fogFullFraction = .20f;
+            runtimeSettings.fogDensity = .0016f;
             runtimeSettings.hazeColor = new Color(.56f, .63f, .67f);
             runtimeSettings.fieldOfView = 62f;
             runtimeSettings.breezeVolume = 0f;
@@ -125,9 +131,15 @@ namespace Ermo
             ErmoAtmosphere.Apply(runtimeSettings);
             Color haze = new Color(.56f, .63f, .67f);
             RenderSettings.fog = true;
-            RenderSettings.fogMode = FogMode.Exponential;
+            RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = haze;
-            RenderSettings.fogDensity = runtimeSettings.fogDensity;
+            float fogRange = runtimeSettings.chunkSize*runtimeSettings.viewDistance;
+            float fogStart = fogRange*runtimeSettings.fogStartFraction;
+            float fogEnd = Mathf.Max(fogStart+1f, fogRange*runtimeSettings.fogFullFraction);
+            RenderSettings.fogStartDistance = fogStart;
+            RenderSettings.fogEndDistance = fogEnd;
+            Shader.SetGlobalVector("_ErmoHazeParams", new Vector4(fogStart, fogEnd,
+                runtimeSettings.fogOpticalDepth, runtimeSettings.fogCloudiness));
             Shader.SetGlobalColor("_ErmoHazeColor", haze.linear);
             Shader.SetGlobalVector("_ErmoGodotFog", new Vector4(runtimeSettings.fogDensity, .25f, .65f, .07f));
             RenderSettings.ambientMode = AmbientMode.Flat;

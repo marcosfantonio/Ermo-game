@@ -9,6 +9,7 @@ namespace Ermo
     public sealed class PrologoResidue : MonoBehaviour
     {
         private FirstPersonWalker walker;
+        private PrologoFall fall;
         private AudioLowPassFilter filter;
         private float startedAt;
         private float removal;
@@ -18,6 +19,7 @@ namespace Ermo
         public void Initialize(FirstPersonWalker player, WorldSettings settings)
         {
             walker = player;
+            fall = GetComponent<PrologoFall>();
             startedAt = Time.unscaledTime;
             if (walker == null || walker.View == null) return;
             filter = walker.View.gameObject.AddComponent<AudioLowPassFilter>();
@@ -28,6 +30,19 @@ namespace Ermo
         private void Update()
         {
             if (walker == null) return;
+            // Assim que o zumbido da surdez acaba, a audição volta sozinha.
+            if (!removed && fall != null && fall.DeafeningFinished)
+            {
+                removed = true;
+                removal = 0f;
+            }
+            // Wait for the scripted wake-up to hand control over before the
+            // removal prompt and its countdown start.
+            if (walker.InputLocked && !removed)
+            {
+                startedAt = Time.unscaledTime;
+                return;
+            }
             if (!removed)
             {
                 if (Time.unscaledTime - startedAt > 11f)

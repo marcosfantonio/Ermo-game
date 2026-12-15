@@ -67,6 +67,7 @@ namespace Ermo
             passengersRoot = new GameObject("Passageiros").transform;
             passengersRoot.SetParent(propsRoot, false);
             PrologoPeople.BuildBusPassengers(passengersRoot, art);
+            PrologoPeople.BuildBusDriverInside(passengersRoot, art);
         }
 
         public void HidePassengers()

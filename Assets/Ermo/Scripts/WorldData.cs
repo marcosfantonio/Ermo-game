@@ -79,7 +79,10 @@ namespace Ermo
                 // layout-8 saves kept cisterns at the anchor while the terrain
                 // holes follow the new positions, leaving them outside the hole
                 // and sliced by the meadow surface.
-                DirectoryPath = Path.Combine(rootDirectory ?? Application.persistentDataPath, "Ermo", "worlds", key, "layout-9-cisterns");
+                // Layout 10: houses face the road and the driveway always reaches
+                // the veranda. Layout-9 saves kept the old free yaw, so they
+                // would still show houses with their back to the road.
+                DirectoryPath = Path.Combine(rootDirectory ?? Application.persistentDataPath, "Ermo", "worlds", key, "layout-10-road-facing-houses");
             }
             try
             {

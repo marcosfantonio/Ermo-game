@@ -37,6 +37,9 @@ namespace Ermo
         static GUIStyle title, rowLabel, rowValue, pagerOn, pagerOff, signature, metaRight, metaCenter;
         static GUIStyle hiddenSlider, hiddenThumb;
         static Texture2D glow, vignette, grain;
+        static AudioClip menuClick;
+        static AudioSource menuSource;
+        static float lastClickTime = -1f;
 
         // On the pause options page only the case tab reacts (returns to pause).
         static readonly bool[] OptionTabs = { false, false, false, false, false, true };
@@ -178,6 +181,7 @@ namespace Ermo
                 Event.current.Use();
             }
 
+            if (clicked >= 0 && clicked != active) PlayClick();
             return clicked;
         }
 
@@ -229,15 +233,16 @@ namespace Ermo
             {
                 int index = rowCursor++;
                 hover = hit.Contains(mouseCanvas);
-                if (hover && mouseMoved) focus = index;
+                if (hover && mouseMoved) SetFocus(index);
                 focused = index == focus;
                 if (GUI.Button(hit, GUIContent.none, GUIStyle.none)) activated = true;
-                if (hover && Event.current != null && Event.current.type == EventType.MouseDown) focus = index;
+                if (hover && Event.current != null && Event.current.type == EventType.MouseDown) SetFocus(index);
                 if (focused && enterPressed)
                 {
                     enterPressed = false;
                     activated = true;
                 }
+                if (activated) PlayClick();
 
                 if (focused || hover)
                     Fill(hit, focused ? Red : new Color(Steel.r, Steel.g, Steel.b, .18f));
@@ -276,11 +281,11 @@ namespace Ermo
             EnsureStyles();
             int index = rowCursor++;
             bool hover = enabled && rect.Contains(mouseCanvas);
-            if (hover && mouseMoved) focus = index;
+            if (hover && mouseMoved) SetFocus(index);
             bool focused = index == focus;
 
             bool clicked = enabled && GUI.Button(rect, GUIContent.none, GUIStyle.none);
-            if (hover && Event.current != null && Event.current.type == EventType.MouseDown) focus = index;
+            if (hover && Event.current != null && Event.current.type == EventType.MouseDown) SetFocus(index);
 
             bool activated = false;
             if (focused && enterPressed)
@@ -288,6 +293,7 @@ namespace Ermo
                 enterPressed = false;
                 activated = enabled;
             }
+            if (clicked || activated) PlayClick();
 
             DrawRow(rect, label, value, icon, enabled, focused, hover);
             return clicked || activated;
@@ -384,12 +390,12 @@ namespace Ermo
         {
             int index = rowCursor++;
             bool hover = rect.Contains(mouseCanvas);
-            if (hover && mouseMoved) focus = index;
+            if (hover && mouseMoved) SetFocus(index);
             bool focused = index == focus;
 
             int step = 0;
             if (GUI.Button(rect, GUIContent.none, GUIStyle.none)) step = 1;
-            if (hover && Event.current != null && Event.current.type == EventType.MouseDown) focus = index;
+            if (hover && Event.current != null && Event.current.type == EventType.MouseDown) SetFocus(index);
 
             if (focused)
             {
@@ -414,6 +420,7 @@ namespace Ermo
                 }
             }
 
+            if (step != 0) PlayClick();
             DrawRow(rect, label, value, icon, true, focused, hover);
             return step;
         }
@@ -422,7 +429,7 @@ namespace Ermo
         {
             int index = rowCursor++;
             bool hover = rect.Contains(mouseCanvas);
-            if (hover && mouseMoved) focus = index;
+            if (hover && mouseMoved) SetFocus(index);
             bool focused = index == focus;
 
             float updated = value;
@@ -466,6 +473,7 @@ namespace Ermo
             GUI.Label(new Rect(rect.x + rect.width - 330f, rect.y, 314f, rect.height),
                 Mathf.RoundToInt(updated * 100f) + "%", rowValue);
 
+            if (!Mathf.Approximately(updated, value)) PlayClick();
             return updated;
         }
 
@@ -718,11 +726,11 @@ namespace Ermo
             switch (current.keyCode)
             {
                 case KeyCode.UpArrow:
-                    if (rowCount > 0) focus = (focus - 1 + rowCount) % rowCount;
+                    if (rowCount > 0) SetFocus((focus - 1 + rowCount) % rowCount);
                     current.Use();
                     break;
                 case KeyCode.DownArrow:
-                    if (rowCount > 0) focus = (focus + 1) % rowCount;
+                    if (rowCount > 0) SetFocus((focus + 1) % rowCount);
                     current.Use();
                     break;
                 case KeyCode.Return:
@@ -731,6 +739,72 @@ namespace Ermo
                     current.Use();
                     break;
             }
+        }
+
+        // ---------------------------------------------------------------- sound
+
+        static void SetFocus(int index)
+        {
+            if (focus == index) return;
+            focus = index;
+            PlayClick();
+        }
+
+        // Short piezo click in the spirit of the Cyber-shot option switch: a
+        // tiny noise contact, a quick high chirp and a softer release snap.
+        static void PlayClick()
+        {
+            if (GameAudio.SfxVolume <= .001f) return;
+            if (lastClickTime >= 0f && Time.unscaledTime - lastClickTime < .045f) return;
+            lastClickTime = Time.unscaledTime;
+            if (menuSource == null)
+            {
+                var go = new GameObject("Menu click") { hideFlags = HideFlags.HideAndDontSave };
+                Object.DontDestroyOnLoad(go);
+                menuSource = go.AddComponent<AudioSource>();
+                menuSource.playOnAwake = false;
+                menuSource.spatialBlend = 0f;
+                menuSource.ignoreListenerPause = true;
+            }
+            if (menuClick == null) menuClick = MakeMenuClick();
+            menuSource.PlayOneShot(menuClick, .5f);
+        }
+
+        static AudioClip MakeMenuClick()
+        {
+            const int rate = 44100;
+            const float length = .06f;
+            int samples = Mathf.CeilToInt(rate * length);
+            var data = new float[samples];
+            var random = new System.Random(1999);
+            float phase = 0f, lowPass = 0f, peak = 0f;
+            for (int i = 0; i < samples; i++)
+            {
+                float t = i / (float)rate;
+                float frequency = 2450f - 9500f * t;
+                phase += 2f * Mathf.PI * frequency / rate;
+                float tone = (Mathf.Sin(phase) + .28f * Mathf.Sin(2f * phase)) *
+                    (1f - Mathf.Exp(-t * 1100f)) * Mathf.Exp(-t * 46f) * .42f;
+
+                float white = (float)random.NextDouble() * 2f - 1f;
+                lowPass += (white - lowPass) * .32f;
+                float high = white - lowPass;
+                float transient = high * Mathf.Exp(-t * 650f);
+                float snap = t - .012f;
+                if (snap > 0f) transient += high * .45f * Mathf.Exp(-snap * 900f);
+
+                float sample = transient * .55f + tone;
+                data[i] = sample * Mathf.Clamp01((length - t) / .006f);
+                peak = Mathf.Max(peak, Mathf.Abs(sample));
+            }
+            if (peak > .0001f)
+            {
+                float gain = .85f / peak;
+                for (int i = 0; i < data.Length; i++) data[i] *= gain;
+            }
+            var clip = AudioClip.Create("Menu click", samples, 1, rate, false);
+            clip.SetData(data, 0);
+            return clip;
         }
 
         // ---------------------------------------------------------------- styles

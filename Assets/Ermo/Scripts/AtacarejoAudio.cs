@@ -8,17 +8,16 @@ namespace Ermo
     public sealed class AtacarejoAudio : MonoBehaviour
     {
         const float HumLevel = .09f;
-        const float MusicLevel = .07f;
+        const float MusicLevel = .032f;
         const float DuckedMusic = .35f;
 
         AudioSource hum, music, steps;
+        ConcreteStepLoop concreteSteps;
         WorldSettings settings;
         FirstPersonWalker walker;
         AtacarejoAnnouncer announcer;
         readonly StepCadence cadence = new StepCadence();
-        readonly System.Random variation = new System.Random(32);
         Vector3 previousFeet;
-        bool leftFoot;
         bool stopped;
         bool muted;
 
@@ -70,6 +69,7 @@ namespace Ermo
         public void ResetFeet()
         {
             if (walker != null) previousFeet = walker.transform.position;
+            if (concreteSteps != null) concreteSteps.Stop();
         }
 
         public void StopMusic() => music.Stop();
@@ -79,6 +79,7 @@ namespace Ermo
             muted = value;
             if (hum != null) hum.mute = value;
             if (music != null) music.mute = value;
+            if (value && concreteSteps != null) concreteSteps.Stop();
         }
 
         // The market is left behind when the staff door opens into the
@@ -89,6 +90,7 @@ namespace Ermo
             if (hum != null) hum.Stop();
             if (music != null) music.Stop();
             if (steps != null) steps.Stop();
+            if (concreteSteps != null) concreteSteps.Stop();
         }
 
         public void PlayDoor(string resourceName, float gain = 1f)
@@ -101,11 +103,17 @@ namespace Ermo
         {
             hum = Source(transform, "Hum das fluorescentes", AtacarejoSounds.Hum, true);
             music = Source(transform, "Música do mercado", AtacarejoSounds.Muzak, true);
-            music.gameObject.AddComponent<AudioLowPassFilter>().cutoffFrequency = 2200f;
-            steps = Source(transform, "Passos de sapato", null, false);
+            // Distant and muffled: the muzak should read as room ambience
+            // behind the hum and the trolleys, not as a foreground song.
+            music.gameObject.AddComponent<AudioLowPassFilter>().cutoffFrequency = 1100f;
+            steps = Source(transform, "Portas e efeitos", null, false);
             // A short slap off the far shelves: a big, hard, empty room.
             var slap = steps.gameObject.AddComponent<AudioEchoFilter>();
             slap.delay = 95f; slap.decayRatio = .22f; slap.wetMix = .3f; slap.dryMix = 1f;
+            concreteSteps = new ConcreteStepLoop(transform, "Passos no concreto",
+                settings != null ? settings.concreteWalkClip : null,
+                settings != null ? settings.concreteRunClip : null,
+                AudioReverbPreset.StoneCorridor);
         }
 
         void Update()
@@ -118,24 +126,25 @@ namespace Ermo
 
         void LateUpdate()
         {
-            if (walker == null || stopped || muted) return;
+            if (walker == null || stopped || muted)
+            {
+                if (concreteSteps != null) concreteSteps.Stop();
+                return;
+            }
             Vector3 feet = walker.transform.position;
             float distance = new Vector2(feet.x - previousFeet.x, feet.z - previousFeet.z).magnitude;
             previousFeet = feet;
-            if (distance > 4f) return; // teleport, not a stride
-            bool paused = walker.MenuOpen || walker.TraversalActive;
-            if (!cadence.Advance(distance, walker.Grounded, paused, walker.IsRunning)) return;
-            PlayStep();
-        }
-
-        void PlayStep()
-        {
-            leftFoot = !leftFoot;
-            steps.panStereo = leftFoot ? -.05f : .05f;
-            steps.pitch = .95f + (float)variation.NextDouble() * .08f + (walker.IsRunning ? .04f : 0f);
-            float gain = Volume * FootstepVolume * (walker.IsRunning ? 1.25f : .95f) * (.9f + (float)variation.NextDouble() * .2f);
-            steps.PlayOneShot(AtacarejoSounds.ShoeStep(variation.Next()), gain);
-            StepsPlayed++;
+            if (distance > 4f)
+            {
+                if (concreteSteps != null) concreteSteps.Stop();
+                return; // teleport, not a stride
+            }
+            bool paused = walker.MenuOpen || walker.TraversalActive || walker.WakingUp;
+            bool moving = walker.enabled && walker.Grounded && !paused && distance > .001f;
+            if (concreteSteps != null)
+                concreteSteps.Tick(moving, walker.IsRunning,
+                    ConcreteStepLoop.Gain(settings, walker.IsRunning), 1f);
+            if (cadence.Advance(distance, walker.Grounded, paused, walker.IsRunning)) StepsPlayed++;
         }
     }
 }

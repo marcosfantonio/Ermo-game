@@ -2,27 +2,20 @@ using UnityEngine;
 
 namespace Ermo
 {
-    // Passos da Escola de Férias. A cadência é por distância, então parar,
-    // esbarrar numa parede ou pular não emite passo. Correr mantém a mesma
-    // gravação, mas com pitch mais alto e cadência maior.
+    // Passos da Escola de Férias: usa a gravação contínua de concreto ao andar
+    // e a de corrida ao correr, com reverb no corredor. A cadência por
+    // distância continua contando os passos para a validação.
     public sealed class SchoolFootsteps : MonoBehaviour
     {
-        const string ResourcePath = "Ermo/Audio/passos_escola";
         const float TeleportDistance = 4f;
-        // O passo é curto e compete com a porta e o sino; 2,5x deixa o volume
-        // dele na mesma faixa dos outros efeitos sem estourar o PlayOneShot.
-        const float FootstepGain = 2.5f;
 
         FirstPersonWalker walker;
         WorldSettings settings;
-        AudioSource source;
-        AudioClip clip;
+        ConcreteStepLoop concreteSteps;
         readonly StepCadence cadence = new StepCadence();
-        System.Random variation;
         Vector3 previousPosition;
-        bool leftFoot;
 
-        public bool HasClip => clip != null;
+        public bool HasClip => concreteSteps != null && concreteSteps.Available;
         public int StepsPlayed { get; private set; }
 
         public void Begin(FirstPersonWalker player, WorldSettings config)
@@ -30,31 +23,24 @@ namespace Ermo
             walker = player;
             settings = config;
             previousPosition = transform.position;
-            if (variation == null)
-                variation = WorldHash.Random(config != null ? config.seed : "ermo-001", 0, 0, "passos-escola");
-            if (source != null) return;
+            if (concreteSteps != null) return;
 
-            clip = Resources.Load<AudioClip>(ResourcePath);
-            if (clip == null)
+            AudioClip walk = config != null ? config.concreteWalkClip : null;
+            AudioClip run = config != null ? config.concreteRunClip : null;
+            if (walk == null && run == null)
             {
-                Debug.LogWarning("[Escola] Passos: Resources/" + ResourcePath + " ausente.");
+                Debug.LogWarning("[Escola] Passos: clipes de concreto ausentes.");
                 enabled = false;
                 return;
             }
-
-            var host = new GameObject("Passos da escola");
-            host.transform.SetParent(transform, false);
-            source = host.AddComponent<AudioSource>();
-            source.playOnAwake = false;
-            source.loop = false;
-            source.spatialBlend = 0f;
-            source.dopplerLevel = 0f;
+            concreteSteps = new ConcreteStepLoop(transform, "Passos da escola", walk, run,
+                AudioReverbPreset.Hallway);
             enabled = true;
         }
 
         void LateUpdate()
         {
-            if (walker == null || source == null) return;
+            if (walker == null || concreteSteps == null) return;
 
             Vector3 feet = walker.transform.position;
             Vector3 delta = feet - previousPosition;
@@ -64,42 +50,28 @@ namespace Ermo
             // Origem flutuante/teleporte não é passada.
             if (distance > TeleportDistance)
             {
+                concreteSteps.Stop();
                 cadence.Advance(0f, false, true, false);
                 return;
             }
 
-            bool paused = walker.MenuOpen || walker.InputLocked || walker.TraversalActive;
+            bool paused = walker.MenuOpen || walker.InputLocked || walker.TraversalActive || walker.WakingUp;
             if (paused)
             {
-                if (source.isPlaying) source.Stop();
+                concreteSteps.Stop();
                 cadence.Advance(0f, false, true, false);
                 return;
             }
 
-            if (!cadence.Advance(distance, walker.Grounded, false, walker.IsRunning)) return;
-            PlayStep();
+            bool moving = walker.enabled && walker.Grounded && distance > .001f;
+            concreteSteps.Tick(moving, walker.IsRunning,
+                ConcreteStepLoop.Gain(settings, walker.IsRunning), 1f);
+            if (cadence.Advance(distance, walker.Grounded, false, walker.IsRunning)) StepsPlayed++;
         }
 
         void OnDisable()
         {
-            if (source != null) source.Stop();
-        }
-
-        void PlayStep()
-        {
-            if (settings != null && settings.audioVolume <= .0001f) return;
-
-            leftFoot = !leftFoot;
-            source.panStereo = leftFoot ? -.055f : .055f;
-            source.pitch = .97f + (float)variation.NextDouble() * .06f
-                           + (walker.IsRunning ? .14f : 0f);
-
-            float gain = settings != null ? settings.audioVolume * settings.footstepVolume : .34f;
-            gain *= FootstepGain;
-            gain *= walker.IsRunning ? 1.12f : .95f;
-            gain *= .96f + (float)variation.NextDouble() * .08f;
-            source.PlayOneShot(clip, Mathf.Clamp01(gain));
-            StepsPlayed++;
+            if (concreteSteps != null) concreteSteps.Stop();
         }
     }
 }

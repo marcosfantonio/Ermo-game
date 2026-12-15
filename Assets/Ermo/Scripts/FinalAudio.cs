@@ -15,15 +15,15 @@ namespace Ermo
         private FinalStreetWorld street;
         private float master = .7f;
 
-        private AudioSource wind, hum, heart, steps;
+        private AudioSource wind, hum, heart;
+        private ConcreteStepLoop steps;
         private AudioLowPassFilter muffle;
         private readonly List<AudioClip> owned = new List<AudioClip>();
 
         private float fatigue, collapse;
         private bool walking;
         private Vector3 lastPosition;
-        private float stepAccumulator;
-        private bool stepLeft;
+        private float footstepVolume = .48f;
         private float humTarget, windTarget, heartTarget;
 
         public void Initialize(FirstPersonWalker player, FinalStreetWorld streetWorld, WorldSettings settings)
@@ -31,6 +31,7 @@ namespace Ermo
             walker = player;
             street = streetWorld;
             master = Mathf.Clamp01(settings != null ? settings.audioVolume : .7f);
+            if (settings != null) footstepVolume = settings.footstepVolume;
             lastPosition = transform.position;
 
             AudioClip windClip = NoiseLoop("Rua — vento", 6f, .015f, .55f, .22f);
@@ -40,13 +41,13 @@ namespace Ermo
                 Mathf.Sin(2f * Mathf.PI * 180f * t) * .018f +
                 Mathf.Sin(2f * Mathf.PI * 240f * t) * .008f, true);
             AudioClip heartClip = HeartLoop();
-            AudioClip stepClip = StepClip();
 
             wind = Source("Vento da rua", windClip, 0f);
             hum = Source("Zumbido do poste", humClip, 0f);
             heart = Source("Batimento", heartClip, 0f);
-            steps = Source("Passos na pedra", stepClip, 1f);
-            steps.loop = false;
+            steps = new ConcreteStepLoop(transform, "Passos na rua",
+                settings != null ? settings.concreteWalkClip : null,
+                settings != null ? settings.concreteRunClip : null);
 
             if (walker != null && walker.View != null)
             {
@@ -115,19 +116,14 @@ namespace Ermo
             Vector3 position = walker.transform.position;
             Vector3 delta = position - lastPosition;
             lastPosition = position;
-            if (!walking || walker.MenuOpen || walker.InputLocked) return;
             float planar = new Vector2(delta.x, delta.z).magnitude;
-            if (planar <= .0001f || planar > .35f) return;
-
-            stepAccumulator += planar;
-            float stride = Mathf.Lerp(.7f, .52f, fatigue);
-            if (stepAccumulator < stride) return;
-            stepAccumulator = 0f;
-            stepLeft = !stepLeft;
-            steps.pitch = Mathf.Lerp(1.02f, .69f, fatigue) + UnityEngine.Random.value * .07f;
-            steps.panStereo = stepLeft ? -.08f : .08f;
-            float volume = Mathf.Lerp(.28f, .2f, fatigue) * master * (1f - collapse);
-            steps.PlayOneShot(steps.clip, volume);
+            bool moving = walking && !walker.MenuOpen && !walker.InputLocked && walker.Grounded &&
+                planar > .0001f && planar <= .35f;
+            if (steps == null) return;
+            float tired = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.3f, 1f, fatigue));
+            float pitch = Mathf.Lerp(1f, .72f, tired);
+            float volume = master * footstepVolume * 1.4f * (1f - collapse) * Mathf.Lerp(.9f, .78f, tired);
+            steps.Tick(moving, walker.IsRunning, volume, pitch);
         }
 
         // ---------------- synthesis ----------------
@@ -165,21 +161,6 @@ namespace Ermo
             return Mathf.Sin(2f * Mathf.PI * frequency * local) * envelope;
         }
 
-        private AudioClip StepClip()
-        {
-            uint state = 0x1234567u;
-            float grit = 0f;
-            return Synth("Rua — passo", .2f, t =>
-            {
-                state = state * 1664525u + 1013904223u;
-                float noise = ((state >> 8) & 0xFFFF) / 32767.5f - 1f;
-                grit += (noise - grit) * .35f;
-                float scrape = grit * Mathf.Exp(-t * 32f) * .32f;
-                float heel = Mathf.Sin(2f * Mathf.PI * 82f * t) * Mathf.Exp(-t * 42f) * .35f;
-                return scrape + heel;
-            }, false);
-        }
-
         private AudioClip Synth(string name, float seconds, Func<float, float> sample, bool loop)
         {
             int length = Mathf.Max(1, Mathf.RoundToInt(seconds * SampleRate));
@@ -194,6 +175,7 @@ namespace Ermo
 
         private void OnDestroy()
         {
+            if (steps != null) steps.Stop();
             if (muffle != null) Destroy(muffle);
             for (int i = 0; i < owned.Count; i++)
                 if (owned[i] != null) Destroy(owned[i]);

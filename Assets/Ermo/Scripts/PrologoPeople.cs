@@ -54,17 +54,61 @@ namespace Ermo
         public static void BuildBusPassengers(Transform propsRoot, EstacaoAssets art)
         {
             if (!Ensure(art)) return;
-            // Nine seated passengers on varied seats; seat 14 (left window of
-            // the fourth row) and the aisle stay free.
-            Add(propsRoot, IdleSentado, new Vector3(1.18f, PrologoBusInterior.FloorY, 2.635f), 0f, 0, .97f);
-            Add(propsRoot, IdleSentado, new Vector3(-1.18f, PrologoBusInterior.FloorY, 2.635f), 0f, 2, 1.0f);
-            Add(propsRoot, IdleSentado, new Vector3(-1.18f, PrologoBusInterior.FloorY, 1.625f), 0f, 3, .96f);
-            Add(propsRoot, IdleSentado, new Vector3(1.18f, PrologoBusInterior.FloorY, 1.625f), 0f, 4, 1.01f);
-            Add(propsRoot, IdleSentado, new Vector3(-1.18f, PrologoBusInterior.FloorY, .58f), 0f, 5, .98f);
-            Add(propsRoot, IdleSentado, new Vector3(1.18f, PrologoBusInterior.FloorY, -1.36f), 0f, 6, 1.0f);
-            Add(propsRoot, IdleSentado, new Vector3(1.18f, PrologoBusInterior.FloorY, -2.36f), 0f, 7, .97f);
-            Add(propsRoot, IdleSentado, new Vector3(-1.18f, PrologoBusInterior.FloorY, -3.36f), 0f, 1, 1.0f);
-            Add(propsRoot, IdleSentado, new Vector3(-1.18f, PrologoBusInterior.FloorY, -4.36f), 0f, 2, .96f);
+            const float window = 1.18f;
+            const float aisle = .68f;
+            // Mixed occupancy across both sides: single aisle seats, single
+            // window seats, and pairs sharing the two seats of a row. Seat 14
+            // (left window, fourth row) and the adjacent aisle stay free.
+            BusSeat(propsRoot, -window, 2.635f, 2, 1.0f);
+            BusSeat(propsRoot, -aisle, 2.635f, 5, .98f);
+            BusSeat(propsRoot, aisle, 2.635f, 3, .99f);
+            BusSeat(propsRoot, window, 2.635f, 0, .97f);
+
+            BusSeat(propsRoot, -aisle, 1.625f, 3, .96f);
+            BusSeat(propsRoot, window, 1.625f, 4, 1.01f);
+
+            BusSeat(propsRoot, -window, .58f, 5, .98f);
+            BusSeat(propsRoot, aisle, .58f, 6, .97f);
+
+            BusSeat(propsRoot, aisle, -.36f, 7, .97f);
+            BusSeat(propsRoot, window, -.36f, 1, 1.0f);
+
+            BusSeat(propsRoot, -window, -1.36f, 2, .96f);
+            BusSeat(propsRoot, -aisle, -1.36f, 0, 1.0f);
+            BusSeat(propsRoot, window, -1.36f, 6, 1.0f);
+
+            BusSeat(propsRoot, -aisle, -2.36f, 4, .96f);
+            BusSeat(propsRoot, aisle, -2.36f, 7, .97f);
+            BusSeat(propsRoot, window, -2.36f, 5, .99f);
+
+            BusSeat(propsRoot, -window, -3.36f, 1, 1.0f);
+            BusSeat(propsRoot, window, -3.36f, 6, 1.01f);
+
+            BusSeat(propsRoot, -aisle, -4.36f, 0, .98f);
+            BusSeat(propsRoot, window, -4.36f, 3, .97f);
+
+            BusSeat(propsRoot, -window, -4.86f, 2, .96f);
+            BusSeat(propsRoot, window, -4.86f, 5, .98f);
+        }
+
+        private static void BusSeat(Transform parent, float x, float z, int textureIndex, float scale) =>
+            Add(parent, IdleSentado, new Vector3(x, PrologoBusInterior.FloorY, z), 0f, textureIndex, scale);
+
+        public static void BuildBusDriverInside(Transform parent, EstacaoAssets art)
+        {
+            if (!Ensure(art)) return;
+            // The cab seat is on the left side of the coach, opposite the +X door.
+            // Its cushion sits about 0.18 m lower than the passenger rows, so the
+            // driver keeps the same seat-relative height as the other passengers.
+            Add(parent, IdleSentado, new Vector3(-1.03f, PrologoBusInterior.FloorY - .18f, 4.51f),
+                0f, 3, 1.0f);
+        }
+
+        public static void BuildBusDriverOutside(Transform parent, EstacaoAssets art,
+            Vector3 localPosition, float yaw)
+        {
+            if (!Ensure(art)) return;
+            Add(parent, IdleCelular, localPosition, yaw, 3, 1.0f);
         }
 
         private static bool Ensure(EstacaoAssets art)

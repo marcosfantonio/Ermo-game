@@ -16,8 +16,10 @@ namespace Ermo
     {
         private enum Page { NewGame, Load, Options }
 
+        private const float MenuMusicVolume = .22f;
         private Page page = Page.NewGame;
         private bool starting;
+        private AudioSource music;
         private readonly bool[] tabs = new bool[6];
 
         private void Awake()
@@ -29,6 +31,18 @@ namespace Ermo
         private void Start()
         {
             FirstPersonWalker.LockCursor(false);
+
+            var clip = Resources.Load<AudioClip>("Ermo/Audio/main_menu");
+            if (clip != null)
+            {
+                music = gameObject.AddComponent<AudioSource>();
+                music.clip = clip;
+                music.loop = true;
+                music.playOnAwake = false;
+                music.spatialBlend = 0f;
+                music.volume = MenuMusicVolume;
+                music.Play();
+            }
         }
 
         private void OnGUI()

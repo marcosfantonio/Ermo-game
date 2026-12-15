@@ -81,8 +81,8 @@ namespace Ermo
 
         private void BuildGround()
         {
-            var grass = Art.Tiled(Art.Grass, "station ground", 340, 340, 7);
-            geo.Box("Terreno da estação", new Vector3(0f, -.35f, 40f), new Vector3(340f, .4f, 340f),
+            var grass = Art.Tiled(Art.Grass, "station ground", 760, 340, 7);
+            geo.Box("Terreno da estação", new Vector3(0f, -.35f, 40f), new Vector3(760f, .4f, 340f),
                 grass, true, false);
             var pavers = Art.Tiled(Art.FloorPlatform, "forecourt pavers", 52, 9, 3);
             geo.Box("Calçadão da entrada", new Vector3(0f, -.09f, -38.5f), new Vector3(52f, .14f, 11f), pavers, true, false);
@@ -572,18 +572,17 @@ namespace Ermo
             geo.Railing(new Vector3(-25.6f, 0f, 21f), new Vector3(-25.6f, 0f, 79f), 1.1f, blue, 2.5f);
             geo.Railing(new Vector3(29.6f, 0f, 21f), new Vector3(29.6f, 0f, 79f), 1.1f, blue, 2.5f);
 
-            // Vegetation outside the open sides, matching the bus ride.
-            float[] treeX = { -32f, -37f, -34f, -40f, 34f, 39f, 35f, 42f };
-            for (int i = 0; i < 16; i++)
-            {
-                float x = treeX[i % treeX.Length] + (i >= 8 ? (i % 2 == 0 ? -3f : 3f) : 0f);
-                float z = 23f + (i % 8) * 8.5f;
-                PrologoRoad.CreateTree(props, Art, new Vector3(x, -.15f, z), 1.45f + (i % 3) * .24f);
-            }
-            PrologoRoad.CreateHill(structure, Art, new Vector3(-58f, -6f, 46f), new Vector3(55f, 15f, 45f));
-            PrologoRoad.CreateHill(structure, Art, new Vector3(58f, -6f, 42f), new Vector3(55f, 16f, 48f));
-            PrologoRoad.CreateHill(structure, Art, new Vector3(-48f, -5f, 88f), new Vector3(45f, 12f, 48f));
-            PrologoRoad.CreateHill(structure, Art, new Vector3(62f, -5f, 88f), new Vector3(45f, 12f, 42f));
+            // Vegetation outside the open sides, matching the bus ride and
+            // thinning out toward the fogged edges. Kept clear of the terminal
+            // footprint so no canopy reaches inside.
+            PrologoRoad.ScatterVegetation(props, Art, 0f, 1f, 50f, 380f, 26f, 200f, 140, 10f, 43, .06f);
+            PrologoRoad.ScatterVegetation(props, Art, 0f, -1f, 50f, 380f, 26f, 200f, 140, 10f, 71, .06f);
+            PrologoRoad.ScatterVegetation(props, Art, 0f, 1f, 50f, 260f, 26f, 200f, 24, 13f, 83, 1f);
+            PrologoRoad.ScatterVegetation(props, Art, 0f, -1f, 50f, 260f, 26f, 200f, 24, 13f, 97, 1f);
+            PrologoRoad.CreateHill(structure, Art, new Vector3(-232f, -6f, 46f), new Vector3(120f, 15f, 70f));
+            PrologoRoad.CreateHill(structure, Art, new Vector3(232f, -6f, 42f), new Vector3(120f, 16f, 72f));
+            PrologoRoad.CreateHill(structure, Art, new Vector3(-238f, -5f, 130f), new Vector3(110f, 12f, 78f));
+            PrologoRoad.CreateHill(structure, Art, new Vector3(240f, -5f, 128f), new Vector3(110f, 12f, 76f));
         }
 
         // ---------------- the ERMO coach ----------------
@@ -634,6 +633,8 @@ namespace Ermo
         private void BuildPeople()
         {
             PrologoPeople.BuildTerminalPeople(props, Art);
+            PrologoPeople.BuildBusDriverOutside(props, Art,
+                BusPoint(new Vector3(2.45f, 0f, 5.45f)), BusYaw + 180f);
         }
 
         // ---------------- station signs and lights ----------------

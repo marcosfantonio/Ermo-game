@@ -8,6 +8,9 @@ namespace Ermo
         private readonly List<Material> owned = new List<Material>();
         public readonly Material grass, road, plaster, roof, wood, glass, stone, door, dark, white, tank, wire, water, waterUnder, leaf, cisternWater;
         public readonly Material concreteWhite, cisternMetal, cisternPoolWater, cisternTiles, cisternCollar, cisternSky;
+        public readonly Material algarobaBark, algarobaLeaf, algarobaPod;
+        public readonly Material mandacaruBark, mandacaruBody, mandacaruSpine, mandacaruFlower, mandacaruFruit;
+        public readonly Material posteConcrete, posteMetal;
         public readonly WorldSettings Settings;
         public WorldPalette(Shader shader, WorldSettings settings = null)
         {
@@ -24,7 +27,34 @@ namespace Ermo
             white = Make(shader, "Chalk white", new Color(.91f, .94f, .84f));
             tank = Make(shader, "Water tank", new Color(.69f, .77f, .70f));
             wire = Make(shader, "Power cable", new Color(.12f, .15f, .16f));
+            posteConcrete = Make(shader, "Concrete pole", new Color(.63f, .63f, .60f));
+            posteMetal = Make(shader, "Pole hardware", new Color(.33f, .34f, .35f));
             leaf = Make(shader, "Olive canopy", Color.white);
+            algarobaBark = Make(shader, "Algaroba bark", new Color(.12f, .08f, .06f));
+            algarobaBark.enableInstancing = true;
+            algarobaLeaf = Make(shader, "Algaroba leaf", new Color(.38f, .52f, .14f));
+            algarobaLeaf.SetFloat("_Cull", 0f);
+            algarobaLeaf.enableInstancing = true;
+            algarobaPod = Make(shader, "Algaroba pod", new Color(.72f, .60f, .22f));
+            algarobaPod.enableInstancing = true;
+            mandacaruBark = Make(shader, "Mandacaru tronco", Color.white);
+            mandacaruBark.SetTexture("_MainTex", Resources.Load<Texture2D>("Ermo/Mandacaru/mandacaru_tronco"));
+            mandacaruBark.SetFloat("_TextureScale", 1f);
+            mandacaruBark.enableInstancing = true;
+            mandacaruBody = Make(shader, "Mandacaru cacto", Color.white);
+            mandacaruBody.SetTexture("_MainTex", Resources.Load<Texture2D>("Ermo/Mandacaru/mandacaru_ps1"));
+            mandacaruBody.SetFloat("_TextureScale", 1f);
+            mandacaruBody.enableInstancing = true;
+            mandacaruSpine = Make(shader, "Mandacaru espinho", Color.white);
+            mandacaruSpine.SetTexture("_MainTex", Resources.Load<Texture2D>("Ermo/Mandacaru/mandacaru_espinho"));
+            mandacaruSpine.SetFloat("_TextureScale", 1f);
+            mandacaruSpine.enableInstancing = true;
+            mandacaruFlower = Make(shader, "Mandacaru flor", new Color(.95f, .35f, .65f));
+            mandacaruFlower.enableInstancing = true;
+            mandacaruFruit = Make(shader, "Mandacaru fruto", Color.white);
+            mandacaruFruit.SetTexture("_MainTex", Resources.Load<Texture2D>("Ermo/Mandacaru/mandacaru_fruto"));
+            mandacaruFruit.SetFloat("_TextureScale", 1f);
+            mandacaruFruit.enableInstancing = true;
             water = Make(Resources.Load<Shader>("Ermo/Water/ReservoirWater"),"Clear reservoir water",new Color(.35f,.75f,.78f));
             water.SetFloat("_WaterOpacity",.32f);
             water.SetFloat("_WellDepth",7.5f);
@@ -176,6 +206,36 @@ namespace Ermo
         private static bool houseModelLoaded;
         private static GameObject cisternModel;
         private static bool cisternModelLoaded;
+
+        // The authored cottage has its veranda on local -X; the procedural
+        // fallback opens on local -Z. Population and driveway read the same
+        // answer so every house shows its front to the road, even if the model
+        // is re-authored later.
+        private static Vector3 houseFront;
+        private static bool houseFrontCached;
+        public static Vector3 HouseFront()
+        {
+            if (houseFrontCached) return houseFront;
+            houseFrontCached = true;
+            houseFront = Vector3.back;
+            if (!houseModelLoaded)
+            {
+                houseModel = Resources.Load<GameObject>("Ermo/casa_alpende_1");
+                houseModelLoaded = true;
+            }
+            if (houseModel == null) return houseFront;
+            Transform door = null;
+            foreach (var node in houseModel.GetComponentsInChildren<Transform>(true))
+                if (node.name.ToLowerInvariant().StartsWith("house_door")) { door = node; break; }
+            if (door == null) return houseFront;
+            Vector3 offset = houseModel.transform.InverseTransformPoint(door.position);
+            if (Mathf.Abs(offset.x) >= Mathf.Abs(offset.z))
+            {
+                if (Mathf.Abs(offset.x) > .01f) houseFront = offset.x > 0 ? Vector3.right : Vector3.left;
+            }
+            else if (Mathf.Abs(offset.z) > .01f) houseFront = offset.z > 0 ? Vector3.forward : Vector3.back;
+            return houseFront;
+        }
 
         public static GameObject BuildChunk(ChunkRecord record, WorldSettings settings, WorldSampler sampler,
             WorldPalette palette, Transform parent)
@@ -534,21 +594,23 @@ namespace Ermo
 
         private static float Range(System.Random rng, float min, float max) => min + (float)rng.NextDouble()*(max-min);
 
-        // A short dirt spur from the road to each house, with a gate at the fence line.
+        // A short dirt spur from the road to each house.
         private static void BuildDriveways(Transform root, ChunkRecord record, WorldSettings settings,
             WorldSampler sampler, WorldPalette palette)
         {
             var drive = new MeshBuilder();
-            var gate = new MeshBuilder();
             foreach (var prop in record.props)
             {
                 if (prop.kind != PropKind.House && prop.kind != PropKind.OpenHouse) continue;
+                // Follow the house's real front so the spur always meets the veranda.
+                Vector3 front = Quaternion.Euler(0, prop.rotation, 0) * HouseFront();
                 int lane = sampler.RoadLane(prop.position.x);
                 float roadX = sampler.RoadX(prop.position.z,lane);
                 float side = roadX >= prop.position.x ? 1 : -1;
-                float startX = prop.position.x + side*5.2f;
+                float startX = prop.position.x + front.x*5.2f;
                 float endX = roadX - side*settings.roadWidth*.5f;
-                if (Mathf.Abs(endX-startX) < 2.5f || Mathf.Abs(endX-startX) > 42f) continue;
+                // Always reach the road; only a house already on the shoulder has no spur.
+                if ((endX-startX)*side < 2.5f) continue;
                 const int segments = 7;
                 float halfWidth = 1.45f;
                 Vector3 previousRight = Vector3.zero, previousLeft = Vector3.zero;
@@ -567,31 +629,12 @@ namespace Ermo
                     }
                     previousRight = right; previousLeft = left;
                 }
-                float gateX = roadX - side*(settings.roadWidth*.5f+2.4f);
-                BuildGate(gate,gateX,prop.position.z,sampler,root.position);
             }
             if (!drive.Empty) MeshObject("Ermo driveway",root,drive.ToMesh("Ermo driveway"),palette.road,false);
-            if (!gate.Empty) MeshObject("Ermo gate",root,gate.ToMesh("Ermo gate"),palette.wood,true);
         }
 
         private static Vector3 DrivewayVertex(float x, float z, WorldSampler sampler, Vector3 origin)
             => new Vector3(x,sampler.MeshHeight(x,z)+.03f,z) - origin;
-
-        private static void BuildGate(MeshBuilder builder, float x, float z, WorldSampler sampler, Vector3 origin)
-        {
-            float y = sampler.MeshHeight(x,z);
-            Vector3 left = new Vector3(x,y,z-1.9f)-origin;
-            Vector3 right = new Vector3(x,y,z+1.9f)-origin;
-            builder.Box(left+Vector3.up*.75f,new Vector3(.18f,1.5f,.18f),Color.white);
-            builder.Box(right+Vector3.up*.75f,new Vector3(.18f,1.5f,.18f),Color.white);
-            // The leaf stands open along the road, leaving the driveway walkable.
-            for (int i = 0; i < 3; i++)
-            {
-                float h = .45f+i*.36f;
-                builder.Beam(right+Vector3.up*h,right+new Vector3(0,0,2.6f)+Vector3.up*h,.07f,Color.white);
-            }
-            builder.Beam(right+new Vector3(0,0,2.6f)+Vector3.up*.45f,right+new Vector3(0,0,2.6f)+Vector3.up*1.2f,.07f,Color.white);
-        }
 
         private struct FencePost
         {
@@ -780,11 +823,13 @@ namespace Ermo
             foreach (var prop in record.props)
             {
                 if (prop.kind != PropKind.House && prop.kind != PropKind.OpenHouse) continue;
+                Vector3 front = Quaternion.Euler(0, prop.rotation, 0) * HouseFront();
                 int lane = sampler.RoadLane(prop.position.x);
                 float roadX = sampler.RoadX(prop.position.z,lane);
                 float side = roadX >= prop.position.x ? 1 : -1;
-                float startX = prop.position.x+side*5.2f;
-                float endX = roadX-side*settings.roadWidth*.5f;
+                float startX = prop.position.x + front.x*5.2f;
+                float endX = roadX - side*settings.roadWidth*.5f;
+                if ((endX-startX)*side < 2.5f) continue;
                 if (x >= Mathf.Min(startX,endX)-margin && x <= Mathf.Max(startX,endX)+margin &&
                     Mathf.Abs(z-prop.position.z) <= margin+1.5f) return true;
             }
@@ -796,6 +841,8 @@ namespace Ermo
             WorldSampler sampler, WorldPalette palette)
         {
             if (settings.treeDensity <= 0) return;
+            bool useModel = AlgarobaTree.Available;
+            bool useCactus = useModel && MandacaruCactus.Available;
             var trunks = new MeshBuilder();
             var leaves = new MeshBuilder();
             var rng = WorldHash.Random(settings.seed,record.x,record.z,"trees-v1");
@@ -814,19 +861,50 @@ namespace Ermo
                     if ((other-point).sqrMagnitude < 5f*5f) return;
                 placed.Add(point);
 
-                float height = Range(rng,4.4f,7.8f);
+                // Match the authored prologue algarobas (scale 1.15..1.90 over the 4.86 m model).
+                float height = Range(rng,5.589f,9.234f);
                 float radius = Range(rng,.17f,.29f);
                 Vector3 ground = new Vector3(x,sampler.MeshHeight(x,z)-.18f,z)-root.position;
                 // Keep the trunk nearly upright and grow the canopy around its
                 // top so the crown never floats beside the trunk.
                 Vector3 top = ground+Vector3.up*height+new Vector3(Range(rng,-.15f,.15f),0,Range(rng,-.15f,.15f));
-                Trunk(trunks,ground,top,radius,radius*.42f,Color.white);
                 // The leaf texture already carries the greens; keep the tint near white so it
                 // only varies the canopy from tree to tree instead of darkening it.
                 float tint = Range(rng,.82f,1f);
                 Color canopy = new Color(tint,tint,tint*.92f);
                 canopy = Color.Lerp(canopy,new Color(1f,.94f,.78f),(float)rng.NextDouble()*.18f);
                 int blobs = 2+rng.Next(0,2);
+                if (useCactus && rng.NextDouble() < .16)
+                {
+                    float cactiYaw = Mathf.Repeat((tint-.82f)*2000f+91f,360f);
+                    float cactusScale = Mathf.Lerp(.62f,1f,Mathf.InverseLerp(5.589f,9.234f,height));
+                    var cactus = MandacaruCactus.Create(root, ground, cactusScale, cactiYaw,
+                        palette.mandacaruBark, palette.mandacaruBody, palette.mandacaruSpine,
+                        palette.mandacaruFlower, palette.mandacaruFruit, true, true);
+                    if (cactus != null)
+                    {
+                        for (int blob = 0; blob < blobs; blob++)
+                        {
+                            Range(rng,-.30f,.30f); Range(rng,-.30f,.30f);
+                        }
+                        return;
+                    }
+                }
+                if (useModel)
+                {
+                    float yaw = Mathf.Repeat((tint-.82f)*2000f,360f);
+                    var created = AlgarobaTree.Create(root, ground, height/4.86f, yaw,
+                        palette.algarobaBark, palette.algarobaLeaf, palette.algarobaPod, true, true);
+                    if (created != null)
+                    {
+                        for (int blob = 0; blob < blobs; blob++)
+                        {
+                            Range(rng,-.30f,.30f); Range(rng,-.30f,.30f);
+                        }
+                        return;
+                    }
+                }
+                Trunk(trunks,ground,top,radius,radius*.42f,Color.white);
                 for (int blob = 0; blob < blobs; blob++)
                 {
                     float y = height*(.60f+blob*.15f);
@@ -1549,19 +1627,28 @@ namespace Ermo
 
         private static void Pole(Transform root, float z, WorldSampler sampler, WorldPalette p)
         {
-            Part(root, "Timber pole", PrimitiveType.Cylinder, new Vector3(0, 4.2f, 0), new Vector3(.22f, 4.3f, .22f), p.wood);
-            Part(root, "Cross arm", PrimitiveType.Cube, new Vector3(0, 7.8f, 0), new Vector3(2.3f, .16f, .18f), p.wood);
+            var model = PosteConcreto.Create(root, Vector3.zero, 1f, 0f,
+                p.posteConcrete, p.posteMetal, p.dark, true, true);
+            if (model == null)
+            {
+                Part(root, "Timber pole", PrimitiveType.Cylinder, new Vector3(0, 4.2f, 0), new Vector3(.22f, 4.3f, .22f), p.wood);
+                Part(root, "Cross arm", PrimitiveType.Cube, new Vector3(0, 7.8f, 0), new Vector3(2.3f, .16f, .18f), p.wood);
+            }
+
+            float wireY = model != null ? 8.8f : 8f;
+            float wireX = model != null ? .4f : .85f;
             int lane = sampler.RoadLane(root.position.x - 6);
-            Vector3 next = sampler.Point(sampler.RoadX(z + 32, lane) + 6, z + 32) + Vector3.up * 8;
+            Vector3 next = sampler.Point(sampler.RoadX(z + 32, lane) + 6, z + 32) + Vector3.up * wireY;
             for (int side = -1; side <= 1; side += 2)
             {
-                Part(root, "Insulator", PrimitiveType.Cylinder, new Vector3(side * .85f, 8, 0), new Vector3(.16f, .16f, .16f), p.white, false);
+                if (model == null)
+                    Part(root, "Insulator", PrimitiveType.Cylinder, new Vector3(side * wireX, wireY, 0), new Vector3(.16f, .16f, .16f), p.white, false);
                 var go = new GameObject("Sagging wire"); go.transform.SetParent(root, false);
                 var line = go.AddComponent<LineRenderer>();
                 line.sharedMaterial = p.wire; line.startWidth = .035f; line.endWidth = .035f;
                 line.positionCount = 9; line.useWorldSpace = false;
-                Vector3 start = new Vector3(side * .85f, 8, 0);
-                Vector3 end = root.InverseTransformPoint(next + Vector3.right * side * .85f);
+                Vector3 start = new Vector3(side * wireX, wireY, 0);
+                Vector3 end = root.InverseTransformPoint(next + Vector3.right * side * wireX);
                 for (int i = 0; i < 9; i++)
                 {
                     float t = i / 8f;

@@ -80,13 +80,18 @@ namespace Ermo
             display = playerRig.AddComponent<PixelDisplay>(); display.Initialize(walker.View, runtimeSettings, lensShader, outputCamera);
             if (lying)
             {
-                var fall = player.AddComponent<PrologoFall>();
-                fall.Initialize(walker, display, runtimeSettings, spawn);
+                Vector3 groundFeet = spawn + Vector3.up * .05f;
+                player.transform.position = groundFeet;
+                Physics.SyncTransforms();
+                var wake = player.AddComponent<PrologoFall>();
+                wake.Initialize(walker, display, runtimeSettings, groundFeet);
+                var residue = player.AddComponent<PrologoResidue>();
+                residue.Initialize(walker, runtimeSettings);
             }
             PauseMenu.Attach(player.transform.gameObject, walker, "S Í T I O S");
             player.AddComponent<SitiosTutorialHints>().Initialize(walker);
             PhaseHotkeys.CompletePendingBalnearioEntry(playerRig.GetComponent<WaterPassage>());
-            startedAt = Time.unscaledTime;
+            startedAt = lying ? Time.unscaledTime - IntroFadeDuration : Time.unscaledTime;
         }
 
         private void OnGraphicsChanged()

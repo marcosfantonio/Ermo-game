@@ -13,7 +13,8 @@ namespace Ermo
         public AudioSource Hum { get; private set; }
         public AudioSource Room { get; private set; }
         public AudioSource Footsteps { get; private set; }
-        public bool HasClips => settings != null && settings.cementStepClip != null &&
+        public bool HasClips => settings != null && settings.concreteWalkClip != null &&
+                                settings.concreteRunClip != null &&
                                 humClip != null && roomClip != null && brakeClip != null && chimeClip != null &&
                                 stationClip != null && HasVoices() && engineClip != null && doorClip != null &&
                                 airClip != null && beepClip != null && hornClip != null;
@@ -31,12 +32,11 @@ namespace Ermo
         private WorldSettings settings;
         private RodoviariaWorld world;
         private RodoviariaSchedule schedule;
-        private readonly StepCadence cadence = new StepCadence();
+        private ConcreteStepLoop concreteSteps;
         private AudioSource[] busEngines;
         private readonly float[] engineStopAt = new float[RodoviariaTimetable.Count];
         private Vector3 previousPosition;
         private System.Random variation;
-        private bool leftFoot;
         private float nextBrake, nextHorn, nextStationCall;
         private AudioClip humClip, roomClip, brakeClip, chimeClip, completionClip, stationClip, clueClip;
         private AudioClip engineClip, doorClip, airClip, beepClip, hornClip;
@@ -76,6 +76,8 @@ namespace Ermo
             Room = CreateSource("Hall room tone", roomClip, true, .075f);
             Footsteps = CreateSource("Footsteps", null, false, 1f);
             Footsteps.spatialBlend = 0f;
+            concreteSteps = new ConcreteStepLoop(transform, "Passos no concreto",
+                config.concreteWalkClip, config.concreteRunClip);
             chimeSource = CreateSource("PA chime", chimeClip, false, 1f);
             chimeSource.spatialBlend = 0f;
             var chimeEcho = chimeSource.gameObject.AddComponent<AudioEchoFilter>();
@@ -205,16 +207,13 @@ namespace Ermo
             previousPosition = transform.position;
             float distance = new Vector2(delta.x, delta.z).magnitude;
             if (walker.MenuOpen && Footsteps.isPlaying) Footsteps.Stop();
-            // The cadence must advance every frame; ambient calls continue even
-            // when the player stands still to listen to them.
-            bool stepped = cadence.Advance(distance, walker.Grounded, walker.MenuOpen, walker.IsRunning);
-            if (stepped && settings.cementStepClip != null && master > .001f)
+            if (concreteSteps != null)
             {
-                leftFoot = !leftFoot;
-                Footsteps.panStereo = leftFoot ? -.05f : .05f;
-                Footsteps.pitch = .92f + (float)variation.NextDouble() * .12f + (walker.IsRunning ? .05f : 0f);
-                float gain = master * .5f * (walker.IsRunning ? 1.2f : .8f);
-                Footsteps.PlayOneShot(settings.cementStepClip, gain * (.9f + (float)variation.NextDouble() * .2f));
+                bool moving = walker.enabled && walker.Grounded && !walker.MenuOpen &&
+                    !walker.WakingUp && !walker.TraversalActive && distance > .001f && distance <= 2f &&
+                    master > .001f;
+                concreteSteps.Tick(moving, walker.IsRunning,
+                    ConcreteStepLoop.Gain(settings, walker.IsRunning), 1f);
             }
 
             // The PA itself is scheduled; these are only the distant platform
@@ -508,6 +507,7 @@ namespace Ermo
 
         private void OnDestroy()
         {
+            if (concreteSteps != null) concreteSteps.Stop();
             if (schedule != null)
             {
                 schedule.Cue -= OnCue;

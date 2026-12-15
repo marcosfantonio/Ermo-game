@@ -93,6 +93,7 @@ namespace Ermo
         {
             if (settings == null) return;
             LookDeltaDegrees = Vector2.zero;
+            if (InputLocked && !TraversalActive) return;
             float wakeProgress = Mathf.Clamp01((Time.unscaledTime - wakeStartedAt) / wakeDuration);
             float wakeEase = wakeProgress * wakeProgress * (3f - 2f * wakeProgress);
             if (wakeProgress < 1f)

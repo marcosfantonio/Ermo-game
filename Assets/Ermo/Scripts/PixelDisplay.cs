@@ -44,7 +44,8 @@ namespace Ermo
             set => fallBlur = Mathf.Clamp01(value);
         }
 
-        // Pale, desaturated dream grade applied once the traveller falls asleep.
+        // Gray, desaturated dream grade with stronger lens barrel distortion
+        // and red/blue fringing while the sleeping bus accelerates.
         public float Ethereal
         {
             get => etherealVal;
@@ -134,11 +135,14 @@ namespace Ermo
         {
             var profile = settings.cameraProfile;
             bool digital = settings.foundFootage && !settings.legacyVhs;
-            effect.SetFloat("_Distortion", ReducedMotion ? 0 : (digital ? profile.barrelDistortion : settings.lensDistortion));
+            float eth = etherealVal;
+            effect.SetFloat("_Distortion", ReducedMotion ? 0 :
+                (digital ? profile.barrelDistortion : settings.lensDistortion) + eth * .075f);
             effect.SetFloat("_Strength",EffectsEnabled ? 1 : 0);
             effect.SetFloat("_Grain",digital ? profile.luminanceNoise : settings.filmGrain);
             effect.SetFloat("_Vignette",digital ? profile.vignette : settings.vignette);
-            effect.SetFloat("_Chromatic",ReducedMotion ? 0 : (digital ? profile.chromaticPixels : settings.chromatic));
+            effect.SetFloat("_Chromatic",ReducedMotion ? 0 :
+                (digital ? profile.chromaticPixels : settings.chromatic) + eth * 2.1f);
             effect.SetFloat("_Dither",settings.dither);
             effect.SetFloat("_LegacyVhs",settings.legacyVhs ? 1 : 0);
             effect.SetFloat("_TapeStrength",EffectsEnabled && !ReducedMotion ? settings.tapeStrength : 0);
@@ -146,14 +150,13 @@ namespace Ermo
             effect.SetFloat("_Contrast",settings.tapeContrast);
             effect.SetFloat("_FoundFootage",settings.foundFootage ? 1 : 0);
             effect.SetFloat("_CaptureSoftness",profile.centerSoftness);
-            float eth = etherealVal;
-            effect.SetFloat("_CaptureSaturation",profile.saturation * Mathf.Lerp(1f, .78f, eth));
+            effect.SetFloat("_CaptureSaturation",profile.saturation * Mathf.Lerp(1f, .32f, eth));
             effect.SetFloat("_CaptureContrast",profile.contrast * Mathf.Lerp(1f, .93f, eth));
             effect.SetFloat("_CaptureExposure",CameraSimulation.ExposureEV + eth * .12f + revealFlash * .45f);
             effect.SetFloat("_CaptureSharpness",profile.sharpening * Mathf.Lerp(1f, .92f, eth));
             effect.SetFloat("_CaptureBloom",profile.bloom + eth * .08f + revealFlash * .32f);
             effect.SetFloat("_DigitalCompression",profile.compression);
-            Vector3 balance = Vector3.Lerp(CameraSimulation.WhiteBalance, new Vector3(.95f, 1.01f, 1.07f), eth);
+            Vector3 balance = Vector3.Lerp(CameraSimulation.WhiteBalance, new Vector3(.98f, 1f, 1.02f), eth);
             effect.SetVector("_WhiteBalance", new Vector4(balance.x, balance.y, balance.z, 0f));
             effect.SetFloat("_ChromaNoise",profile.chromaNoise);
             effect.SetFloat("_WhiteClip",profile.whiteClip);

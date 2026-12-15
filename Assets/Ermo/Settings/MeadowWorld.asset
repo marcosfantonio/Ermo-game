@@ -100,6 +100,10 @@ MonoBehaviour:
   tapeContrast: 1.06
   breezeClip: {fileID: 8300000, guid: 1838eb76331b4522b7d5c68fdf0d8241, type: 3}
   grassStepClip: {fileID: 8300000, guid: 1838eb76331b4522b7d5c68fdf0d8242, type: 3}
+  grassWalkClip: {fileID: 8300000, guid: 5b8d8bb89f65ff9689af5d2723b9453a, type: 3}
+  grassRunClip: {fileID: 8300000, guid: 2c544faa102353b4e80e3348f474a638, type: 3}
+  concreteWalkClip: {fileID: 8300000, guid: 81489d151596473f812da76a2eac7366, type: 3}
+  concreteRunClip: {fileID: 8300000, guid: 34a8cb50633b4a1daf44538fa64eaeac, type: 3}
   dirtStepClip: {fileID: 8300000, guid: 1838eb76331b4522b7d5c68fdf0d8243, type: 3}
   cementStepClip: {fileID: 8300000, guid: 1838eb76331b4522b7d5c68fdf0d8244, type: 3}
   waterStepClip: {fileID: 8300000, guid: e7c6de2fe3a345678ce260a7e96c081e, type: 3}
