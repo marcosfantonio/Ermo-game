@@ -95,7 +95,7 @@ namespace Ermo
             // The bus model's windows are a separate submesh, so they can be
             // real glass: the cabin is the model itself and has to be visible
             // through them, from inside and from the platform.
-            BusWindow = GlassPane("Bus window", new Color(.60f, .72f, .74f, .18f));
+            BusWindow = GlassPane("Bus window", new Color(.07f, .11f, .13f, .20f));
             BusDoorGlass = Lit("Bus door glass", Color.white,
                 MakeTexture("rodoviaria_bus_door_glass", 64, BusDoorGlassPixels), .9f, .05f);
             Skylight = Lit("Skylight", new Color(.70f, .80f, .80f), null, .25f);
@@ -455,8 +455,20 @@ namespace Ermo
         // Alpha-blended, double-sided pane: the bus windows are single sheets
         // and are looked at from both the platform and the cabin. Glass casts
         // no shadow, so daylight still reaches the seats through the windows.
+        // Uses the always-included Ermo/Glass shader: URP Lit transparent
+        // variants are compiled on demand in the Editor, and in the player the
+        // panes rendered as an opaque milky layer hiding the cabin.
         private Material GlassPane(string name, Color color)
         {
+            var glass = Resources.Load<Shader>("Ermo/Glass");
+            if (glass != null)
+            {
+                var pane = new Material(glass) { name = name };
+                pane.SetColor("_BaseColor", color);
+                pane.renderQueue = (int)RenderQueue.Transparent;
+                materials.Add(pane);
+                return pane;
+            }
             var material = Lit(name, color, null, .92f);
             material.SetFloat("_Surface", 1f);
             material.SetFloat("_Blend", 0f);
