@@ -214,6 +214,10 @@ namespace Ermo
                 else { command.Blit(target,ProcessedFrame,effect,0); historyValid = false; }
             }
             context.ExecuteCommandBuffer(command);
+            // URP has already submitted its own commands by the time this
+            // callback runs; without an explicit Submit the capture blits stay
+            // queued and never execute in the player build.
+            context.Submit();
             CommandBufferPool.Release(command);
             if (fallback) CameraSimulation.ReadFallbackMeter();
         }
