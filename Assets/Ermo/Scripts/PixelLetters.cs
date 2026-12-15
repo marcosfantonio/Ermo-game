@@ -21,6 +21,8 @@ namespace Ermo
             { 'M', new[] { ".....", ".....", "#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#" } },
             { 'N', new[] { ".....", ".....", "#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", "#...#" } },
             { 'O', new[] { ".....", ".....", ".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###." } },
+            { 'Q', new[] { ".....", ".....", ".###.", "#...#", "#...#", "#...#", "#.#.#", "#..#.", ".##.#" } },
+            { 'Ç', new[] { ".....", ".....", ".###.", "#...#", "#....", "#....", "#...#", ".###.", "..##." } },
             { 'R', new[] { ".....", ".....", "####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#" } },
             { 'S', new[] { ".....", ".....", ".####", "#....", "#....", ".###.", "....#", "....#", "####." } },
             { 'T', new[] { ".....", ".....", "#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.." } },
@@ -29,38 +31,71 @@ namespace Ermo
             { 'Á', new[] { "...#.", "..#..", ".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#" } },
         };
 
+        // Two display faces for the frigorífico hall signs: tall bold marquee
+        // caps and a wide geometric face. Other signs keep the original 5x7.
+        static readonly Dictionary<char, string[]> glyphsMarquee = new Dictionary<char, string[]>
+        {
+            { 'A', new[] { ".###.", "#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#", "#...#" } },
+            { 'Ç', new[] { "..###", ".#...", "#....", "#....", "#....", "#....", "#....", ".###.", "..##." } },
+            { 'O', new[] { ".###.", "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###." } },
+            { 'U', new[] { "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###." } },
+            { 'G', new[] { ".####", "#....", "#....", "#....", "#.###", "#...#", "#...#", "#...#", ".###." } },
+            { 'E', new[] { "#####", "#....", "#....", "#....", "####.", "#....", "#....", "#....", "#####" } },
+        };
+
+        static readonly Dictionary<char, string[]> glyphsWide = new Dictionary<char, string[]>
+        {
+            { 'F', new[] { "#######", "#......", "#......", "######.", "#......", "#......", "#......", "#......", "#......" } },
+            { 'R', new[] { "######.", "#.....#", "#.....#", "#.....#", "######.", "#..#...", "#...#..", "#....#.", "#.....#" } },
+            { 'I', new[] { "#######", "...#...", "...#...", "...#...", "...#...", "...#...", "...#...", "...#...", "#######" } },
+            { 'G', new[] { ".#####.", "#.....#", "#......", "#......", "#..####", "#.....#", "#.....#", "#.....#", ".#####." } },
+            { 'O', new[] { ".#####.", "#.....#", "#.....#", "#.....#", "#.....#", "#.....#", "#.....#", "#.....#", ".#####." } },
+            { 'Í', new[] { "....#..", "...#...", "#######", "...#...", "...#...", "...#...", "...#...", "...#...", "#######" } },
+            { 'C', new[] { ".#####.", "#.....#", "#......", "#......", "#......", "#......", "#......", "#.....#", ".#####." } },
+        };
+
         public const int Rows = 9;
 
-        // Width of the widest line in pixels (5 per letter, 1 between).
-        public static int Columns(string text)
+        static Dictionary<char,string[]> Glyphs(int face) =>
+            face == 1 ? glyphsMarquee : face == 2 ? glyphsWide : glyphs;
+        static int GlyphWidth(int face) => face == 2 ? 7 : 5;
+        static int GlyphGap(int face) => face == 2 ? 2 : 1;
+
+        // Width of the widest line in pixels.
+        public static int Columns(string text, int face = 0)
         {
+            int width = GlyphWidth(face), gap = GlyphGap(face);
             int best = 0;
-            foreach (var line in text.Split('\n')) best = Mathf.Max(best, line.Length * 6 - 1);
+            foreach (var line in text.Split('\n')) best = Mathf.Max(best, line.Length * (width + gap) - gap);
             return best;
         }
 
         // A mesh in the XY plane, centred, reading along +X, facing -Z
         // (visible from a camera on -Z looking +Z). Lines stack downward.
-        public static Mesh Build(string text, float pixel, float lineGap = 2f)
+        public static Mesh Build(string text, float pixel, float lineGap = 2f, int face = 0)
         {
+            var table = Glyphs(face);
+            int glyphWidth = GlyphWidth(face), gap = GlyphGap(face);
             var lines = text.Split('\n');
-            int columns = Columns(text);
             float height = lines.Length * Rows + (lines.Length - 1) * lineGap;
             var vertices = new List<Vector3>();
             var triangles = new List<int>();
             for (int l = 0; l < lines.Length; l++)
             {
                 string line = lines[l];
-                float left = -(line.Length * 6 - 1) * .5f;
+                float left = -(line.Length * (glyphWidth + gap) - gap) * .5f;
                 float top = height * .5f - l * (Rows + lineGap);
                 for (int c = 0; c < line.Length; c++)
                 {
-                    if (!glyphs.TryGetValue(char.ToUpperInvariant(line[c]), out var glyph)) continue;
-                    for (int row = 0; row < Rows; row++)
-                    for (int col = 0; col < 5; col++)
+                    if (!table.TryGetValue(char.ToUpperInvariant(line[c]), out var glyph))
                     {
-                        if (glyph[row][col] != '#') continue;
-                        float x0 = (left + c * 6 + col) * pixel, x1 = x0 + pixel;
+                        if (face == 0 || !glyphs.TryGetValue(char.ToUpperInvariant(line[c]), out glyph)) continue;
+                    }
+                    for (int row = 0; row < Rows; row++)
+                    for (int col = 0; col < glyphWidth; col++)
+                    {
+                        if (col >= glyph[row].Length || glyph[row][col] != '#') continue;
+                        float x0 = (left + c * (glyphWidth + gap) + col) * pixel, x1 = x0 + pixel;
                         float y1 = (top - row) * pixel, y0 = y1 - pixel;
                         int start = vertices.Count;
                         vertices.Add(new Vector3(x0, y0, 0f));

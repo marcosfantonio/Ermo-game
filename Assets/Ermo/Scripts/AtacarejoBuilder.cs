@@ -26,13 +26,15 @@ namespace Ermo
         readonly AtacarejoLayout layout;
         readonly AtacarejoKit kit;
         readonly Vector3 origin;
+        readonly bool freezerArrival;
         ColdDoor roomDoor;
 
-        public AtacarejoBuilder(Transform root, AtacarejoLayout layout, AtacarejoKit kit)
+        public AtacarejoBuilder(Transform root, AtacarejoLayout layout, AtacarejoKit kit, bool freezerArrival = false)
         {
             this.root = root;
             this.layout = layout;
             this.kit = kit;
+            this.freezerArrival = freezerArrival;
             origin = AtacarejoLayout.SectorOrigin(layout.Sector);
         }
 
@@ -60,6 +62,11 @@ namespace Ermo
                 dressing.BuildLocker(layout.ColdLightsOff);
                 yield return 0;
             }
+            if (layout.Sector == AtacarejoLayout.FrigorificoSector)
+            {
+                new AtacarejoDressing(root, origin, kit).BuildFrigorificoHall();
+                yield return 0;
+            }
             if (layout.HasExit)
             {
                 var templateOrigin = AtacarejoLayout.SectorOrigin(AtacarejoLayout.ExitSector);
@@ -74,6 +81,23 @@ namespace Ermo
 
         void Spawn(AtacarejoLayout.Item item)
         {
+            // The Balneário arrival bay is a walk-in freezer built by FreezerPortal.
+            if (freezerArrival && item.Kind == AtacarejoLayout.Kind.Freezer &&
+                FreezerArrival.ReplacesFreezer(item.World)) return;
+            // While the dark room occupies the rear of the hall, the glass
+            // freezers of that wall would poke through it.
+            if (FreezerArrival.DreamRoomActive && layout.Sector == AtacarejoLayout.FrigorificoSector &&
+                item.Kind == AtacarejoLayout.Kind.Freezer) return;
+            if (item.Kind == AtacarejoLayout.Kind.Freezer)
+            {
+                // Every freezer now uses the custom crystal-door walk-in model
+                // built by FreezerPortal, aligned to the same front plane.
+                Quaternion turn = Quaternion.Euler(0f, item.Yaw + 180f, 0f);
+                Vector3 forward = turn * Vector3.right;
+                Vector3 center = item.World - forward * .47f - origin;
+                FreezerPortal.BuildStaticModel(root, kit, center, turn);
+                return;
+            }
             var prefab = kit != null ? kit.Prefab(item.Kind, item.Variant) : null;
             if (prefab == null) return;
             var go = Object.Instantiate(prefab, root);

@@ -47,6 +47,13 @@ namespace Ermo
             // The vortex asks for the freezer threshold; every other load
             // (direct scene, menu, validation) keeps the configured arrival.
             bool freezerArrival = FreezerArrival.ConsumeRequest();
+            if (freezerArrival)
+            {
+                Transform rig = walker.transform.parent != null ? walker.transform.parent : walker.transform;
+                var effects = rig.GetComponentInParent<WaterImmersionEffects>();
+                if (effects == null) effects = rig.gameObject.AddComponent<WaterImmersionEffects>();
+                effects.Initialize(Settings);
+            }
             Vector3 spawn = freezerArrival ? FreezerArrival.ArrivalPoint : arrival;
             float yaw = freezerArrival ? FreezerArrival.ArrivalYaw : arrivalYaw;
             Vector3 loop = loopArrival == Vector3.zero ? AtacarejoLayout.Spawn : loopArrival;

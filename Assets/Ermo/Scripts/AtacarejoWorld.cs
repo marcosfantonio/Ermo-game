@@ -49,6 +49,7 @@ namespace Ermo
         Vector3 arrivalLayout;
         Vector3 loopArrivalLayout;
         float arrivalYaw;
+        bool freezerArrival;
         PhaseDestination nextPhase;
         AtacarejoAudio sound;
         AtacarejoAnnouncer announcer;
@@ -90,6 +91,7 @@ namespace Ermo
             loopArrivalLayout = loopArrival;
             arrivalYaw = yaw;
             nextPhase = next;
+            this.freezerArrival = freezerArrival;
             Generate(settings != null ? settings.seed : "ermo-001");
             this.player = player.transform;
             ApplyAtmosphere(player.View);
@@ -249,6 +251,14 @@ namespace Ermo
             return true;
         }
 
+        // Rebuilds the environment after the Balneário arrival illusion ends,
+        // restoring the racks and hall freezers the dark room had displaced.
+        public void RefreshAfterIllusion()
+        {
+            if (string.IsNullOrEmpty(Seed)) return;
+            Generate(Seed);
+        }
+
         // ---- Plan coordinates --------------------------------------------
 
         // Market plan coordinates (the ones AtacarejoLayout uses) for a world
@@ -346,7 +356,7 @@ namespace Ermo
             sector.root.transform.localPosition = Offset(coordinate - originSector);
             sector.root.SetActive(false);
             var plan = new AtacarejoLayout(Seed, coordinate);
-            sector.steps = new AtacarejoBuilder(sector.root.transform, plan, kit).BuildSteps().GetEnumerator();
+            sector.steps = new AtacarejoBuilder(sector.root.transform, plan, kit, freezerArrival).BuildSteps().GetEnumerator();
             sectors.Add(coordinate, sector);
             return sector;
         }

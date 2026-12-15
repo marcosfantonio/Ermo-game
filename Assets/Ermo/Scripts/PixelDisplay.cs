@@ -70,8 +70,9 @@ namespace Ermo
             get => abyssDarkness;
             set => abyssDarkness = Mathf.Clamp01(value);
         }
-        // Lets a self-contained scene (the giant tobogã transition) drive the
-        // submerged lens/audio grade without a WaterPassage component.
+        // Lets a self-contained scene (the giant tobogã transition or the
+        // flooded freezer arrival) drive the submerged lens/audio grade
+        // without a WaterPassage component.
         public void SetExternalImmersion(float value) => externalImmersion = Mathf.Clamp01(value);
         private bool FourThree => settings.captureFourThree && settings.foundFootage && !settings.legacyVhs && !settings.pixelGrid;
         private int lastRenderHeight;
@@ -173,7 +174,8 @@ namespace Ermo
             float immersion = waterPassage != null ? waterPassage.Immersion : 0f;
             if (externalImmersion >= 0f) immersion = externalImmersion;
             effect.SetFloat("_WaterImmersion",immersion);
-            var waterEffects = waterPassage != null ? waterPassage.Effects : null;
+            var waterEffects = waterPassage != null ? waterPassage.Effects
+                : GetComponentInParent<WaterImmersionEffects>();
             effect.SetFloat("_WaterWetness",waterEffects != null ? waterEffects.Wetness : 0);
             effect.SetFloat("_WaterEffectTime",waterEffects != null ? waterEffects.EffectTime : 0);
             effect.SetFloat("_WaterSplash",waterEffects != null ? waterEffects.Splash : 0);

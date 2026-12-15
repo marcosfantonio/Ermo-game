@@ -51,6 +51,13 @@ namespace Ermo
         public const float CorridorLength = 50f;
         public const float CorridorHalfWidth = 1.9f;
         public static readonly Rect Locker = Rect.MinMaxRect(107.8f, 34.3f, 111.8f, 43.7f);
+        // Stand-alone butcher/freezer hall for the Balneário arrival. It is
+        // carved out of the ordinary store grid; racks resume around it.
+        public static readonly Vector2Int FrigorificoSector = new Vector2Int(3, 1);
+        public static readonly Rect FrigorificoHall = Rect.MinMaxRect(84f, 24f, 101.35f, 43.5f);
+        // Footprint of the temporary dark room behind the freezer door while
+        // the Balneário arrival illusion is active.
+        public static readonly Rect FrigorificoDarkRoom = Rect.MinMaxRect(100.9f, 27.2f, 126.7f, 45.2f);
         // Cold lamps every 16 m along the cross aisle, then up the last aisle.
         static readonly Vector2[] ColdLamps =
         {
@@ -122,6 +129,7 @@ namespace Ermo
             AddPillarsAndSigns();
             AddLamps(seed);
             if (sector == Vector2Int.zero) AddVestibule();
+            if (sector == FrigorificoSector) AddFrigorificoHall();
             if (HasColdRoom) AddColdRoom(SectorShift(sector, ColdSector));
             if (HasExit) AddExit(SectorShift(sector, ExitSector));
         }
@@ -176,6 +184,11 @@ namespace Ermo
              OverlapsPeriodic(z0, z1, 58f, 12f, LandmarkPeriodMeters)) ||
             (OverlapsPeriodic(x0, x1, 102.5f, 9.55f, LandmarkPeriodMeters) &&
              OverlapsPeriodic(z0, z1, 34f + ColdFirstShift.z, 10f, LandmarkPeriodMeters)) ||
+            Overlaps(x0, x1, z0, z1,
+                FrigorificoHall.xMin, FrigorificoHall.xMax, FrigorificoHall.yMin, FrigorificoHall.yMax) ||
+            (FreezerArrival.DreamRoomActive &&
+             Overlaps(x0, x1, z0, z1,
+                FrigorificoDarkRoom.xMin, FrigorificoDarkRoom.xMax, FrigorificoDarkRoom.yMin, FrigorificoDarkRoom.yMax)) ||
             (OverlapsPeriodic(x0, x1, NextDoor.x, CorridorLength + .3f, LandmarkPeriodMeters) &&
              OverlapsPeriodic(z0, z1, NextDoor.z - CorridorHalfWidth + ColdFirstShift.z,
                  CorridorHalfWidth * 2f, LandmarkPeriodMeters));
@@ -349,6 +362,8 @@ namespace Ermo
 
         static Rect ShiftColdRect(Rect rect) => Rect.MinMaxRect(
             rect.xMin, rect.yMin + ColdFirstShift.z, rect.xMax, rect.yMax + ColdFirstShift.z);
+        public static bool InFrigorificoHall(Vector2 point) => FrigorificoHall.Contains(point);
+        public static bool InFrigorificoDarkRoom(Vector2 point) => FrigorificoDarkRoom.Contains(point);
         public static bool InColdRoom(Vector2 point) => InRepeatedRect(point, ShiftColdRect(ColdRoom));
         public static bool InLocker(Vector2 point) => InRepeatedRect(point, ShiftColdRect(Locker));
         public static bool InColdRoomOrLocker(Vector2 point) => InColdRoom(point) || InLocker(point);
@@ -452,6 +467,24 @@ namespace Ermo
             Add(Kind.PlacaSetor, 102.55f + s.x, 2.7f, 39f + s.z, 180f);
             Add(Kind.Evaporador, 107.6f + s.x, 3.9f, 39f + s.z, 180f);
             AddLocker(s);
+        }
+
+        // Freezer islands in two rows north and south of the cross aisle,
+        // plus a wall of glass-door freezers around the arrival bay.
+        void AddFrigorificoHall()
+        {
+            float[] xs = { 86.6f, 90f, 93.4f, 96.8f };
+            float[] zs = { 27.4f, 40.8f };
+            foreach (float z in zs)
+            foreach (float x in xs)
+                Add(Kind.Ilha, x, 0f, z, 0f, 0, new Vector3(1.3f, 1f, 1.4f));
+            float[] doors =
+            {
+                24.8f, 26.2f, 27.6f, 29f, 30.4f, 31.8f, 33.2f, 34.6f,
+                37.6f, 39f, 40.4f, 41.8f
+            };
+            foreach (float z in doors)
+                Add(Kind.Freezer, 101.45f, 0f, z, 180f);
         }
 
         // Meat locker: 4 x 9.4 m, one lane down the middle at z = 39 from the
