@@ -12,6 +12,9 @@ namespace Ermo
         const string HasSaveKey = "ermo.save.exists";
 
         static string requestedSeed;
+        static bool finishedRun;
+
+        public static bool ShowThanks => finishedRun;
 
         public static bool HasSave => PlayerPrefs.GetInt(HasSaveKey, 0) == 1;
         public static string SavedSeed => PlayerPrefs.GetString(SeedKey, "");
@@ -29,12 +32,16 @@ namespace Ermo
         {
             requestedSeed = null;
             ArrivingFromPrologue = false;
+            finishedRun = false;
         }
+
+        public static void MarkFinished() => finishedRun = true;
 
         public static void StartNewGame()
         {
             requestedSeed = null;
             ArrivingFromPrologue = false;
+            finishedRun = false;
             PlayerPrefs.DeleteKey(SeedKey);
             PlayerPrefs.SetInt(HasSaveKey, 0);
             PlayerPrefs.Save();
@@ -44,6 +51,7 @@ namespace Ermo
         {
             requestedSeed = HasSave ? SavedSeed : null;
             ArrivingFromPrologue = false;
+            finishedRun = false;
         }
 
         // Called by the phase that actually builds the world, once the seed

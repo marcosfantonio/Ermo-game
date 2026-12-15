@@ -8,7 +8,7 @@ namespace Ermo
     // fade para preto, título ERMO e menu principal.
     public sealed class FinalSequence : MonoBehaviour
     {
-        private enum Stage { Waking, Walking, Collapsing, BusWake, Ending, Done }
+        private enum Stage { Waking, Walking, Collapsing, BusWake, Departing, Ending, Leaving, Done }
 
         public float totalDistance = 100f;
 
@@ -32,12 +32,18 @@ namespace Ermo
         private Vector3 collapseFrom, collapseTo;
         private float collapseYaw;
 
+        private const float SeatForwardOffset = .44f;
+
         private float seatedYaw, seatedPitch = -5f, seatedRoll;
         private float busAge;
+        private bool departureOutside;
+        private Vector3 departureFeet;
+        private Light moonLight;
         private float titleAlpha;
         private bool leaving;
 
         private GUIStyle titleStyle;
+        private GUIStyle subtitleStyle;
 
         public float Fatigue => fatigue;
         public float Walked => walked;
@@ -89,6 +95,9 @@ namespace Ermo
                     break;
                 case Stage.BusWake:
                     UpdateBusWake(dt);
+                    break;
+                case Stage.Departing:
+                    UpdateDeparting(dt);
                     break;
                 case Stage.Ending:
                     UpdateEnding(dt);
@@ -241,10 +250,13 @@ namespace Ermo
             busAudio.SetEngine(.17f);
             busAudio.SetRoad(.15f);
 
-            seatedYaw = 0f;
-            seatedPitch = -5f;
+            // Acorda já olhando as lembranças no banco ao lado; a partir daí
+            // o mouse controla o olhar sem precisar girar através dos bancos.
+            seatedYaw = 70f;
+            seatedPitch = 46f;
             seatedRoll = 0f;
             busAge = 0f;
+            departureOutside = false;
             stageTime = 0f;
             stage = Stage.BusWake;
             ApplySeatedPose(false);
@@ -261,7 +273,38 @@ namespace Ermo
             // O primeiro frame visível já é dentro do ônibus em movimento.
             float fade = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.55f, 2.55f, busAge));
             black = 1f - fade;
-            if (busAge >= 9.2f)
+            if (busAge >= 11.5f)
+            {
+                stage = Stage.Departing;
+                stageTime = 0f;
+                departureOutside = false;
+            }
+        }
+
+        // ---------------- the coach leaving ----------------
+
+        private void UpdateDeparting(float dt)
+        {
+            if (!departureOutside)
+            {
+                ApplySeatedPose(true);
+                black = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, .55f, stageTime));
+                if (stageTime >= .55f) EnterOutside();
+                return;
+            }
+
+            UpdateOutsideCamera();
+            float fadeIn = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, .95f, stageTime - .55f));
+            black = 1f - fadeIn;
+
+            // O nome surge sobre a estrada enquanto o ônibus se afasta.
+            if (stageTime < 2.2f) titleAlpha = 0f;
+            else if (stageTime < 3.4f)
+                titleAlpha = Mathf.SmoothStep(0f, 1f, (stageTime - 2.2f) / 1.2f);
+            else if (stageTime < 7.1f) titleAlpha = 1f;
+            else titleAlpha = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(7.1f, 8.2f, stageTime));
+
+            if (stageTime >= 8.2f)
             {
                 stage = Stage.Ending;
                 stageTime = 0f;
@@ -269,35 +312,92 @@ namespace Ermo
             }
         }
 
+        private void EnterOutside()
+        {
+            departureOutside = true;
+            Transform root = busWorld != null && busWorld.Bus != null ? busWorld.Bus.Root : null;
+            Vector3 forward = root != null
+                ? Vector3.ProjectOnPlane(root.forward, Vector3.up).normalized
+                : Vector3.forward;
+            if (forward.sqrMagnitude < .01f) forward = Vector3.forward;
+            Vector3 right = Vector3.Cross(Vector3.up, forward).normalized;
+            Vector3 origin = root != null
+                ? root.position
+                : new Vector3(PrologoRoad.CorridorX, 0f, 226f);
+            departureFeet = origin - forward * 8.5f + right * 5.4f;
+            departureFeet.y = .06f;
+            black = 1f;
+
+            if (busAudio != null) busAudio.FadeOutEngine();
+            if (moonLight == null)
+            {
+                var moonObject = new GameObject("Lua do despertar");
+                if (busWorld != null) moonObject.transform.SetParent(busWorld.transform, false);
+                moonObject.transform.rotation = Quaternion.Euler(38f, -35f, 0f);
+                moonLight = moonObject.AddComponent<Light>();
+                moonLight.type = LightType.Directional;
+                moonLight.color = new Color(.56f, .66f, .86f);
+                moonLight.intensity = .55f;
+                moonLight.shadows = LightShadows.None;
+            }
+            RenderSettings.ambientLight = new Color(.045f, .055f, .08f);
+            UpdateOutsideCamera();
+        }
+
+        private void UpdateOutsideCamera()
+        {
+            if (walker == null || walker.ViewOrientation == null) return;
+            Transform root = busWorld != null && busWorld.Bus != null ? busWorld.Bus.Root : null;
+            Vector3 target = root != null
+                ? root.position + Vector3.up * 1.75f
+                : departureFeet + Vector3.forward * 30f;
+            Vector3 eye = departureFeet + Vector3.up * 1.55f;
+            Vector3 direction = target - eye;
+            float flat = new Vector2(direction.x, direction.z).magnitude;
+            float yaw = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
+            float pitch = -Mathf.Atan2(direction.y, Mathf.Max(.01f, flat)) * Mathf.Rad2Deg;
+            float time = Time.time;
+            pitch += Mathf.Sin(time * .9f) * .18f;
+            walker.SetSlidePose(departureFeet, yaw, pitch, 1.55f);
+            if (walker.ViewOrientation != null)
+                walker.ViewOrientation.localRotation = Quaternion.Euler(pitch, 0f, Mathf.Sin(time * .63f) * .18f);
+        }
+
         private void ApplySeatedPose(bool vibrate)
         {
             if (busWorld == null || busWorld.Bus == null || walker == null) return;
             Vector3 feet = busWorld.Bus.SeatFeet;
+            Transform root = busWorld.Bus.Root;
+            if (root != null)
+            {
+                Vector3 forward = Vector3.ProjectOnPlane(root.forward, Vector3.up).normalized;
+                feet += forward * SeatForwardOffset;
+            }
             if (vibrate)
             {
                 float time = Time.time;
                 feet += Vector3.up * (Mathf.Sin(time * 26f) * .006f + Mathf.Sin(time * 11.3f) * .003f);
                 feet += Vector3.right * (Mathf.Sin(time * 17f) * .004f);
             }
-            walker.SetSlidePose(feet, seatedYaw, seatedPitch, 1.12f);
+            float heading = root != null ? root.eulerAngles.y : 0f;
+            walker.SetSlidePose(feet, heading + seatedYaw, seatedPitch, 1.28f);
             if (walker.ViewOrientation != null)
                 walker.ViewOrientation.localRotation = Quaternion.Euler(seatedPitch, 0f, seatedRoll);
         }
 
         private void UpdateEnding(float dt)
         {
-            ApplySeatedPose(true);
-            black = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.25f, 1.85f, stageTime));
+            if (departureOutside) UpdateOutsideCamera();
+            else ApplySeatedPose(true);
+            black = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, 1.2f, stageTime));
+            titleAlpha = 0f;
 
-            if (stageTime < 1.9f) titleAlpha = 0f;
-            else if (stageTime < 3.2f) titleAlpha = Mathf.SmoothStep(0f, 1f, (stageTime - 1.9f) / 1.3f);
-            else if (stageTime < 6.4f) titleAlpha = 1f;
-            else titleAlpha = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(6.4f, 7.35f, stageTime));
-
-            if (stageTime >= 7.35f && !leaving)
+            if (stageTime >= 1.2f && !leaving)
             {
                 leaving = true;
-                stage = Stage.Done;
+                black = 1f;
+                stage = Stage.Leaving;
+                GameSession.MarkFinished();
                 PhaseTransition.Go(new PhaseDestination
                 {
                     scenePath = PhaseDestination.MainMenuScene,
@@ -319,6 +419,12 @@ namespace Ermo
                     fontSize = 68, wordWrap = false
                 };
                 titleStyle.normal.textColor = Color.white;
+                subtitleStyle = new GUIStyle(GUI.skin.label)
+                {
+                    alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Italic,
+                    fontSize = 24, wordWrap = false
+                };
+                subtitleStyle.normal.textColor = new Color(.92f, .9f, .82f, 1f);
             }
 
             float scale = Mathf.Clamp(Screen.height / 800f, .8f, 1.8f);
@@ -332,12 +438,14 @@ namespace Ermo
                 GUI.DrawTexture(new Rect(0f, 0f, width, height), Texture2D.whiteTexture);
             }
 
-            if (stage == Stage.Ending && titleAlpha > .001f)
+            if (titleAlpha > .001f)
             {
                 GUI.color = new Color(0f, 0f, 0f, .55f * titleAlpha);
                 GUI.Label(new Rect(1f, height * .5f - 62f, width, 100f), "ERMO", titleStyle);
+                GUI.Label(new Rect(1f, height * .5f + 44f, width, 40f), "continua...", subtitleStyle);
                 GUI.color = new Color(.92f, .9f, .82f, titleAlpha);
                 GUI.Label(new Rect(0f, height * .5f - 63f, width, 100f), "ERMO", titleStyle);
+                GUI.Label(new Rect(0f, height * .5f + 43f, width, 40f), "continua...", subtitleStyle);
             }
             GUI.color = Color.white;
         }

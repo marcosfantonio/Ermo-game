@@ -27,11 +27,20 @@ namespace Ermo
             var prefab = Load();
             if (prefab == null) return null;
 
-            var instance = Object.Instantiate(prefab, parent, false);
-            instance.name = "Algaroba";
-            instance.transform.localPosition = localPosition;
-            instance.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
-            instance.transform.localScale = Vector3.one * scale;
+            // The FBX importer stores its axis conversion (a 270° X rotation)
+            // on the model root when the file has a single mesh. Yaw and scale
+            // therefore live on a wrapper, so the imported rotation is kept and
+            // the tree stays upright instead of lying flat on the ground.
+            var root = new GameObject("Algaroba");
+            root.transform.SetParent(parent, false);
+            root.transform.localPosition = localPosition;
+            root.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            root.transform.localScale = Vector3.one * scale;
+
+            var instance = Object.Instantiate(prefab, root.transform, false);
+            instance.name = "Modelo";
+            instance.transform.localPosition = Vector3.zero;
+            instance.transform.localScale = Vector3.one;
 
             foreach (var renderer in instance.GetComponentsInChildren<MeshRenderer>(true))
             {
@@ -54,12 +63,12 @@ namespace Ermo
 
             if (collision)
             {
-                var capsule = instance.AddComponent<CapsuleCollider>();
+                var capsule = root.AddComponent<CapsuleCollider>();
                 capsule.center = new Vector3(0f, 1.5f, 0f);
                 capsule.height = 3f;
                 capsule.radius = .28f;
             }
-            return instance;
+            return root;
         }
 
         private static GameObject Load()

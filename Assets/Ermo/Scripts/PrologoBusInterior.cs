@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Ermo
@@ -28,6 +29,8 @@ namespace Ermo
         private Transform propsRoot;
         private Transform passengersRoot;
         private GameObject backpack;
+        private Transform keepsakesRoot;
+        private readonly List<UnityEngine.Object> keepsakeOwned = new List<UnityEngine.Object>();
 
         private Vector3 LocalToWorld(Vector3 local) =>
             busRoot != null ? busRoot.TransformPoint(local) : local;
@@ -114,8 +117,128 @@ namespace Ermo
             if (backpack != null) backpack.SetActive(true);
         }
 
+        // Epilogue keepsakes left on the seat beside seat 14: six photos of
+        // the phases and the used ticket to ERMOS. Built only when the final
+        // bus ride needs them, so the prologue cabin stays untouched.
+        public void ShowKeepsakes(EstacaoAssets art)
+        {
+            if (art == null || propsRoot == null) return;
+            if (keepsakesRoot == null) BuildKeepsakes(art);
+            if (keepsakesRoot != null) keepsakesRoot.gameObject.SetActive(true);
+        }
+
+        private void BuildKeepsakes(EstacaoAssets art)
+        {
+            keepsakesRoot = new GameObject("Lembranças no banco").transform;
+            keepsakesRoot.SetParent(propsRoot, false);
+            var mesh = KeepsakeQuad();
+            keepsakeOwned.Add(mesh);
+
+            // The top of each print points toward the aisle (+X) so the
+            // seated passenger reads them by turning to the right.
+            AddKeepsake(art, mesh, "Foto — Prólogo", "foto_prologo",
+                new Vector3(-.80f, 1.734f, -.33f), .125f, .156f, -5f);
+            AddKeepsake(art, mesh, "Foto — Sítios", "foto_sitios",
+                new Vector3(-.80f, 1.734f, -.19f), .125f, .156f, 2f);
+            AddKeepsake(art, mesh, "Foto — Balneário", "foto_balneario",
+                new Vector3(-.80f, 1.734f, -.05f), .125f, .156f, -3f);
+            AddKeepsake(art, mesh, "Foto — Shopping", "foto_shopping",
+                new Vector3(-.62f, 1.734f, -.33f), .125f, .156f, 4f);
+            AddKeepsake(art, mesh, "Foto — Atacarejo", "foto_atacarejo",
+                new Vector3(-.62f, 1.734f, -.19f), .125f, .156f, -3f);
+            AddKeepsake(art, mesh, "Foto — Escola", "foto_escola",
+                new Vector3(-.62f, 1.734f, -.05f), .125f, .156f, 5f);
+            AddKeepsake(art, mesh, "Passagem usada — ERMOS", "passagem_ermos",
+                new Vector3(-.945f, 1.738f, -.19f), .25f, .094f, 5f, .34f);
+
+            // A small reading lamp lifts the prints out of the dark cabin.
+            var lampObject = new GameObject("Luz das lembranças");
+            lampObject.transform.SetParent(keepsakesRoot, false);
+            lampObject.transform.localPosition = new Vector3(-.72f, 2.5f, -.18f);
+            var lamp = lampObject.AddComponent<Light>();
+            lamp.type = LightType.Point;
+            lamp.color = new Color(1f, .88f, .68f);
+            lamp.intensity = .55f;
+            lamp.range = 2.1f;
+            lamp.shadows = LightShadows.None;
+
+            AddRearLamps(art);
+        }
+
+        private void AddKeepsake(EstacaoAssets art, Mesh mesh, string name, string resource,
+            Vector3 localCenter, float width, float height, float yaw, float emission = .26f)
+        {
+            var texture = Resources.Load<Texture2D>("Ermo/Despertar/" + resource);
+            if (texture == null)
+            {
+                Debug.LogWarning("Despertar: textura ausente em Resources/Ermo/Despertar/" + resource);
+                return;
+            }
+            var material = new Material(art.Base.LitShader) { name = name };
+            material.SetColor("_BaseColor", Color.white);
+            material.SetTexture("_BaseMap", texture);
+            material.SetFloat("_Smoothness", .02f);
+            material.SetFloat("_Metallic", 0f);
+            material.SetFloat("_Cull", 0f);
+            material.EnableKeyword("_EMISSION");
+            material.SetTexture("_EmissionMap", texture);
+            material.SetColor("_EmissionColor", new Color(emission, emission, emission));
+            material.globalIlluminationFlags = UnityEngine.MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            keepsakeOwned.Add(material);
+
+            var print = new GameObject(name);
+            print.transform.SetParent(keepsakesRoot, false);
+            print.transform.localPosition = localCenter;
+            print.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            print.transform.localScale = new Vector3(height, 1f, width);
+            print.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = print.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+        }
+
+        private static Mesh KeepsakeQuad()
+        {
+            var mesh = new Mesh { name = "Quad de lembrança" };
+            mesh.vertices = new[]
+            {
+                new Vector3(-.5f, 0f, .5f), new Vector3(-.5f, 0f, -.5f),
+                new Vector3(.5f, 0f, -.5f), new Vector3(.5f, 0f, .5f)
+            };
+            mesh.uv = new[]
+            {
+                new Vector2(0f, 0f), new Vector2(1f, 0f),
+                new Vector2(1f, 1f), new Vector2(0f, 1f)
+            };
+            mesh.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        // Tail lamps stay readable from the roadside once the epilogue cuts
+        // outside to watch the coach leave in the dark.
+        private void AddRearLamps(EstacaoAssets art)
+        {
+            if (busRoot == null) return;
+            var material = new Material(art.Base.LitShader) { name = "Lanterna traseira acesa" };
+            material.SetColor("_BaseColor", new Color(.45f, .04f, .025f));
+            material.SetFloat("_Smoothness", .2f);
+            material.SetFloat("_Cull", 2f);
+            material.EnableKeyword("_EMISSION");
+            material.SetColor("_EmissionColor", new Color(1f, .10f, .05f) * 3.2f);
+            material.globalIlluminationFlags = UnityEngine.MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            keepsakeOwned.Add(material);
+            for (int side = -1; side <= 1; side += 2)
+                LocalBox("Lanterna traseira", propsRoot, new Vector3(side * 1.22f, 1.17f, -5.43f),
+                    new Vector3(.34f, .14f, .05f), material);
+        }
+
         private void OnDestroy()
         {
+            foreach (var item in keepsakeOwned) if (item != null) Destroy(item);
+            keepsakeOwned.Clear();
             FirstPersonWalker.LockCursor(false);
         }
     }

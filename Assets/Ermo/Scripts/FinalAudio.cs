@@ -15,7 +15,7 @@ namespace Ermo
         private FinalStreetWorld street;
         private float master = .7f;
 
-        private AudioSource wind, hum, heart;
+        private AudioSource wind, hum, heart, breathing;
         private ConcreteStepLoop steps;
         private AudioLowPassFilter muffle;
         private readonly List<AudioClip> owned = new List<AudioClip>();
@@ -45,6 +45,14 @@ namespace Ermo
             wind = Source("Vento da rua", windClip, 0f);
             hum = Source("Zumbido do poste", humClip, 0f);
             heart = Source("Batimento", heartClip, 0f);
+            breathing = Source("Respiração do personagem", null, 0f);
+            AudioClip breathClip = Resources.Load<AudioClip>("Ermo/Audio/breathing_heavy");
+            if (breathClip != null)
+            {
+                breathing.clip = breathClip;
+                breathing.loop = true;
+            }
+            else Debug.LogWarning("Despertar: áudio ausente em Resources/Ermo/Audio/breathing_heavy.");
             steps = new ConcreteStepLoop(transform, "Passos na rua",
                 settings != null ? settings.concreteWalkClip : null,
                 settings != null ? settings.concreteRunClip : null);
@@ -105,6 +113,15 @@ namespace Ermo
             hum.volume = Mathf.MoveTowards(hum.volume, humTarget, dt * .7f);
             heart.volume = Mathf.MoveTowards(heart.volume, heartTarget, dt * .45f);
             heart.pitch = Mathf.Lerp(.88f, 1.28f, tired);
+            if (breathing != null && breathing.clip != null)
+            {
+                bool breathingNow = walking && !walker.MenuOpen && !walker.InputLocked && collapse <= .001f;
+                if (breathingNow && !breathing.isPlaying) breathing.Play();
+                float breathTarget = breathingNow ? master * .62f * Mathf.Lerp(.35f, 1f, tired) : 0f;
+                breathing.volume = Mathf.MoveTowards(breathing.volume, breathTarget, dt * .8f);
+                breathing.pitch = Mathf.Lerp(.94f, 1.1f, tired);
+                if (!breathingNow && breathing.volume <= .001f && breathing.isPlaying) breathing.Stop();
+            }
             if (muffle != null)
                 muffle.cutoffFrequency = Mathf.Exp(Mathf.Lerp(Mathf.Log(22000f), Mathf.Log(380f), collapse));
 

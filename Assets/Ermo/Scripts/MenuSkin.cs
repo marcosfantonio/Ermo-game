@@ -305,6 +305,14 @@ namespace Ermo
                 "640 × 480", metaRight);
         }
 
+        public static void Notice(string text)
+        {
+            EnsureStyles();
+            var style = Label(20, Accent, TextAnchor.MiddleCenter);
+            style.fontStyle = FontStyle.Bold;
+            GUI.Label(new Rect(Margin, 612f, CanvasWidth - Margin * 2f, 34f), text.ToUpperInvariant(), style);
+        }
+
         // --------------------------------------------------------------- buttons
 
         // One camera-menu row: icon, label and the value on the right. The
