@@ -45,6 +45,9 @@ namespace Ermo
                 return true;
             }
             if (opening || opened || !market.CanLeaveToNextPhase) return false;
+            // The staff door is one-way: only usable from inside room 13,
+            // never through the back covered by the store-side wall.
+            if (transform.InverseTransformPoint(market.PlayerPosition).x <.05f) return false;
             if (!market.OpenStaffDoor(LayoutPosition)) return false;
             if (RoomDoor != null) RoomDoor.CloseAndLock();
             if (hinge == null) { opened = true; return true; }
@@ -123,6 +126,7 @@ namespace Ermo
             var material = source != null ? new Material(source) : new Material(shader);
             material.SetColor("_BaseColor", color);
             material.SetColor("_Color", color);
+            material.enableInstancing = true;
             return material;
         }
     }

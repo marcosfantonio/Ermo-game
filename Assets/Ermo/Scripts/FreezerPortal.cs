@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -62,6 +63,10 @@ namespace Ermo
             if (walker == null) yield break;
             Vector3 point = transform.TransformPoint(RoomSpawn);
             walker.SetSlidePose(point,yaw,30f,1.12f);
+            // Start the submerged sound and muffle once the market audio
+            // sources exist (they are created later in the same frame).
+            yield return null;
+            if (effects != null) effects.Enter();
             // Let the scripted wake-up play while the black fade reveals the
             // dark room and the freezer door far away.
             while (walker.WakingUp) yield return null;
@@ -88,14 +93,16 @@ namespace Ermo
         void Update()
         {
             if (world == null || walker == null) return;
-            // Keep the wet lens from the spill alive and fading in this phase.
-            if (effects != null) effects.Tick(0f,walker.MenuOpen,Time.deltaTime);
+            // The arrival room is fully submerged: drive the dive audio/visual
+            // overlay while inside it, then let the wet lens fade afterward.
+            float immersion = portal != null ? portal.Immersion : (inRoom ? 1f : 0f);
+            if (effects != null) effects.Tick(immersion,walker.MenuOpen,Time.deltaTime);
             if (effects == null || portal == null || !inRoom) return;
             bool walking = !walker.MenuOpen && !walker.WakingUp && !walker.TraversalActive && walker.Grounded;
             Vector3 delta = walker.transform.position-lastWalkPosition;
             delta.y = 0f;
             float moved = delta.magnitude;
-            if (walking && moved > .0005f)
+            if (walking && StepCadence.IsMoving(moved,Time.deltaTime))
             {
                 stepDistance += moved;
                 float stride = walker.IsRunning ? .95f : .72f;
@@ -130,7 +137,7 @@ namespace Ermo
         const float OpenSpeed = 150f;
         const float PourSeconds = 3.6f;
         const float DrainSeconds = 1.5f;
-        const float FallSeconds = 1.18f;
+        const float FallSeconds = 1.42f;
         const float HalfWidth = .51f;
         const float FloodLevel = 1.88f;
 
@@ -140,11 +147,13 @@ namespace Ermo
         WaterImmersionEffects effects;
         PixelDisplay display;
         Transform pivot, normalRoot, roomRoot;
-        GameObject sheet, puddle, insideWater;
+        GameObject puddle, insideWater;
+        ParticleSystem pourParticles, splashParticles;
         float angle, pourTime, bump;
         bool open, armed, waterReleased, exiting, escaped;
 
         public bool IsOpen => open;
+        public float Immersion { get; private set; } = 1f;
         public string Prompt => open
             ? "Aperte E para fechar a porta do freezer"
             : "Aperte E para abrir a porta do freezer";
@@ -158,9 +167,10 @@ namespace Ermo
             world = market; walker = player; arrival = owner;
             effects = walker != null ? walker.GetComponentInParent<WaterImmersionEffects>() : null;
             display = walker != null ? walker.GetComponentInParent<PixelDisplay>() : null;
-            // Submerged, but only a faint tint so the dark room stays black
-            // and only the lit freezer door reads.
-            if (display != null) display.SetExternalImmersion(.25f);
+            // The whole arrival room is underwater: full dive overlay from
+            // the first revealed frame.
+            Immersion = 1f;
+            if (display != null) display.SetExternalImmersion(Immersion);
             Material shell, glass;
             MaterialsFromFreezer(world,out shell,out glass);
             Material liner = Tint(shell,new Color(.045f,.06f,.075f));
@@ -209,13 +219,14 @@ namespace Ermo
             Frame(leafTrim,"Freezer leaf frame bottom",new Vector3(0f,-.91f,0f),new Vector3(.08f,.10f,1.0f),steel);
             Frame(leafTrim,"Freezer door handle",new Vector3(-.085f,.08f,.41f),new Vector3(.05f,.30f,.045f),steel);
 
-            // Water poured through the doorway and the puddle left outside.
-            Material flow = WaterMaterial(.58f,3.2f,new Color(.05f,.45f,.60f));
-            sheet = CurvedSheet("Freezer water pouring out",flow);
-            sheet.SetActive(false);
-            puddle = RoundQuad("Water on the cold aisle floor",new Vector3(-.52f,.016f,0f),.42f,flow);
-            puddle.transform.localScale = Vector3.zero;
+            // Water poured through the doorway (particles) and the large
+            // static splat left outside: the splat uses a still material so
+            // it never flows.
+            Material standing = WaterMaterial(.58f,0f,new Color(.05f,.45f,.60f));
+            puddle = Splat("Water splat on the cold aisle floor",new Vector3(-1.02f,.016f,0f),standing);
             puddle.SetActive(false);
+            pourParticles = BuildPourParticles();
+            splashParticles = BuildSplashParticles();
 
             BuildDarkRoom(shell);
         }
@@ -289,13 +300,13 @@ namespace Ermo
                 if (!waterReleased)
                 {
                     waterReleased = true; pourTime = 0f;
-                    if (puddle != null) { puddle.SetActive(true); puddle.transform.localScale = Vector3.zero; }
+                    if (puddle != null) { puddle.SetActive(true); puddle.transform.localScale = Vector3.one; }
+                    StartWaterParticles();
                     var splash = Resources.Load<AudioClip>("Ermo/Audio/water_jump");
                     if (splash != null) AudioSource.PlayClipAtPoint(splash,transform.position,.62f);
                     var doorClip = Resources.Load<AudioClip>("Ermo/Audio/door_open");
                     if (doorClip != null) AudioSource.PlayClipAtPoint(doorClip,transform.position,.48f);
                 }
-                if (sheet != null) sheet.SetActive(true);
                 if (!escaped) StartCoroutine(FallOut());
             }
             else
@@ -307,13 +318,14 @@ namespace Ermo
         IEnumerator FallOut()
         {
             exiting = true;
-            // Wait until the leaf has cleared the opening before moving.
-            while (angle < 86f) yield return null;
+            // Wait until the leaf has cleared enough of the opening, then the
+            // flood sweeps the player out into the puddle.
+            while (angle < 70f) yield return null;
             if (walker == null) { exiting = false; yield break; }
             if (!walker.BeginTraversal(true)) { exiting = false; yield break; }
             Vector3 start = transform.InverseTransformPoint(walker.transform.position);
             float startX = Mathf.Clamp(start.x,.1f,3.2f);
-            const float endX = -.92f;
+            const float endX = -1.45f;
             const float yaw = FreezerArrival.ArrivalYaw;
             bool splashed = false;
             for (float t = 0f; t < FallSeconds; t += Time.deltaTime)
@@ -325,18 +337,18 @@ namespace Ermo
                 float eye = Mathf.Lerp(Mathf.Lerp(1.65f,.42f,fall),1.65f,stand);
                 float pitch = Mathf.Lerp(Mathf.Lerp(-3f,24f,fall),-3f,stand);
                 float roll = -16f*Mathf.Sin(Mathf.Clamp01(u/.72f)*Mathf.PI);
-                if (display != null)
-                {
-                    float surface = Mathf.SmoothStep(0f,1f,Mathf.Clamp01((u-.18f)/.34f));
-                    display.SetExternalImmersion(.25f*(1f-surface));
-                }
+                float surface = Mathf.SmoothStep(0f,1f,Mathf.Clamp01((u-.18f)/.34f));
+                Immersion = 1f-surface;
+                if (display != null) display.SetExternalImmersion(Immersion);
                 Vector3 point = transform.TransformPoint(new Vector3(x,0f,0f));
                 walker.SetVortexPose(point,yaw,pitch,roll,eye);
                 if (!splashed && u >= .64f)
                 {
                     splashed = true;
+                    Immersion = 0f;
                     if (display != null) display.SetExternalImmersion(0f);
-                    if (effects != null) effects.SplashOut();
+                    if (splashParticles != null) splashParticles.Emit(70);
+                    if (effects != null) effects.Emerge();
                     else
                     {
                         var splash = Resources.Load<AudioClip>("Ermo/Audio/water_jump");
@@ -345,6 +357,7 @@ namespace Ermo
                 }
                 yield return null;
             }
+            Immersion = 0f;
             if (display != null) display.SetExternalImmersion(0f);
             // The fall has ended outside the door: the dark room collapses and
             // the same freezer becomes the normal dry model in the market.
@@ -360,10 +373,11 @@ namespace Ermo
 
         void ResolveNormalMarket()
         {
+            Immersion = 0f;
             if (roomRoot != null) roomRoot.gameObject.SetActive(false);
             if (normalRoot != null) normalRoot.gameObject.SetActive(true);
             if (insideWater != null) insideWater.SetActive(false);
-            if (sheet != null) sheet.SetActive(false);
+            StopWaterParticles();
             open = false; angle = 0f; bump = 0f;
             if (pivot != null) pivot.localRotation = Quaternion.identity;
             if (puddle != null)
@@ -386,18 +400,14 @@ namespace Ermo
             pourTime += Time.deltaTime;
             float drain = Mathf.Clamp01((pourTime-.05f)/DrainSeconds);
             float ease = drain*drain*(3f-2f*drain);
-            if (sheet != null && sheet.activeSelf)
+            float flow = 0f;
+            if (open && !escaped && pourTime < PourSeconds)
             {
-                // The curtain of water gushes out and falls as the door opens.
-                sheet.transform.localScale = new Vector3(1f,Mathf.Lerp(1f,.04f,ease),1f);
-                // Once the flow empties out, or the door is closed early.
-                if (pourTime >= PourSeconds || !open || escaped) sheet.SetActive(false);
+                flow = Mathf.Lerp(1f,.2f,ease);
+                flow *= Mathf.Clamp01((PourSeconds-pourTime)/.6f);
             }
-            if (puddle != null && puddle.activeSelf)
-            {
-                float spread = Mathf.Clamp01(pourTime/.85f);
-                puddle.transform.localScale = new Vector3(spread,1f,spread);
-            }
+            SetWaterEmission(pourParticles,520f*flow);
+            SetWaterEmission(splashParticles,260f*flow);
             if (insideWater != null && insideWater.activeSelf)
             {
                 float fill = Mathf.Lerp(1f,.12f,ease);
@@ -604,67 +614,261 @@ namespace Ermo
             return go;
         }
 
-        // Water ribbon dropping from the sill to the floor outside.
-        GameObject CurvedSheet(string name,Material material)
+        // Water gushing out of the freezer doorway, emitted across the whole
+        // opening and falling under gravity onto the puddle below.
+        ParticleSystem BuildPourParticles()
         {
-            var mesh = new Mesh { name = name };
-            Vector3[] sections =
-            {
-                new Vector3(.02f,FloodLevel,0f), new Vector3(-.10f,1.72f,0f),
-                new Vector3(-.22f,1.28f,0f), new Vector3(-.37f,.66f,0f),
-                new Vector3(-.53f,.20f,0f), new Vector3(-.68f,.018f,0f)
-            };
-            float[] halves = { .39f,.41f,.43f,.45f,.46f,.47f };
-            var vertices = new Vector3[sections.Length*2];
-            var uvs = new Vector2[vertices.Length];
-            var triangles = new int[(sections.Length-1)*6];
-            for (int i = 0; i < sections.Length; i++)
-            {
-                float v = i/(float)(sections.Length-1);
-                vertices[i*2] = sections[i]+Vector3.forward*halves[i];
-                vertices[i*2+1] = sections[i]+Vector3.back*halves[i];
-                uvs[i*2] = new Vector2(0f,v);
-                uvs[i*2+1] = new Vector2(1f,v);
-                if (i < sections.Length-1)
-                {
-                    int a = i*2, tri = i*6;
-                    triangles[tri] = a; triangles[tri+1] = a+1; triangles[tri+2] = a+2;
-                    triangles[tri+3] = a+1; triangles[tri+4] = a+3; triangles[tri+5] = a+2;
-                }
-            }
-            mesh.vertices = vertices; mesh.uv = uvs; mesh.triangles = triangles;
-            mesh.RecalculateNormals();
-            var go = new GameObject(name,typeof(MeshFilter),typeof(MeshRenderer));
+            var go = new GameObject("Freezer water pouring particles");
             go.transform.SetParent(transform,false);
-            go.GetComponent<MeshFilter>().sharedMesh = mesh;
-            var renderer = go.GetComponent<MeshRenderer>();
-            renderer.sharedMaterial = material;
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
-            return go;
+            go.transform.localPosition = new Vector3(-.04f,1.78f,0f);
+            go.transform.localRotation = Quaternion.LookRotation(Vector3.left,Vector3.up);
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.loop = true; main.playOnAwake = false;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(.65f,1.05f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(2.2f,4.6f);
+            main.startSize = new ParticleSystem.MinMaxCurve(.05f,.15f);
+            main.startRotation = new ParticleSystem.MinMaxCurve(0f,Mathf.PI*2f);
+            main.gravityModifier = 1.15f;
+            main.maxParticles = 900;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(.45f,.78f,.94f,.78f),new Color(.84f,.95f,1f,.92f));
+            var emission = ps.emission;
+            emission.enabled = true; emission.rateOverTime = 0f;
+            var shape = ps.shape;
+            shape.enabled = true; shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(.92f,.38f,.04f);
+            shape.randomDirectionAmount = .18f;
+            shape.randomPositionAmount = .15f;
+            FadeWaterParticle(ps);
+            StyleWaterParticle(go);
+            go.SetActive(false);
+            return ps;
         }
 
-        // Round puddle disc; grows uniformly from its centre.
-        GameObject RoundQuad(string name,Vector3 center,float radius,Material material)
+        // Splash thrown up where the stream hits the floor and the puddle.
+        ParticleSystem BuildSplashParticles()
         {
-            const int segments = 32;
-            var mesh = new Mesh { name = name };
-            var vertices = new Vector3[segments+1];
-            var uvs = new Vector2[segments+1];
-            var triangles = new int[segments*3];
-            vertices[0] = Vector3.zero;
-            uvs[0] = new Vector2(.5f,.5f);
+            var go = new GameObject("Freezer water splash particles");
+            go.transform.SetParent(transform,false);
+            go.transform.localPosition = new Vector3(-.62f,.03f,0f);
+            go.transform.localRotation = Quaternion.LookRotation(Vector3.up,Vector3.forward);
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.loop = true; main.playOnAwake = false;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(.22f,.55f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(1.1f,2.8f);
+            main.startSize = new ParticleSystem.MinMaxCurve(.035f,.11f);
+            main.gravityModifier = 1.35f;
+            main.maxParticles = 500;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(.55f,.84f,.97f,.72f),new Color(.92f,.98f,1f,.88f));
+            var emission = ps.emission;
+            emission.enabled = true; emission.rateOverTime = 0f;
+            var shape = ps.shape;
+            shape.enabled = true; shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.angle = 58f; shape.radius = .4f;
+            FadeWaterParticle(ps);
+            StyleWaterParticle(go);
+            go.SetActive(false);
+            return ps;
+        }
+
+        static void FadeWaterParticle(ParticleSystem ps)
+        {
+            var color = ps.colorOverLifetime;
+            color.enabled = true;
+            var gradient = new Gradient();
+            gradient.SetKeys(
+                new[] { new GradientColorKey(Color.white,0f), new GradientColorKey(Color.white,1f) },
+                new[] {
+                    new GradientAlphaKey(0f,0f), new GradientAlphaKey(1f,.08f),
+                    new GradientAlphaKey(.85f,.75f), new GradientAlphaKey(0f,1f)
+                });
+            color.color = new ParticleSystem.MinMaxGradient(gradient);
+        }
+
+        static void StyleWaterParticle(GameObject go)
+        {
+            var renderer = go.GetComponent<ParticleSystemRenderer>();
+            if (renderer == null) return;
+            renderer.renderMode = ParticleSystemRenderMode.Billboard;
+            var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            if (shader == null) shader = Shader.Find("Sprites/Default");
+            if (shader == null) return;
+            var material = new Material(shader) { name = "Freezer water particles" };
+            if (material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap",DropletTexture());
+            if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor",Color.white);
+            if (material.HasProperty("_Surface")) material.SetFloat("_Surface",1f);
+            if (material.HasProperty("_Blend")) material.SetFloat("_Blend",0f);
+            if (material.HasProperty("_SrcBlend")) material.SetFloat("_SrcBlend",(float)BlendMode.SrcAlpha);
+            if (material.HasProperty("_DstBlend")) material.SetFloat("_DstBlend",(float)BlendMode.OneMinusSrcAlpha);
+            if (material.HasProperty("_SrcBlendAlpha")) material.SetFloat("_SrcBlendAlpha",(float)BlendMode.One);
+            if (material.HasProperty("_DstBlendAlpha")) material.SetFloat("_DstBlendAlpha",(float)BlendMode.OneMinusSrcAlpha);
+            if (material.HasProperty("_ZWrite")) material.SetFloat("_ZWrite",0f);
+            material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            material.SetOverrideTag("RenderType","Transparent");
+            material.renderQueue = (int)RenderQueue.Transparent;
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+        }
+
+        static Texture2D dropletTexture;
+        static Texture2D DropletTexture()
+        {
+            if (dropletTexture != null) return dropletTexture;
+            const int size = 32;
+            dropletTexture = new Texture2D(size,size,TextureFormat.RGBA32,false) { name = "Freezer water droplet" };
+            dropletTexture.wrapMode = TextureWrapMode.Clamp;
+            dropletTexture.filterMode = FilterMode.Bilinear;
+            var pixels = new Color[size*size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float dx = (x+.5f)/size*2f-1f, dy = (y+.5f)/size*2f-1f;
+                float d = Mathf.Sqrt(dx*dx+dy*dy);
+                float alpha = Mathf.Clamp01((1f-d)*2.4f);
+                pixels[y*size+x] = new Color(1f,1f,1f,alpha*alpha);
+            }
+            dropletTexture.SetPixels(pixels);
+            dropletTexture.Apply();
+            return dropletTexture;
+        }
+
+        void StartWaterParticles()
+        {
+            if (pourParticles != null)
+            {
+                pourParticles.gameObject.SetActive(true);
+                pourParticles.Play(true);
+            }
+            if (splashParticles != null)
+            {
+                splashParticles.gameObject.SetActive(true);
+                splashParticles.Play(true);
+            }
+        }
+
+        void StopWaterParticles()
+        {
+            SetWaterEmission(pourParticles,0f);
+            SetWaterEmission(splashParticles,0f);
+            if (pourParticles != null)
+            {
+                pourParticles.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
+                pourParticles.gameObject.SetActive(false);
+            }
+            if (splashParticles != null)
+            {
+                splashParticles.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
+                splashParticles.gameObject.SetActive(false);
+            }
+        }
+
+        static void SetWaterEmission(ParticleSystem ps,float rate)
+        {
+            if (ps == null) return;
+            var emission = ps.emission;
+            emission.enabled = rate > .01f;
+            emission.rateOverTime = rate;
+        }
+
+        // Large irregular water splat: an asymmetric organic body with arms
+        // reaching away from the door and scattered droplets around it. Built
+        // as a single flat mesh so the puddle stays still on the floor.
+        GameObject Splat(string name,Vector3 center,Material material)
+        {
+            const int segments = 96;
+            const float radius = .65f;
+            const float stretchX = 1.25f, stretchZ = .95f;
+            // angle, width, height of the splat arms.
+            float[,] lobes =
+            {
+                { Mathf.PI, .22f, .68f },
+                { 2.45f, .16f, .42f },
+                { 3.85f, .15f, .48f },
+                { 1.35f, .20f, .30f },
+                { 4.75f, .23f, .38f },
+                { .35f, .18f, .26f },
+                { 5.75f, .14f, .30f }
+            };
+            float MainRadius(float angle)
+            {
+                float r = 1f + .18f*Mathf.Sin(3f*angle+.7f) + .11f*Mathf.Sin(5f*angle+2.1f) + .06f*Mathf.Sin(7f*angle+4.3f);
+                for (int i = 0; i < lobes.GetLength(0); i++)
+                {
+                    float d = Mathf.DeltaAngle(angle*Mathf.Rad2Deg,lobes[i,0]*Mathf.Rad2Deg)*Mathf.Deg2Rad;
+                    r += lobes[i,2]*Mathf.Exp(-(d*d)/(lobes[i,1]*lobes[i,1]));
+                }
+                float c = Mathf.Cos(angle), s = Mathf.Sin(angle);
+                return r*Mathf.Sqrt(c*c*stretchX*stretchX+s*s*stretchZ*stretchZ);
+            }
+            var vertices = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var colors = new List<Color>();
+            var triangles = new List<int>();
+            void Disc(Vector3 offset,float rx,float rz,int count,float angleOffset)
+            {
+                int start = vertices.Count;
+                vertices.Add(offset);
+                uvs.Add(new Vector2(.5f+offset.x/5f,.5f+offset.z/5f));
+                colors.Add(Color.clear);
+                for (int i = 0; i < count; i++)
+                {
+                    float a = angleOffset+i/(float)count*Mathf.PI*2f;
+                    Vector3 p = offset+new Vector3(Mathf.Cos(a)*rx,0f,Mathf.Sin(a)*rz);
+                    vertices.Add(p);
+                    uvs.Add(new Vector2(.5f+p.x/5f,.5f+p.z/5f));
+                    colors.Add(Color.clear);
+                    int next = i+1==count?start+1:start+2+i;
+                    triangles.Add(start); triangles.Add(next); triangles.Add(start+1+i);
+                }
+            }
+            // Main organic body.
+            int bodyCenter = vertices.Count;
+            vertices.Add(Vector3.zero);
+            uvs.Add(new Vector2(.5f,.5f));
+            colors.Add(Color.clear);
             for (int i = 0; i < segments; i++)
             {
                 float angle = i/(float)segments*Mathf.PI*2f;
+                float r = MainRadius(angle)*radius;
                 float c = Mathf.Cos(angle), s = Mathf.Sin(angle);
-                vertices[i+1] = new Vector3(c*radius,0f,s*radius);
-                uvs[i+1] = new Vector2(.5f+c*.5f,.5f+s*.5f);
-                int next = (i+1)%segments+1;
-                triangles[i*3] = 0;
-                triangles[i*3+1] = next;
-                triangles[i*3+2] = i+1;
+                Vector3 p = new Vector3(c*r,0f,s*r);
+                vertices.Add(p);
+                uvs.Add(new Vector2(.5f+p.x/5f,.5f+p.z/5f));
+                colors.Add(Color.clear);
             }
-            mesh.vertices = vertices; mesh.uv = uvs; mesh.triangles = triangles;
+            for (int i = 0; i < segments; i++)
+            {
+                triangles.Add(bodyCenter);
+                triangles.Add(bodyCenter+1+(i+1)%segments);
+                triangles.Add(bodyCenter+1+i);
+            }
+            // Detached droplets thrown around the edges, mostly out in the aisle.
+            var random = new System.Random(1313);
+            int drops = 18;
+            for (int i = 0; i < drops; i++)
+            {
+                float angle = Mathf.PI+(float)(random.NextDouble()-.5f)*Mathf.PI*1.65f;
+                float size = .018f+(float)random.NextDouble()*.055f;
+                float gap = .04f+size+(float)random.NextDouble()*.34f;
+                float main = MainRadius(angle)*radius;
+                float along = main+gap;
+                float c = Mathf.Cos(angle), s = Mathf.Sin(angle);
+                Vector3 offset = new Vector3(c*along,0f,s*along);
+                float stretch = 1f+(float)random.NextDouble()*.8f;
+                Disc(offset,size*stretch,size*.85f,12,angle);
+            }
+            var mesh = new Mesh { name = name };
+            mesh.SetVertices(vertices);
+            mesh.SetUVs(0,uvs);
+            mesh.SetColors(colors);
+            mesh.SetTriangles(triangles,0);
             mesh.RecalculateNormals();
             var go = new GameObject(name,typeof(MeshFilter),typeof(MeshRenderer));
             go.transform.SetParent(transform,false);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Ermo
@@ -6,12 +7,16 @@ namespace Ermo
     // Band limited, compressed and softly clipped on the audio thread.
     public sealed class BalnearioRadio : MonoBehaviour
     {
+        public static readonly List<BalnearioRadio> Live = new List<BalnearioRadio>();
         private float envelope;
         private AudioSource source;
         private float startOffset;
         private bool stuck;
+        private bool on = true;
         private float loopStart, loopEnd, chimeTimer;
         private AudioSource chime;
+        public bool IsOn => on;
+        public Vector3 InteractionPoint => transform.position + Vector3.up * .105f;
         private void OnAudioFilterRead(float[] data, int channels)
         {
             for (int i = 0; i < data.Length; i++)
@@ -34,11 +39,34 @@ namespace Ermo
             gameObject.AddComponent<AudioDistortionFilter>().distortionLevel = .24f;
             if (isActiveAndEnabled) StartPlayback();
         }
-        private void OnEnable() => StartPlayback();
+        private void OnEnable()
+        {
+            if (Application.isPlaying && !Live.Contains(this)) Live.Add(this);
+            StartPlayback();
+        }
+        private void OnDisable() => Live.Remove(this);
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetRegistry() => Live.Clear();
+        public void Toggle() => SetOn(!on);
+        public void SetOn(bool value)
+        {
+            if (on == value) return;
+            on = value;
+            if (source != null)
+            {
+                if (on) source.UnPause(); else source.Pause();
+            }
+            if (chime != null)
+            {
+                if (on) chime.UnPause();
+                else if (chime.isPlaying) chime.Pause();
+            }
+        }
         private void StartPlayback()
         {
             if (source == null || source.clip == null) return;
-            source.time = startOffset*source.clip.length; source.Play();
+            source.time = startOffset*source.clip.length;
+            if (on) source.Play();
         }
 
         // The special slide's radio is locked inside a few seconds of the
@@ -66,7 +94,7 @@ namespace Ermo
 
         private void Update()
         {
-            if (!stuck || source == null) return;
+            if (!stuck || source == null || !on) return;
             if (source.time >= loopEnd || source.time < loopStart-.05f) source.time = loopStart;
             chimeTimer -= Time.deltaTime;
             if (chime != null && chimeTimer <= 0f)

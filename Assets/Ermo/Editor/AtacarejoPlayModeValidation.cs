@@ -155,7 +155,7 @@ namespace Ermo.Editor
             Require(UnityEngine.Object.FindObjectsByType<FirstPersonWalker>().Length == 1, "Há mais de um jogador.");
             Require(walker.View.isActiveAndEnabled, "A câmera do olho está desligada no mercado.");
             Require(walker.View.clearFlags == CameraClearFlags.SolidColor && RenderSettings.skybox == null, "Céu aparecendo no mercado.");
-            Require(!Bluish(walker.View.backgroundColor) && !Bluish(RenderSettings.fogColor), "O fundo do mercado está azul.");
+            Require(walker.View.backgroundColor.maxColorComponent < .25f && RenderSettings.fogColor.maxColorComponent < .25f, "O fundo do mercado está claro demais.");
             Vector3 spawn = market.LayoutPosition(walker.transform.position);
             Require(Vector2.Distance(Flat(spawn), Flat(AtacarejoLayout.Spawn)) < .6f, $"Nasceu fora do vestíbulo: {spawn}.");
             Note($"Vestíbulo: a cena montou o próprio jogador em {spawn:F2}, setor {market.CurrentSector}.");
@@ -393,6 +393,5 @@ namespace Ermo.Editor
         }
 
         static Vector2 Flat(Vector3 v) => new Vector2(v.x, v.z);
-        static bool Bluish(Color c) => c.b > c.r + .08f && c.b > c.g;
     }
 }

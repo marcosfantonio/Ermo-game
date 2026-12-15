@@ -157,7 +157,8 @@ namespace Ermo
         // Instancia a mobília como filha da sala: gira e descarrega com ela.
         // specialLevel > 0 é a sala bagunçada da Etapa 3 (1 a 3 visitas).
         public static void Populate(Transform room, bool large, Vector3 world, int ring,
-                                    SchoolKit kit, string seed, int specialLevel = 0)
+                                    SchoolKit kit, string seed, int specialLevel = 0,
+                                    List<GameObject> detailObjects = null)
         {
             if (room == null || kit == null) return;
             uint hash = Hash(seed, ring, world);
@@ -168,6 +169,7 @@ namespace Ermo
 
             var holder = new GameObject(HolderName);
             holder.transform.SetParent(room, false);
+            detailObjects?.Add(holder);
             foreach (var spot in spots)
             {
                 var prefab = Prefab(kit, spot.Piece);

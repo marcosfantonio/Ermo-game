@@ -20,10 +20,11 @@ namespace Ermo
         private const string Despertar = FinalBootstrap.ScenePath;
         private const string CisternCode = "cisterna";
         private const string TobogaCode = "toboga";
+        private const string FrigorificoCode = "frigorifico";
         // Only letters used by the typed shortcuts reach the buffer, so plain
         // WASD movement cannot fill it with unrelated characters.
         private static readonly Key[] CodeLetterKeys =
-            { Key.A, Key.B, Key.C, Key.E, Key.G, Key.I, Key.N, Key.O, Key.R, Key.S, Key.T };
+            { Key.A, Key.B, Key.C, Key.E, Key.F, Key.G, Key.I, Key.N, Key.O, Key.R, Key.S, Key.T };
         private static bool pendingBalnearioEntry;
         private FirstPersonWalker walker;
         private string typed = "";
@@ -48,7 +49,8 @@ namespace Ermo
         }
 
         // Typing "cisterna" teleports the player to the nearest authored
-        // cistern; "toboga" reaches the special tobogã. Only those letters
+        // cistern; "toboga" reaches the special tobogã; "frigorifico" reaches
+        // the entrance of the Atacarejo freezer hall. Only those letters
         // matter, so WASD never interferes beyond its own A/S presses.
         private void TickTypedCodes(Keyboard keyboard)
         {
@@ -63,6 +65,7 @@ namespace Ermo
                 if (typed.Length > 24) typed = typed.Substring(typed.Length - 24);
                 if (typed.EndsWith(CisternCode)) { typed = ""; TeleportToCistern(); return; }
                 if (typed.EndsWith(TobogaCode)) { typed = ""; TeleportToToboga(); return; }
+                if (typed.EndsWith(FrigorificoCode)) { typed = ""; TeleportToFrigorifico(); return; }
             }
         }
 
@@ -179,6 +182,20 @@ namespace Ermo
                 }
             }
             Debug.LogWarning("Atalho 'toboga': nenhum tobogã especial por perto.");
+        }
+
+        private void TeleportToFrigorifico()
+        {
+            var world = AtacarejoWorld.Instance;
+            if (world == null || !world.Started)
+            {
+                Debug.LogWarning("Atalho 'frigorifico': o Atacarejo não está ativo.");
+                return;
+            }
+            Vector3 point = AtacarejoLayout.FrigorificoEntry;
+            world.RevealFrigorifico(point);
+            walker.Teleport(world.LayoutToWorld(point), 90f);
+            Debug.Log("Atalho 'frigorifico': perto da entrada do frigorífico.");
         }
 
         private void EnterBalneario()

@@ -15,18 +15,22 @@ namespace Ermo
     public sealed class AtacarejoWorld : MonoBehaviour
     {
         public const string ScenePath = "Assets/Ermo/Scenes/Atacarejo.unity";
-        public const int ViewRadius = 1;
-        const int StepsPerFrame = 12;
+        public const int ViewRadius = 3;
+        const int MirrorRadius = 5;
+        const float BuildBudgetSeconds = .008f;
+        const int MinBuildSteps = 16;
         const float AheadDistance = 12f;
-        const int RebaseSectors = 8;
+        const int RebaseSectors = 12;
 
         // The eye clears to the fog colour: an unbuilt gap or the end of a
         // corridor reads as distance, never sky, never a hole. The store is
         // meant to be readable now; the dark comes from sectors without power,
         // not from a black room.
-        public static readonly Color Darkness = new Color(.075f, .078f, .071f, 1f);
-        public const float FogDensity = .028f;
-        static readonly Color Ambient = new Color(.105f, .11f, .102f);
+        public static readonly Color Darkness = new Color(.14f, .16f, .18f, 1f);
+        public const float FogDensity = .0068f;
+        static readonly Color Ambient = new Color(.24f, .25f, .26f);
+        static readonly Color CorridorAmbient = new Color(.0025f, .0035f, .003f);
+        const float FillIntensity = .75f;
         static readonly Color LoopFade = new Color(.012f, .014f, .011f);
         static readonly Color NextPhaseFade = new Color(.05f, .004f, .004f);
 
@@ -35,12 +39,26 @@ namespace Ermo
             public GameObject root;
             public IEnumerator<int> steps;
             public bool ready;
+            public LodProxyCleanup proxy;
+        }
+
+        sealed class MirrorCell
+        {
+            public Transform root;
+            public LodProxyCleanup cleanup;
+            public Vector2Int source;
+            public LodProxyCleanup sourceProxy;
+            public bool populated;
         }
 
         [SerializeField] AtacarejoKit kit;
 
         readonly Dictionary<Vector2Int, Sector> sectors = new Dictionary<Vector2Int, Sector>();
         readonly List<Vector2Int> wanted = new List<Vector2Int>();
+        readonly List<Vector2Int> mirrorOffsets = new List<Vector2Int>();
+        readonly List<MirrorCell> mirrorCells = new List<MirrorCell>();
+        Transform mirrorRoot;
+        bool mirrorsDirty;
         GameObject environment;
         Sector building;
         Vector2Int originSector;
@@ -50,10 +68,13 @@ namespace Ermo
         Vector3 loopArrivalLayout;
         float arrivalYaw;
         bool freezerArrival;
+        bool frigorificoRevealed;
         PhaseDestination nextPhase;
         AtacarejoAudio sound;
         AtacarejoAnnouncer announcer;
         AtacarejoCorridor corridor;
+        Light fillLight;
+        bool corridorLighting;
 
         public static AtacarejoWorld Instance { get; private set; }
         public string Seed { get; private set; }
@@ -200,6 +221,17 @@ namespace Ermo
             InCorridor = inside;
             if (sound != null) sound.SetMuted(inside);
             if (inside && announcer != null) announcer.Silence();
+            ApplyCorridorLighting(inside);
+        }
+
+        // Inside the school corridor only its own faint lamps should light the
+        // space: drop the market ambient, fill light and registered fixtures.
+        void ApplyCorridorLighting(bool inside)
+        {
+            corridorLighting = inside;
+            RenderSettings.ambientLight = inside ? CorridorAmbient : Ambient;
+            AtacarejoLights.Suspended = inside;
+            if (fillLight != null) fillLight.intensity = inside ? 0f : FillIntensity;
         }
 
         // Called by the corridor when the lights are out and the next scene is
@@ -217,6 +249,7 @@ namespace Ermo
             Departing = true;
             announcer.LowChime();
             sound.StopAll();
+            if (corridorLighting) ApplyCorridorLighting(false);
             if (environment != null) environment.SetActive(false);
             AtacarejoLights.Clear();
         }
@@ -257,6 +290,16 @@ namespace Ermo
         {
             if (string.IsNullOrEmpty(Seed)) return;
             Generate(Seed);
+        }
+
+        // Libera a sala 13/frigorífico e prepara os setores em volta do ponto
+        // (usado pelo atalho de digitação).
+        public void RevealFrigorifico(Vector3 layoutPoint)
+        {
+            frigorificoRevealed = true;
+            if (!Started || string.IsNullOrEmpty(Seed)) return;
+            BuildAround(layoutPoint);
+            Physics.SyncTransforms();
         }
 
         // ---- Plan coordinates --------------------------------------------
@@ -314,8 +357,8 @@ namespace Ermo
             go.transform.rotation = Quaternion.Euler(70f, -18f, 0f);
             var light = go.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.color = new Color(.86f, .88f, .84f);
-            light.intensity = .22f;
+            light.color = new Color(.96f, .98f, 1f);
+            light.intensity = FillIntensity;
             light.shadows = LightShadows.None;
             return light;
         }
@@ -332,10 +375,32 @@ namespace Ermo
             AtacarejoLights.Clear();
             Seed = seed;
             originSector = Vector2Int.zero;
+            frigorificoRevealed = freezerArrival;
             environment = new GameObject("Atacarejo / " + seed);
             environment.transform.SetParent(transform, false);
-            RenderSettings.sun = CreateFillLight(environment.transform);
+            fillLight = CreateFillLight(environment.transform);
+            RenderSettings.sun = fillLight;
+            corridorLighting = false;
+            AtacarejoLights.Suspended = false;
+            RenderSettings.ambientLight = Ambient;
+            BuildMirrorOffsets();
+            mirrorRoot = new GameObject("Corredores espelhados — distância").transform;
+            mirrorRoot.SetParent(environment.transform, false);
+            mirrorCells.Clear();
+            mirrorsDirty = true;
             BuildAround(arrivalLayout);
+        }
+
+        void BuildMirrorOffsets()
+        {
+            mirrorOffsets.Clear();
+            for (int x = -MirrorRadius; x <= MirrorRadius; x++)
+            for (int z = -MirrorRadius; z <= MirrorRadius; z++)
+            {
+                if (x * x + z * z > MirrorRadius * MirrorRadius) continue;
+                if (Mathf.Abs(x) <= ViewRadius && Mathf.Abs(z) <= ViewRadius) continue;
+                mirrorOffsets.Add(new Vector2Int(x, z));
+            }
         }
 
         // Finishes the sector holding this plan point and its neighbours now
@@ -370,19 +435,21 @@ namespace Ermo
             if (building == sector) building = null;
         }
 
-        static void Finish(Sector sector)
+        void Finish(Sector sector)
         {
             sector.steps.Dispose();
             sector.steps = null;
             sector.ready = true;
             sector.root.SetActive(true);
+            sector.proxy = sector.root.GetComponent<LodProxyCleanup>();
+            mirrorsDirty = true;
         }
 
         void Update()
         {
             if (!Started || Departing) return;
             TickStreaming();
-            AtacarejoLights.Tick(Time.time, sound.Volume);
+            AtacarejoLights.Tick(Time.time, sound.Volume, player.position);
         }
 
         void TickStreaming()
@@ -390,25 +457,39 @@ namespace Ermo
             Vector3 feet = transform.InverseTransformPoint(player.position);
             Vector2Int local = AtacarejoLayout.SectorOf(feet.x, feet.z);
             Vector2Int cell = originSector + local;
-            if (cell != CurrentSector) RefreshWanted(cell);
+            bool unlocked = false;
+            if (!frigorificoRevealed)
+            {
+                Vector3 layout = LayoutPosition(player.position);
+                float dx = layout.x - arrivalLayout.x, dz = layout.z - arrivalLayout.z;
+                if (freezerArrival || AtacarejoLayout.IsFrigorificoArea(cell) ||
+                    dx * dx + dz * dz >= AtacarejoLayout.FrigorificoMinDistance * AtacarejoLayout.FrigorificoMinDistance)
+                {
+                    frigorificoRevealed = true;
+                    unlocked = true;
+                }
+            }
+            if (cell != CurrentSector || unlocked) RefreshWanted(cell);
             CompleteNow(cell);
             FinishAhead(feet, cell);
             if (Mathf.Abs(local.x) > RebaseSectors || Mathf.Abs(local.y) > RebaseSectors) Rebase(local);
 
-            while (building == null && wanted.Count > 0)
+            float deadline = Time.realtimeSinceStartup + BuildBudgetSeconds;
+            int steps = 0;
+            while (steps < MinBuildSteps || Time.realtimeSinceStartup < deadline)
             {
-                Vector2Int next = wanted[0];
-                wanted.RemoveAt(0);
-                if (!sectors.ContainsKey(next)) building = BeginSector(next);
-            }
-            if (building == null) return;
-            for (int step = 0; step < StepsPerFrame; step++)
-            {
-                if (building.steps.MoveNext()) continue;
+                while (building == null && wanted.Count > 0)
+                {
+                    Vector2Int next = wanted[0];
+                    wanted.RemoveAt(0);
+                    if (!sectors.ContainsKey(next)) building = BeginSector(next);
+                }
+                if (building == null) break;
+                if (building.steps.MoveNext()) { steps++; continue; }
                 Finish(building);
                 building = null;
-                break;
             }
+            if (mirrorsDirty) RefreshMirrors();
         }
 
         // A sector the player can reach within 12 m is finished now, floor
@@ -442,9 +523,12 @@ namespace Ermo
             for (int z = -ViewRadius; z <= ViewRadius; z++)
             {
                 var cell = center + new Vector2Int(x, z);
+                if (!frigorificoRevealed && cell != center &&
+                    AtacarejoLayout.IsFrigorificoArea(cell)) continue;
                 if (!sectors.ContainsKey(cell)) wanted.Add(cell);
             }
             wanted.Sort((a, b) => (a - center).sqrMagnitude.CompareTo((b - center).sqrMagnitude));
+            mirrorsDirty = true;
         }
 
         // Keeps coordinates small on long walks: shifts the market back under
@@ -460,7 +544,151 @@ namespace Ermo
             originSector += delta;
             if (collision) controller.enabled = true;
             sound.ResetFeet();
+            mirrorsDirty = true;
             Physics.SyncTransforms();
+        }
+
+        // The loaded 7x7 sectors are the real, walkable market. Beyond them,
+        // folded copies of the outer sectors fill the view to fog distance so
+        // every corridor reads as infinite without building more sectors.
+        int FoldAxis(int n, out int sign)
+        {
+            int period = 4 * ViewRadius + 2;
+            int m = n % period;
+            if (m < 0) m += period;
+            if (m <= ViewRadius) { sign = 1; return m; }
+            if (m <= 3 * ViewRadius + 1) { sign = -1; return 2 * ViewRadius + 1 - m; }
+            sign = 1;
+            return m - period;
+        }
+
+        MirrorCell EnsureMirrorCell(int index)
+        {
+            while (mirrorCells.Count <= index)
+            {
+                var root = new GameObject("Espelho " + mirrorCells.Count).transform;
+                root.SetParent(mirrorRoot, false);
+                var cell = new MirrorCell
+                {
+                    root = root,
+                    cleanup = root.gameObject.AddComponent<LodProxyCleanup>()
+                };
+                root.gameObject.SetActive(false);
+                mirrorCells.Add(cell);
+            }
+            return mirrorCells[index];
+        }
+
+        void RefreshMirrors()
+        {
+            mirrorsDirty = false;
+            if (mirrorRoot == null) return;
+            if (mirrorOffsets.Count == 0) BuildMirrorOffsets();
+            for (int i = 0; i < mirrorOffsets.Count; i++)
+            {
+                Vector2Int offset = mirrorOffsets[i];
+                int fx = FoldAxis(offset.x, out int sx);
+                int fz = FoldAxis(offset.y, out int sz);
+                Vector2Int target = CurrentSector + offset;
+                Vector2Int sourceCell = CurrentSector + new Vector2Int(fx, fz);
+                MirrorCell cell = EnsureMirrorCell(i);
+                cell.root.localPosition = Offset(target - originSector);
+                bool ready = sectors.TryGetValue(sourceCell, out var sector) && sector.ready &&
+                    sector.proxy != null && sector.proxy.proxies != null && sector.proxy.proxies.Length > 0;
+                if (!ready)
+                {
+                    if (cell.root.gameObject.activeSelf) cell.root.gameObject.SetActive(false);
+                    cell.sourceProxy = null;
+                    cell.populated = false;
+                    continue;
+                }
+                if (!cell.root.gameObject.activeSelf) cell.root.gameObject.SetActive(true);
+                if (!cell.populated || cell.source != sourceCell || cell.sourceProxy != sector.proxy)
+                    RebuildMirrorCell(cell, sourceCell, sector.proxy, sx, sz);
+            }
+        }
+
+        void RebuildMirrorCell(MirrorCell cell, Vector2Int sourceCell, LodProxyCleanup sourceProxy, int sx, int sz)
+        {
+            for (int i = cell.root.childCount - 1; i >= 0; i--)
+            {
+                var child = cell.root.GetChild(i).gameObject;
+                child.SetActive(false);
+                Destroy(child);
+            }
+            if (cell.cleanup.meshes != null)
+                for (int i = 0; i < cell.cleanup.meshes.Length; i++)
+                    if (cell.cleanup.meshes[i] != null) Destroy(cell.cleanup.meshes[i]);
+            cell.cleanup.meshes = null;
+
+            var meshes = new List<Mesh>();
+            var proxies = sourceProxy.proxies;
+            for (int i = 0; i < proxies.Length; i++)
+            {
+                var proxy = proxies[i];
+                if (proxy == null || proxy.sharedMaterial == null) continue;
+                var sourceFilter = proxy.GetComponent<MeshFilter>();
+                if (sourceFilter == null || sourceFilter.sharedMesh == null) continue;
+                Mesh mirrored = MirrorMesh(sourceFilter.sharedMesh, sx, sz);
+                if (mirrored == null) continue;
+                meshes.Add(mirrored);
+                var go = new GameObject("Espelho / " + proxy.sharedMaterial.name);
+                go.transform.SetParent(cell.root, false);
+                go.transform.localPosition = Vector3.zero;
+                go.transform.localRotation = Quaternion.identity;
+                go.transform.localScale = Vector3.one;
+                go.AddComponent<MeshFilter>().sharedMesh = mirrored;
+                var renderer = go.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = proxy.sharedMaterial;
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = true;
+            }
+            cell.cleanup.meshes = meshes.ToArray();
+            cell.source = sourceCell;
+            cell.sourceProxy = sourceProxy;
+            cell.populated = true;
+        }
+
+        static Mesh MirrorMesh(Mesh source, int sx, int sz)
+        {
+            if (source == null) return null;
+            var vertices = source.vertices;
+            var triangles = source.triangles;
+            if (vertices == null || vertices.Length == 0 || triangles == null || triangles.Length == 0)
+                return null;
+            var normals = source.normals;
+            var uv = source.uv;
+            var colors = source.colors;
+            var mirrored = new Vector3[vertices.Length];
+            for (int i = 0; i < vertices.Length; i++)
+                mirrored[i] = new Vector3(vertices[i].x * sx, vertices[i].y, vertices[i].z * sz);
+            var mesh = new Mesh { name = "LOD sector mirror" };
+            if (vertices.Length > 65000) mesh.indexFormat = IndexFormat.UInt32;
+            mesh.SetVertices(mirrored);
+            if (normals != null && normals.Length == vertices.Length)
+            {
+                var flippedNormals = new Vector3[normals.Length];
+                for (int i = 0; i < normals.Length; i++)
+                    flippedNormals[i] = new Vector3(normals[i].x * sx, normals[i].y, normals[i].z * sz);
+                mesh.SetNormals(flippedNormals);
+            }
+            if (uv != null && uv.Length == vertices.Length) mesh.SetUVs(0, uv);
+            if (colors != null && colors.Length == vertices.Length) mesh.SetColors(colors);
+            if (sx * sz < 0)
+            {
+                var flipped = new int[triangles.Length];
+                for (int i = 0; i < triangles.Length; i += 3)
+                {
+                    flipped[i] = triangles[i];
+                    flipped[i + 1] = triangles[i + 2];
+                    flipped[i + 2] = triangles[i + 1];
+                }
+                triangles = flipped;
+            }
+            mesh.SetTriangles(triangles, 0);
+            if (normals == null || normals.Length != vertices.Length) mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         static void Dispose(Sector sector)
@@ -472,8 +700,9 @@ namespace Ermo
         void OnDestroy()
         {
             if (Instance == this) Instance = null;
-            foreach (var sector in sectors.Values) Dispose(sector);
+            AtacarejoLights.Suspended = false;
             AtacarejoLights.Clear();
+            foreach (var sector in sectors.Values) Dispose(sector);
         }
     }
 }

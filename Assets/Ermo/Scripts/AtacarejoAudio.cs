@@ -140,7 +140,7 @@ namespace Ermo
                 return; // teleport, not a stride
             }
             bool paused = walker.MenuOpen || walker.TraversalActive || walker.WakingUp;
-            bool moving = walker.enabled && walker.Grounded && !paused && distance > .001f;
+            bool moving = walker.enabled && walker.Grounded && !paused && StepCadence.IsMoving(distance,Time.deltaTime);
             if (concreteSteps != null)
                 concreteSteps.Tick(moving, walker.IsRunning,
                     ConcreteStepLoop.Gain(settings, walker.IsRunning), 1f);

@@ -87,7 +87,7 @@ namespace Ermo
             if (walker.MenuOpen && Footsteps.isPlaying) Footsteps.Stop();
             Surface surface = CurrentSurface();
             bool canMove = walker.enabled && walker.Grounded && !walker.MenuOpen && !walker.WakingUp &&
-                !walker.TraversalActive && distance > .001f && distance <= 2f;
+                !walker.TraversalActive && StepCadence.IsMoving(distance,Time.deltaTime);
             if (waterWorld && WaterWorld.Instance != null && WaterWorld.Instance.IsWater(transform.position))
             {
                 canMove = false;

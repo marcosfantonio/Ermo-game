@@ -51,6 +51,8 @@ namespace Ermo
                 renderer.receiveShadows = true;
             }
 
+            LodProxy.AttachPole(instance, concrete, shadows, 85f);
+
             if (collision)
             {
                 var capsule = instance.AddComponent<CapsuleCollider>();

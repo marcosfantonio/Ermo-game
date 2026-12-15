@@ -41,20 +41,25 @@ namespace Ermo
         public const float ColdAisleX = 100f;
         // Room interior, wall faces included.
         public static readonly Rect ColdRoom = Rect.MinMaxRect(103f, 34.3f, 107.6f, 43.7f);
-        // Behind the cold room: the meat locker. Its back door leaves the
-        // market for the next phase (AtacarejoExitDoor, Leads.NextPhase).
+        // Back wall of room 13: the staff door leaves straight into the
+        // school corridor for the next phase (AtacarejoExitDoor, Leads.NextPhase).
         public static readonly Vector3 LockerDoor = new Vector3(107.7f, 0f, 39f);
-        public static readonly Vector3 NextDoor = new Vector3(111.9f, 0f, 39f);
-        // Behind the staff door: the school transition corridor. Its strip is
-        // reserved in the layout so no shelf, pillar, lamp or loose prop is
-        // generated inside it while the corridor is built there.
-        public const float CorridorLength = 50f;
+        public static readonly Vector3 NextDoor = new Vector3(107.7f, 0f, 39f);
+        // Behind the staff door: the spiralling school transition corridor.
+        // Its square footprint is reserved in the layout so no shelf, pillar,
+        // lamp or loose prop is generated inside it while it is built there.
+        public const float CorridorSize = 16f;
         public const float CorridorHalfWidth = 1.9f;
         public static readonly Rect Locker = Rect.MinMaxRect(107.8f, 34.3f, 111.8f, 43.7f);
         // Stand-alone butcher/freezer hall for the Balneário arrival. It is
         // carved out of the ordinary store grid; racks resume around it.
         public static readonly Vector2Int FrigorificoSector = new Vector2Int(3, 1);
         public static readonly Rect FrigorificoHall = Rect.MinMaxRect(84f, 24f, 101.35f, 43.5f);
+        // A sala 13 / frigorífico só entra no streaming depois que o jogador
+        // se afasta esta distância do ponto de chegada.
+        public const float FrigorificoMinDistance = 180f;
+        // Ponto livre no vão da entrada do frigorífico (corredor transversal).
+        public static readonly Vector3 FrigorificoEntry = new Vector3(86f, 0.1f, 32f);
         // Footprint of the temporary dark room behind the freezer door while
         // the Balneário arrival illusion is active.
         public static readonly Rect FrigorificoDarkRoom = Rect.MinMaxRect(100.9f, 27.2f, 126.7f, 45.2f);
@@ -189,9 +194,9 @@ namespace Ermo
             (FreezerArrival.DreamRoomActive &&
              Overlaps(x0, x1, z0, z1,
                 FrigorificoDarkRoom.xMin, FrigorificoDarkRoom.xMax, FrigorificoDarkRoom.yMin, FrigorificoDarkRoom.yMax)) ||
-            (OverlapsPeriodic(x0, x1, NextDoor.x, CorridorLength + .3f, LandmarkPeriodMeters) &&
+            (OverlapsPeriodic(x0, x1, NextDoor.x, CorridorSize + CorridorHalfWidth * 2f, LandmarkPeriodMeters) &&
              OverlapsPeriodic(z0, z1, NextDoor.z - CorridorHalfWidth + ColdFirstShift.z,
-                 CorridorHalfWidth * 2f, LandmarkPeriodMeters));
+                 CorridorSize + CorridorHalfWidth * 2f, LandmarkPeriodMeters));
 
         bool Interior(float x0, float x1, float z0, float z1)
         {
@@ -363,6 +368,7 @@ namespace Ermo
         static Rect ShiftColdRect(Rect rect) => Rect.MinMaxRect(
             rect.xMin, rect.yMin + ColdFirstShift.z, rect.xMax, rect.yMax + ColdFirstShift.z);
         public static bool InFrigorificoHall(Vector2 point) => FrigorificoHall.Contains(point);
+        public static bool IsFrigorificoArea(Vector2Int sector) => sector == FrigorificoSector || IsColdLandmark(sector);
         public static bool InFrigorificoDarkRoom(Vector2 point) => FrigorificoDarkRoom.Contains(point);
         public static bool InColdRoom(Vector2 point) => InRepeatedRect(point, ShiftColdRect(ColdRoom));
         public static bool InLocker(Vector2 point) => InRepeatedRect(point, ShiftColdRect(Locker));
@@ -449,7 +455,7 @@ namespace Ermo
             Add(Kind.Parede, 106.4f + s.x, 0f, 43.8f + s.z, 90f);
             Add(Kind.Parede, 107.7f + s.x, 0f, 36.2f + s.z, 0f);
             Add(Kind.Parede, 107.7f + s.x, 0f, 41.8f + s.z, 0f);
-            Add(Kind.PortaFrigorifico, LockerDoor.x + s.x, 0f, LockerDoor.z + s.z, 180f);
+            Add(Kind.PortaFundo, NextDoor.x + s.x, 0f, NextDoor.z + s.z, 180f);
             Add(Kind.Ilha, 105.3f + s.x, 0f, 36.6f + s.z, 0f);
             Add(Kind.Freezer, 106.2f + s.x, 0f, 41.4f + s.z, 180f);
             // The glass-door fridge wall of the cold aisle, as in a real
@@ -466,7 +472,6 @@ namespace Ermo
             Add(Kind.Produto, 104.55f + s.x, 0f, 42.9f + s.z, 0f, 3);
             Add(Kind.PlacaSetor, 102.55f + s.x, 2.7f, 39f + s.z, 180f);
             Add(Kind.Evaporador, 107.6f + s.x, 3.9f, 39f + s.z, 180f);
-            AddLocker(s);
         }
 
         // Freezer islands in two rows north and south of the cross aisle,

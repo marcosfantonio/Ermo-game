@@ -55,6 +55,28 @@ namespace Ermo
             else AtacarejoLights.Register(wash, wash.intensity, null, Color.black, AtacarejoLights.Flicker.Sick);
         }
 
+        // The staff doorway now sits directly on the back wall of room 13:
+        // close the wall above both cold doors and keep the entrance sign.
+        public void BuildColdRoomExit()
+        {
+            Lintel(AtacarejoLayout.ColdDoor, false);
+            Lintel(AtacarejoLayout.NextDoor, false);
+            if (cube == null) cube = Primitive(PrimitiveType.Cube);
+            Sign("ENTRADA DE\nFUNCIONÁRIOS",
+                new Vector3(AtacarejoLayout.NextDoor.x - .12f, 2.85f, AtacarejoLayout.NextDoor.z),
+                1.2f, new Color(.16f, .17f, .18f));
+            // Close the back of the doorway from the store side: it can only
+            // be opened from inside room 13, never entered from behind.
+            var staffDoor = root.GetComponentInChildren<AtacarejoExitDoor>(true);
+            if (staffDoor == null) return;
+            var cover = Piece("Parede externa da entrada de funcionários", cube, WallMaterial,
+                new Vector3(AtacarejoLayout.NextDoor.x + .24f, AtacarejoLayout.CeilingHeight * .5f,
+                    AtacarejoLayout.NextDoor.z),
+                Vector3.zero, new Vector3(.16f, AtacarejoLayout.CeilingHeight, 9.6f));
+            cover.AddComponent<BoxCollider>();
+            staffDoor.SetExteriorCover(cover);
+        }
+
         // Open, unpowered butcher/freezer hall in front of the cold room:
         // red back wall split around the cross aisle, a big yellow AÇOUGUE
         // board, dead overhead tubes and a few low cold-blue fill lights so
@@ -384,8 +406,8 @@ namespace Ermo
             var corridor = Rect.MinMaxRect(
                 AtacarejoLayout.NextDoor.x - .5f,
                 AtacarejoLayout.NextDoor.z - AtacarejoLayout.CorridorHalfWidth - .5f + AtacarejoLayout.ColdFirstShift.z,
-                AtacarejoLayout.NextDoor.x + AtacarejoLayout.CorridorLength + .5f,
-                AtacarejoLayout.NextDoor.z + AtacarejoLayout.CorridorHalfWidth + .5f + AtacarejoLayout.ColdFirstShift.z);
+                AtacarejoLayout.NextDoor.x + AtacarejoLayout.CorridorSize + AtacarejoLayout.CorridorHalfWidth + .5f,
+                AtacarejoLayout.NextDoor.z + AtacarejoLayout.CorridorSize + AtacarejoLayout.CorridorHalfWidth + .5f + AtacarejoLayout.ColdFirstShift.z);
             if (AtacarejoLayout.InRepeatedRect(p, corridor)) return true;
             var coldBlock = Rect.MinMaxRect(
                 AtacarejoLayout.Locker.xMin - 2f, 33f + AtacarejoLayout.ColdFirstShift.z,
@@ -420,6 +442,7 @@ namespace Ermo
             material.SetColor("_Color", color);
             material.SetFloat("_Smoothness", smoothness);
             material.SetFloat("_Glossiness", smoothness);
+            material.enableInstancing = true;
             if (emission.maxColorComponent > 0f)
             {
                 material.EnableKeyword("_EMISSION");

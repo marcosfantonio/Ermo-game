@@ -35,7 +35,7 @@ namespace Ermo
 
             var ride = root.gameObject.AddComponent<WaterSlideRide>();
             ride.Initialize(path,runout.Surface,runout.Floor,false,FlowClip(),true);
-            BuildSlideWater(path,layout.slideSpecial ? exit.y : runout.Surface,layout.slideSpecial);
+            BuildSlideWater(path,runout.Surface);
 
             if (layout.slideSpecial)
             {

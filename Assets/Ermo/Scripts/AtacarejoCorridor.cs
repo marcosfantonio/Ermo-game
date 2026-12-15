@@ -5,18 +5,17 @@ using UnityEngine.Rendering;
 
 namespace Ermo
 {
-    // The staff door at the back of the meat locker opens into a school
-    // corridor built right behind it, in the same space as the market. The
-    // player sees the closed green door from the locker, can walk back to the
-    // Atacarejo freely, or move forward: the green door opens on approach and,
-    // after a stretch of walking, the lights go out and the preloaded Escola
-    // wakes the player. The market stays active until the dark handoff.
+    // The staff door at the back of room 13 opens straight into a school
+    // corridor built inside a reserved square behind it. The corridor coils
+    // inward as a square spiral and ends at the centre, where the screen fades
+    // out and the preloaded Escola wakes the player lying on its floor.
     public sealed class AtacarejoCorridor : MonoBehaviour
     {
         public const float Width = 3.2f;
         public const float Height = 3.0f;
-        public const float Length = AtacarejoLayout.CorridorLength;
-        public const float BlackoutDistance = 20f;
+        public const float Length = AtacarejoLayout.CorridorSize;
+        const float Side = AtacarejoLayout.CorridorSize;
+        const float Spacing = 4f;
         const float GreenDoorZ = 2f;
         const float GreenDoorHalfWidth = .6f;
         const float GreenDoorHeight = 2.16f;
@@ -26,12 +25,22 @@ namespace Ermo
         const float CorridorStartZ = .1f;
         const float PortalHalfWidth = .8f;
         const float PortalHeight = 2.4f;
-        const float LampStart = 1f;
+        // The entrance stretch stays completely dark; weak lamps only begin
+        // after it, spaced far apart.
+        const float DarkStartDistance = 9f;
         const float LampSpacing = 4.5f;
-        const float LampStagger = .07f;
-        const float LampFade = .2f;
+        const float EndTrigger = 1.15f;
         const float HalfWidth = Width * .5f;
         const float WainscotHeight = 1f;
+        const float WallThickness = .12f;
+        const float WallOffset = HalfWidth + WallThickness * .5f;
+        const float FloorHalf = HalfWidth + WallThickness;
+
+        struct Leg
+        {
+            public Vector2 start, end, dir, left;
+            public float startDistance, length;
+        }
 
         struct Lamp
         {
@@ -47,6 +56,7 @@ namespace Ermo
             public Material door, doorFrame, metal, panel;
         }
 
+        readonly List<Leg> legs = new List<Leg>();
         readonly List<Lamp> lamps = new List<Lamp>();
         MaterialPropertyBlock emission;
         FirstPersonWalker walker;
@@ -58,11 +68,14 @@ namespace Ermo
         GameObject greenBlocker;
         float greenAngle;
         bool greenOpening;
+        bool greenDoorOpened;
         bool loadFinished;
         bool blackoutStarted;
         bool activated;
         bool inside;
         Vector3 layoutAnchor;
+        float pathLength;
+        Vector2 endPoint;
 
         public Vector3 LayoutAnchor => layoutAnchor;
         public bool BlackoutStarted => blackoutStarted;
@@ -115,8 +128,9 @@ namespace Ermo
         void Update()
         {
             if (walker == null || market == null) return;
-            Vector3 local = transform.InverseTransformPoint(walker.transform.position);
-            bool nowInside = local.z > .25f && local.z < Length;
+            Vector3 local3 = transform.InverseTransformPoint(walker.transform.position);
+            Vector2 local = new Vector2(local3.x, local3.z);
+            bool nowInside = local3.z > .25f && InsideSpiral(local);
             if (nowInside != inside)
             {
                 inside = nowInside;
@@ -139,31 +153,21 @@ namespace Ermo
                 }
             }
             if (blackoutStarted || activated) return;
-            if (local.z < BlackoutDistance) return;
+            if (Vector2.Distance(local, endPoint) > EndTrigger) return;
             blackoutStarted = true;
-            StartCoroutine(BlackoutRoutine());
+            StartCoroutine(FinishRoutine());
         }
 
-        bool greenDoorOpened;
-
-        IEnumerator BlackoutRoutine()
+        IEnumerator FinishRoutine()
         {
-            float maxDelay = lamps.Count > 0 ? (lamps.Count - 1) * LampStagger : 0f;
-            float clock = 0f;
-            while (clock < maxDelay + LampFade)
-            {
-                clock += Time.deltaTime;
-                for (int i = 0; i < lamps.Count; i++)
-                {
-                    float delay = (lamps.Count - 1 - i) * LampStagger;
-                    float progress = Mathf.Clamp01((clock - delay) / LampFade);
-                    ApplyLamp(lamps[i], 1f - progress);
-                }
-                yield return null;
-            }
-            foreach (var lamp in lamps) ApplyLamp(lamp, 0f);
-
+            if (walker != null) walker.InputLocked = true;
+            var fade = ScreenFade.Instance;
+            yield return fade.To(1f, 1.4f, Color.black);
             while (!loadFinished) yield return null;
+
+            if (destination != null && destination.scenePath == SchoolWorld.ScenePath)
+                SchoolBootstrap.RequestLyingArrival();
+
             activated = true;
             market.HandOffToNextPhase();
             if (!PhaseTransition.Busy)
@@ -188,40 +192,132 @@ namespace Ermo
             lamp.panel.SetPropertyBlock(emission);
         }
 
+        // ---- Spiral path -------------------------------------------------
+
+        void BuildPath()
+        {
+            legs.Clear();
+            Vector2[] dirs =
+            {
+                new Vector2(0f, 1f), new Vector2(-1f, 0f),
+                new Vector2(0f, -1f), new Vector2(1f, 0f)
+            };
+            Vector2 p = new Vector2(0f, CorridorStartZ);
+            float distance = 0f;
+            for (int i = 0; ; i++)
+            {
+                float length = Side - (i / 2) * Spacing;
+                if (length <= .01f) break;
+                Vector2 dir = dirs[i % 4];
+                Vector2 next = p + dir * length;
+                legs.Add(new Leg
+                {
+                    start = p, end = next, dir = dir,
+                    left = new Vector2(-dir.y, dir.x),
+                    startDistance = distance, length = length
+                });
+                distance += length;
+                p = next;
+            }
+            pathLength = distance;
+            endPoint = p;
+        }
+
+        Vector2 SamplePath(float distance, out Vector2 dir)
+        {
+            for (int i = 0; i < legs.Count; i++)
+            {
+                Leg leg = legs[i];
+                if (distance <= leg.startDistance + leg.length || i == legs.Count - 1)
+                {
+                    dir = leg.dir;
+                    return leg.start + leg.dir * (distance - leg.startDistance);
+                }
+            }
+            dir = legs.Count > 0 ? legs[legs.Count - 1].dir : Vector2.up;
+            return endPoint;
+        }
+
+        bool InsideSpiral(Vector2 point)
+        {
+            foreach (var leg in legs)
+            {
+                Vector2 rel = point - leg.start;
+                float along = Vector2.Dot(rel, leg.dir);
+                if (along < -HalfWidth || along > leg.length + HalfWidth) continue;
+                float lateral = Vector2.Dot(rel, leg.left);
+                if (Mathf.Abs(lateral) <= HalfWidth) return true;
+            }
+            return false;
+        }
+
         // ---- Building ----------------------------------------------------
 
         void BuildCorridor()
         {
-            // Everything starts at the market wall's east face so the school
-            // walls never poke through the locker/cold room walls.
-            float startZ = CorridorStartZ;
-            float endZ = Length + .12f;
-            float span = endZ - startZ;
-            float centerZ = (startZ + endZ) * .5f;
-
-            // Floor sits 2 cm above the market slab so both never z-fight at
-            // the doorway; the character controller steps that tiny lip.
-            Box("Piso", new Vector3(0f, -.03f, centerZ), new Vector3(Width + .24f, .1f, span), materials.floorBase);
-            Box("Forro", new Vector3(0f, Height + .05f, centerZ), new Vector3(Width + .24f, .1f, span), materials.ceiling);
-            Box("Parede do fundo", new Vector3(0f, Height * .5f, Length + .12f), new Vector3(Width + .24f, Height, .24f), materials.wall);
-
-            for (int side = -1; side <= 1; side += 2)
-            {
-                float x = side * (HalfWidth + .06f);
-                Box("Azulejo inferior", new Vector3(x, WainscotHeight * .5f, centerZ),
-                    new Vector3(.12f, WainscotHeight, span), materials.wainscot);
-                Box("Parede superior", new Vector3(x, (Height + WainscotHeight) * .5f, centerZ),
-                    new Vector3(.12f, Height - WainscotHeight, span), materials.wall);
-                Box("Rodapé", new Vector3(side * (HalfWidth - .015f), .07f, centerZ),
-                    new Vector3(.03f, .14f, span), materials.baseboard, false);
-            }
-
+            BuildPath();
+            BuildShell();
+            BuildWalls();
+            BuildEndCap();
             BuildPortalWall();
             BuildFloorTiles();
             BuildDoors();
             BuildGreenDoor();
             BuildHooks();
             BuildLamps();
+        }
+
+        void BuildShell()
+        {
+            for (int i = 0; i < legs.Count; i++)
+            {
+                Leg leg = legs[i];
+                float back = i == 0 ? 0f : FloorHalf;
+                float forward = i == legs.Count - 1 ? .2f : FloorHalf;
+                float span = leg.length + back + forward;
+                Vector2 center = leg.start + leg.dir * ((forward - back) * .5f + leg.length * .5f);
+                float offset = i * .00012f;
+                LegBox("Piso", center, leg.dir, span, Width + .24f, -.03f + offset, .1f, materials.floorBase);
+                LegBox("Forro", center, leg.dir, span, Width + .24f, Height + .05f + offset, .1f, materials.ceiling);
+            }
+        }
+
+        void BuildWalls()
+        {
+            for (int i = 0; i < legs.Count; i++)
+            {
+                Leg leg = legs[i];
+                Vector2 prevLeft = i > 0 ? legs[i - 1].left : leg.left;
+                Vector2 nextLeft = i < legs.Count - 1 ? legs[i + 1].left : leg.left;
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    Vector2 a = leg.start + leg.left * (side * WallOffset);
+                    Vector2 b = leg.end + leg.left * (side * WallOffset);
+                    if (i > 0) a += prevLeft * (side * WallOffset);
+                    if (i < legs.Count - 1) b += nextLeft * (side * WallOffset);
+                    Vector2 center = (a + b) * .5f;
+                    float length = Vector2.Distance(a, b);
+                    LegBox("Azulejo inferior", center, leg.dir, length, WallThickness,
+                        WainscotHeight * .5f, WainscotHeight, materials.wainscot);
+                    LegBox("Parede superior", center, leg.dir, length, WallThickness,
+                        (Height + WainscotHeight) * .5f, Height - WainscotHeight, materials.wall);
+
+                    Vector2 inward = -leg.left * (side * (WallOffset - (HalfWidth - .015f)));
+                    LegBox("Rodapé", center + inward, leg.dir, length, .03f, .07f, .14f, materials.baseboard, false);
+                }
+            }
+        }
+
+        void BuildEndCap()
+        {
+            if (legs.Count == 0) return;
+            Leg last = legs[legs.Count - 1];
+            Vector2 center = endPoint + last.dir * (WallThickness * .5f);
+            float width = Width + WallThickness * 2f;
+            LegBox("Azulejo do fundo", center, last.left, width, WallThickness,
+                WainscotHeight * .5f, WainscotHeight, materials.wainscot);
+            LegBox("Parede do fundo", center, last.left, width, WallThickness,
+                (Height + WainscotHeight) * .5f, Height - WainscotHeight, materials.wall);
         }
 
         // Inner face of the staff doorway: the opening matches the 1.6 x 2.4 m
@@ -287,42 +383,51 @@ namespace Ermo
         {
             const float tileWidth = 1.6f;
             const float tileLength = 2f;
-            int rows = Mathf.CeilToInt((Length - CorridorStartZ) / tileLength);
-            for (int row = 0; row < rows; row++)
+            for (int i = 0; i < legs.Count; i++)
             {
-                float z0 = CorridorStartZ + row * tileLength;
-                float z1 = Mathf.Min(Length, z0 + tileLength);
-                float z = (z0 + z1) * .5f;
-                float depth = Mathf.Max(.1f, z1 - z0 - .02f);
-                for (int col = 0; col < 2; col++)
+                Leg leg = legs[i];
+                int rows = Mathf.CeilToInt(leg.length / tileLength);
+                for (int row = 0; row < rows; row++)
                 {
-                    float x = col == 0 ? -tileWidth * .5f : tileWidth * .5f;
-                    Material tile = (row + col) % 2 == 0 ? materials.tileA : materials.tileB;
-                    Box("Ladrilho", new Vector3(x, .021f, z), new Vector3(tileWidth - .02f, .002f, depth), tile, false);
+                    float z0 = row * tileLength;
+                    float z1 = Mathf.Min(leg.length, z0 + tileLength);
+                    float depth = z1 - z0 - .02f;
+                    if (depth < .05f) continue;
+                    float along = (z0 + z1) * .5f;
+                    for (int col = 0; col < 2; col++)
+                    {
+                        float lateral = col == 0 ? -tileWidth * .5f : tileWidth * .5f;
+                        Vector2 center = leg.start + leg.dir * along + leg.left * lateral;
+                        Material tile = (row + col) % 2 == 0 ? materials.tileA : materials.tileB;
+                        LegBox("Ladrilho", center, leg.dir, depth, tileWidth - .02f,
+                            .021f + i * .00004f, .002f, tile, false);
+                    }
                 }
             }
         }
 
         void BuildDoors()
         {
-            for (float z = 6.5f; z < Length - 2f; z += 8f)
+            for (int i = 0; i < legs.Count; i++)
             {
-                AddDoor(-1, z + 1.7f);
-                AddDoor(1, z);
+                Leg leg = legs[i];
+                if (leg.length < 7f) continue;
+                int side = i % 2 == 0 ? -1 : 1;
+                float along = leg.length * .5f;
+                AddDoor(side, leg, along);
             }
         }
 
-        void AddDoor(int side, float z)
+        void AddDoor(int side, Leg leg, float along)
         {
-            float face = side * HalfWidth;
-            Box("Marco da porta", new Vector3(face - side * .03f, 1.1f, z),
-                new Vector3(.04f, 2.2f, 1.12f), materials.doorFrame, false);
-            Box("Porta da sala", new Vector3(face - side * .08f, 1.05f, z),
-                new Vector3(.04f, 2.1f, .96f), materials.door, false);
-            Box("Vidro da porta", new Vector3(face - side * .108f, 1.62f, z),
-                new Vector3(.012f, .52f, .42f), materials.wainscot, false);
-            Box("Maçaneta", new Vector3(face - side * .115f, 1.04f, z + .32f),
-                new Vector3(.04f, .035f, .11f), materials.metal, false);
+            Vector2 framePos = leg.start + leg.dir * along + leg.left * (side * (HalfWidth - .03f));
+            LegBox("Marco da porta", framePos, leg.dir, 1.12f, .04f, 1.1f, 2.2f, materials.doorFrame, false);
+            Vector2 doorPos = leg.start + leg.dir * along + leg.left * (side * (HalfWidth - .08f));
+            LegBox("Porta da sala", doorPos, leg.dir, .96f, .04f, 1.05f, 2.1f, materials.door, false);
+            Vector2 glassPos = leg.start + leg.dir * along + leg.left * (side * (HalfWidth - .108f));
+            LegBox("Vidro da porta", glassPos, leg.dir, .42f, .012f, 1.62f, .52f, materials.wainscot, false);
+            Vector2 handlePos = leg.start + leg.dir * (along + .32f) + leg.left * (side * (HalfWidth - .115f));
+            LegBox("Maçaneta", handlePos, leg.dir, .11f, .04f, 1.04f, .035f, materials.metal, false);
         }
 
         void BuildHooks()
@@ -340,29 +445,41 @@ namespace Ermo
 
         void BuildLamps()
         {
-            for (float z = LampStart; z < Length - 1f; z += LampSpacing)
+            for (float distance = DarkStartDistance; distance < pathLength - 1.5f; distance += LampSpacing)
             {
-                var panel = Box("Luminária", new Vector3(0f, Height - .03f, z),
-                    new Vector3(.36f, .05f, 1.25f), materials.panel, false);
+                Vector2 point = SamplePath(distance, out Vector2 dir);
+                bool alongZ = Mathf.Abs(dir.y) > .5f;
+                Vector3 panelSize = alongZ ? new Vector3(.36f, .05f, 1.25f) : new Vector3(1.25f, .05f, .36f);
+                var panel = Box("Luminária", new Vector3(point.x, Height - .03f, point.y),
+                    panelSize, materials.panel, false);
                 var lampObject = new GameObject("Luz da luminária");
                 lampObject.transform.SetParent(transform, false);
-                lampObject.transform.localPosition = new Vector3(0f, Height - .25f, z);
+                lampObject.transform.localPosition = new Vector3(point.x, Height - .25f, point.y);
                 var light = lampObject.AddComponent<Light>();
                 light.type = LightType.Point;
                 light.color = new Color(.83f, .95f, .82f);
-                light.intensity = 6f;
-                light.range = 9.5f;
+                // Extremely weak pools: the corridor stays mostly dark.
+                light.intensity = .22f;
+                light.range = 4.2f;
                 light.shadows = LightShadows.None;
                 var lamp = new Lamp
                 {
                     light = light,
                     panel = panel.GetComponent<Renderer>(),
                     intensity = light.intensity,
-                    glow = new Color(.86f, 1.04f, .84f)
+                    glow = new Color(.035f, .045f, .04f)
                 };
                 lamps.Add(lamp);
                 ApplyLamp(lamp, 1f);
             }
+        }
+
+        GameObject LegBox(string name, Vector2 center, Vector2 dir, float length, float width,
+            float yCenter, float height, Material material, bool solid = true)
+        {
+            bool alongZ = Mathf.Abs(dir.y) > .5f;
+            Vector3 size = alongZ ? new Vector3(width, height, length) : new Vector3(length, height, width);
+            return Box(name, new Vector3(center.x, yCenter, center.y), size, material, solid);
         }
 
         GameObject Box(string name, Vector3 position, Vector3 size, Material material, bool solid = true)
@@ -400,7 +517,7 @@ namespace Ermo
                 door = Paint(template, new Color(.13f, .40f, .24f), .35f),
                 doorFrame = Paint(template, new Color(.72f, .71f, .63f), .20f),
                 metal = Paint(template, new Color(.65f, .68f, .69f), .65f),
-                panel = Paint(template, new Color(.92f, .96f, .90f), .10f, new Color(.86f, 1.04f, .84f))
+                panel = Paint(template, new Color(.92f, .96f, .90f), .10f, new Color(.04f, .05f, .045f))
             };
         }
 
@@ -412,6 +529,7 @@ namespace Ermo
             material.SetColor("_Color", color);
             material.SetFloat("_Smoothness", smoothness);
             material.SetFloat("_Glossiness", smoothness);
+            material.enableInstancing = true;
             if (emission.maxColorComponent > 0f)
             {
                 material.EnableKeyword("_EMISSION");

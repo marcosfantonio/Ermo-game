@@ -22,9 +22,17 @@ namespace Ermo
         CyberShotProfile runtimeProfile;
         FirstPersonWalker walker;
         bool ownsPlayer;
+        static bool lyingArrival;
 
         public WorldSettings Settings => runtimeSettings != null ? runtimeSettings : settings;
         public PhaseDestination NextPhase => nextPhase;
+
+        // Called by the Atacarejo corridor: the next scene starts with the
+        // player lying on the school corridor floor.
+        public static void RequestLyingArrival() => lyingArrival = true;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() => lyingArrival = false;
 
         void Start()
         {
@@ -40,6 +48,11 @@ namespace Ermo
             PauseMenu.Attach(walker.gameObject, walker, "E S C O L A");
             world.Begin(walker, Settings, arrival, arrivalYaw,
                         nextPhase != null && nextPhase.IsValid ? nextPhase : new PhaseDestination());
+            if (lyingArrival)
+            {
+                lyingArrival = false;
+                walker.BeginLyingWake();
+            }
         }
 
         // Same rig as the meadow's ErmoBootstrap: walker, hands-free camera

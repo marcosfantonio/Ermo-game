@@ -24,13 +24,25 @@ namespace Ermo
             public Flicker mode;
             public AudioSource buzz;
             public float seed;
+            public bool far;
         }
+
+        // Beyond this distance the fixture stays steady at full output: no
+        // flicker, no emission rebuilds, no buzz updates. With the 4-sector
+        // view radius there are thousands of lamps, and only the ones close
+        // enough to see the flicker need to be animated.
+        const float FlickerDistance = 48f;
+        const float FlickerDistanceSqr = FlickerDistance * FlickerDistance;
 
         static readonly List<Entry> entries = new List<Entry>();
         static MaterialPropertyBlock block;
 
+        // While the player is inside the school corridor the whole market goes
+        // dark so no store light bleeds through the non-shadowing walls.
+        public static bool Suspended { get; set; }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() => entries.Clear();
+        static void ResetStatics() { entries.Clear(); Suspended = false; }
 
         public static void Register(Light light, float baseline) =>
             Register(light, baseline, null, Color.black, Flicker.Gentle);
@@ -50,13 +62,41 @@ namespace Ermo
 
         public static void Clear() => entries.Clear();
 
-        public static void Tick(float time, float volume)
+        public static void Tick(float time, float volume, Vector3 viewer)
         {
             if (block == null) block = new MaterialPropertyBlock();
             for (int i = entries.Count - 1; i >= 0; i--)
             {
                 var entry = entries[i];
                 if (entry.light == null) { entries.RemoveAt(i); continue; }
+                if (Suspended)
+                {
+                    entry.light.intensity = 0f;
+                    entry.light.enabled = false;
+                    if (entry.buzz != null) entry.buzz.volume = 0f;
+                    entry.far = false;
+                    entries[i] = entry;
+                    continue;
+                }
+                bool far = (entry.light.transform.position - viewer).sqrMagnitude > FlickerDistanceSqr;
+                if (far)
+                {
+                    if (!entry.far)
+                    {
+                        entry.far = true;
+                        entry.light.intensity = entry.baseline;
+                        entry.light.enabled = entry.baseline > .02f;
+                        if (entry.mode != Flicker.Gentle && entry.tube != null)
+                        {
+                            entry.tube.GetPropertyBlock(block);
+                            block.SetColor("_EmissionColor", entry.glow);
+                            entry.tube.SetPropertyBlock(block);
+                        }
+                        if (entry.buzz != null) entry.buzz.volume = 0f;
+                    }
+                    continue;
+                }
+                entry.far = false;
                 float level = Level(entry.mode, time, entry.seed);
                 entry.light.intensity = entry.baseline * level;
                 entry.light.enabled = level > .02f;

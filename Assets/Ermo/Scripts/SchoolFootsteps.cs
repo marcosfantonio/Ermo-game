@@ -63,7 +63,7 @@ namespace Ermo
                 return;
             }
 
-            bool moving = walker.enabled && walker.Grounded && distance > .001f;
+            bool moving = walker.enabled && walker.Grounded && StepCadence.IsMoving(distance,Time.deltaTime);
             concreteSteps.Tick(moving, walker.IsRunning,
                 ConcreteStepLoop.Gain(settings, walker.IsRunning), 1f);
             if (cadence.Advance(distance, walker.Grounded, false, walker.IsRunning)) StepsPlayed++;

@@ -3,10 +3,10 @@ using UnityEngine;
 
 namespace Ermo
 {
-    // Turns one chunk plan (SchoolLayout) into objects, one piece per step so
-    // the corridor is walkable almost at once. Every tile gets its own weak
-    // fluorescent; rooms get one too, and the bells are just markers that the
-    // world rings.
+    // Turns one chunk plan (SchoolLayout) into objects. The shell (corridor
+    // tiles and room boxes) is built for the whole render radius; lamps,
+    // lights, furniture and bells are details built only near the player, so
+    // far chunks stay cheap and still carry the emissive ceiling panels.
     public sealed class SchoolBuilder
     {
         static readonly Color LampColor = new Color(.84f, .95f, .78f);
@@ -17,6 +17,10 @@ namespace Ermo
         readonly SchoolLayout layout;
         readonly SchoolKit kit;
         readonly string seed;
+        readonly List<GameObject> tiles = new List<GameObject>();
+        readonly List<SchoolLayout.Item> tileItems = new List<SchoolLayout.Item>();
+        readonly List<GameObject> rooms = new List<GameObject>();
+        readonly List<SchoolLayout.Room> roomSpecs = new List<SchoolLayout.Room>();
 
         public SchoolBuilder(Transform root, SchoolLayout layout, SchoolKit kit, string seed)
         {
@@ -26,28 +30,42 @@ namespace Ermo
             this.seed = seed;
         }
 
-        public IEnumerable<int> BuildSteps()
+        public IEnumerable<int> BuildShellSteps()
         {
             root.gameObject.SetActive(true);
             yield return 1;
             foreach (var item in layout.Items)
             {
-                Spawn(item);
+                SpawnShell(item);
                 yield return 1;
             }
             foreach (var room in layout.Rooms)
             {
-                SpawnRoom(room);
-                yield return 1;
-            }
-            foreach (var bell in layout.Bells)
-            {
-                SpawnBell(bell);
+                SpawnRoomShell(room);
                 yield return 1;
             }
         }
 
-        void Spawn(SchoolLayout.Item item)
+        public IEnumerable<int> BuildDetailSteps(List<GameObject> detailObjects)
+        {
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                AddLamp(tiles[i], tileItems[i], detailObjects);
+                yield return 1;
+            }
+            for (int i = 0; i < rooms.Count; i++)
+            {
+                AddRoomDetails(rooms[i], roomSpecs[i], detailObjects);
+                yield return 1;
+            }
+            foreach (var bell in layout.Bells)
+            {
+                SpawnBell(bell, detailObjects);
+                yield return 1;
+            }
+        }
+
+        void SpawnShell(SchoolLayout.Item item)
         {
             var prefab = kit != null ? kit.Prefab(item.Kind, item.Style, item.Door) : null;
             if (prefab == null) return;
@@ -58,10 +76,11 @@ namespace Ermo
             go.transform.localPosition = item.World - layout.Origin;
             go.transform.localRotation = Quaternion.Euler(0f, item.Yaw, 0f);
             go.transform.localScale = Vector3.one;
-            AddLamp(go, item);
+            tiles.Add(go);
+            tileItems.Add(item);
         }
 
-        void SpawnRoom(SchoolLayout.Room room)
+        void SpawnRoomShell(SchoolLayout.Room room)
         {
             var prefab = kit != null ? kit.Sala(room.Large) : null;
             if (prefab == null) return;
@@ -74,7 +93,12 @@ namespace Ermo
             go.transform.localRotation = Quaternion.Euler(0f, room.Yaw, 0f);
             go.transform.localScale = Vector3.one;
             AddCeiling(go, room.Large);
+            rooms.Add(go);
+            roomSpecs.Add(room);
+        }
 
+        void AddRoomDetails(GameObject go, SchoolLayout.Room room, List<GameObject> detailObjects)
+        {
             var holder = new GameObject("Fluorescente");
             holder.transform.SetParent(go.transform, false);
             holder.transform.localPosition = new Vector3(4f, 2.55f, room.Large ? -2f : 0f);
@@ -87,14 +111,24 @@ namespace Ermo
             light.renderMode = LightRenderMode.ForcePixel;
             var hash = WorldHash.Of(seed + ":luz:sala:" + room.World.x + ":" + room.World.z);
             holder.AddComponent<SchoolLamp>().Begin(light, hash);
+            detailObjects.Add(holder);
 
             if (room.Special)
             {
                 var special = go.AddComponent<SchoolSpecialRoom>();
                 special.Initialize(room.Visit, seed);
+                AddIfPresent(go.transform, "Riscos de giz", detailObjects);
+                AddIfPresent(go.transform, "Bagunça", detailObjects);
+                AddIfPresent(go.transform, "Luz de emergência", detailObjects);
             }
             SchoolFurniture.Populate(go.transform, room.Large, room.World, layout.Ring, kit, seed,
-                                     room.Special ? room.Visit : 0);
+                                     room.Special ? room.Visit : 0, detailObjects);
+        }
+
+        static void AddIfPresent(Transform parent, string name, List<GameObject> detailObjects)
+        {
+            var child = parent.Find(name);
+            if (child != null) detailObjects.Add(child.gameObject);
         }
 
         // Os prefabs de sala têm piso e quatro paredes, mas nenhum collider de
@@ -110,7 +144,7 @@ namespace Ermo
             box.size = new Vector3(8f, .1f, large ? 8f : 4f);
         }
 
-        void SpawnBell(SchoolLayout.Bell bell)
+        void SpawnBell(SchoolLayout.Bell bell, List<GameObject> detailObjects)
         {
             if (kit == null || kit.sino == null) return;
             var go = Object.Instantiate(kit.sino, root);
@@ -119,9 +153,10 @@ namespace Ermo
             go.transform.localRotation = Quaternion.Euler(0f, bell.Yaw, 0f);
             go.transform.localScale = Vector3.one;
             go.AddComponent<SchoolBell>();
+            detailObjects.Add(go);
         }
 
-        void AddLamp(GameObject tile, SchoolLayout.Item item)
+        void AddLamp(GameObject tile, SchoolLayout.Item item, List<GameObject> detailObjects)
         {
             var holder = new GameObject("Fluorescente");
             holder.transform.SetParent(tile.transform, false);
@@ -135,6 +170,7 @@ namespace Ermo
             light.renderMode = LightRenderMode.ForcePixel;
             var hash = WorldHash.Of(seed + ":luz:" + item.World.x + ":" + item.World.z);
             holder.AddComponent<SchoolLamp>().Begin(light, hash);
+            detailObjects.Add(holder);
 
             // O batente é um túnel de 0,75 m: a luz do forro fica acima da
             // face inferior e não ilumina o fundo do vão. Uma luz fraca logo
@@ -151,6 +187,7 @@ namespace Ermo
             doorLight.shadows = LightShadows.None;
             doorLight.renderMode = item.Special ? LightRenderMode.ForcePixel : LightRenderMode.ForceVertex;
             if (item.Special) fill.AddComponent<SchoolDoorGlow>().Begin(doorLight);
+            detailObjects.Add(fill);
         }
     }
 }

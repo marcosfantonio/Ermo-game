@@ -16,11 +16,12 @@ namespace Ermo
         private WorldSettings settings;
         private AudioSource events, bed, waterWalk;
         private AudioClip entry, exit, underwater, waterStep, waterJump, ladderStep;
-        private float wetRemaining, walkTimer;
+        private float wetRemaining, walkTimer, captureTimer;
         private bool submerged, paused, ownsWaterStep;
         private readonly List<FilterState> filters = new List<FilterState>();
         private sealed class FilterState
         {
+            public AudioSource source;
             public AudioLowPassFilter filter;
             public float cutoff;
             public bool enabled, owned;
@@ -158,6 +159,16 @@ namespace Ermo
                 else waterWalk.volume = Mathf.MoveTowards(waterWalk.volume,Volume*.62f,dt*2.4f);
             }
             if (!submerged && immersion <= 0 && bed.volume < .001f && bed.isPlaying) bed.Stop();
+            if (immersion > .01f)
+            {
+                captureTimer -= dt;
+                if (captureTimer <= 0f || filters.Count == 0)
+                {
+                    captureTimer = .15f;
+                    CaptureNewFilters();
+                }
+            }
+            else captureTimer = 0f;
             MuffleCutoff = Mathf.Lerp(22000,650,Mathf.SmoothStep(0,1,immersion));
             foreach (var state in filters)
             {
@@ -170,13 +181,27 @@ namespace Ermo
         private void CaptureFilters()
         {
             RestoreFilters();
+            CaptureNewFilters();
+        }
+
+        // Sources created after Enter (streamed sectors, delayed emitters)
+        // must keep being muffled while the listener stays submerged.
+        private void CaptureNewFilters()
+        {
+            for (int i = filters.Count - 1; i >= 0; i--)
+                if (filters[i].filter == null || filters[i].source == null) filters.RemoveAt(i);
             foreach (var source in FindObjectsByType<AudioSource>(FindObjectsSortMode.None))
             {
-                if (source == events || source == bed) continue;
+                if (source == events || source == bed || source == waterWalk) continue;
+                bool known = false;
+                foreach (var state in filters)
+                    if (state.source == source) { known = true; break; }
+                if (known) continue;
                 var filter = source.GetComponent<AudioLowPassFilter>();
                 bool owned = filter == null;
                 if (owned) filter = source.gameObject.AddComponent<AudioLowPassFilter>();
-                filters.Add(new FilterState { filter = filter, cutoff = owned ? 22000 : filter.cutoffFrequency,
+                filters.Add(new FilterState { source = source, filter = filter,
+                    cutoff = owned ? 22000 : filter.cutoffFrequency,
                     enabled = !owned && filter.enabled, owned = owned });
             }
         }

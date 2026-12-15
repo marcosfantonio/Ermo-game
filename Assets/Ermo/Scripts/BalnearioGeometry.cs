@@ -12,10 +12,11 @@ namespace Ermo
         private readonly List<Object> owned;
         private readonly List<Object> materialResources;
         private readonly Dictionary<string,Material> sharedMaterials;
-        private readonly Material paving, tile, coping, stone, grass, wood, thatch, white, metal, leaf, shrub, arbusto, orange, blue, yellow, red, water;
+        private readonly Material paving, tile, coping, stone, grass, wood, thatch, white, metal, leaf, shrub, arbusto, orange, blue, yellow, red, water, specialWater;
         private readonly System.Random random;
         private readonly AudioClip cascadeClip;
         private readonly GameObject poolLadderModel;
+        private readonly GameObject chairModel;
         private readonly GameObject coqueiroModel;
         private readonly GameObject arbustoModel;
         private readonly GameObject quiosqueModel;
@@ -24,6 +25,7 @@ namespace Ermo
         // where the tower should darken it is the quiet wrongness that marks it.
         private readonly List<Transform> shadowless = new List<Transform>();
         private const float RadioMinDistance = 20f;
+        private const float ChairScale = 1.25f;
         private const float PoolLadderScale = .22f;
         // Push the visual ladder toward the coping so its treads hug the wall.
         private const float PoolLadderWallOffset = -.22f;
@@ -37,6 +39,7 @@ namespace Ermo
             root = parent; layout = plan; owned = resources; random = new System.Random(plan.seed);
             cascadeClip = cascade;
             poolLadderModel = Resources.Load<GameObject>("Ermo/escada_piscina");
+            chairModel = Resources.Load<GameObject>("Ermo/cadeira_plastico");
             coqueiroModel = Resources.Load<GameObject>("Ermo/coqueiro");
             arbustoModel = Resources.Load<GameObject>("Ermo/Arbusto/arbusto");
             quiosqueModel = Resources.Load<GameObject>("Ermo/Quiosque/quiosque");
@@ -67,12 +70,23 @@ namespace Ermo
                 water = new Material(Resources.Load<Shader>("Ermo/Water/PoolWater")) { name = "Clear chlorinated pool water" };
                 materialResources.Add(water); sharedMaterials.Add("Pool water",water);
             }
+            if (!sharedMaterials.TryGetValue("Special slide pool water",out specialWater))
+            {
+                specialWater = new Material(water) { name = "Fanta orange special slide pool water" };
+                specialWater.SetColor("_BaseColor",new Color(1f,.58f,.03f,1f));
+                specialWater.SetColor("_DepthColor",new Color(.78f,.32f,0f,1f));
+                specialWater.SetColor("_EmissionColor",new Color(1f,.55f,.03f,1f));
+                specialWater.SetFloat("_Emission",1.3f);
+                specialWater.SetFloat("_Opacity",.78f);
+                materialResources.Add(specialWater); sharedMaterials.Add("Special slide pool water",specialWater);
+            }
         }
         private float Range(float a, float b) => Mathf.Lerp(a,b,(float)random.NextDouble());
         private Material Material(string name, Color color, string texture = null)
         {
             if (sharedMaterials.TryGetValue(name,out var existing)) return existing;
             var material = new Material(Resources.Load<Shader>("Ermo/BalnearioSurface")) { name = name };
+            material.enableInstancing = true;
             material.SetColor("_BaseColor",color); materialResources.Add(material); sharedMaterials.Add(name,material);
             if (texture != null) material.SetTexture("_MainTex",Texture(texture));
             return material;
@@ -81,6 +95,7 @@ namespace Ermo
         {
             if (sharedMaterials.TryGetValue(name,out var existing)) return existing;
             var material = new Material(Resources.Load<Shader>("Ermo/BalnearioSurface")) { name = name };
+            material.enableInstancing = true;
             material.SetColor("_BaseColor",Color.white);
             if (doubleSided) material.SetFloat("_Cull",0);
             var texture = Resources.Load<Texture2D>(texturePath);
@@ -323,7 +338,8 @@ namespace Ermo
             MeshObject("Mosaic basin / walkable shallow floor",root,floorV,floorT,tile,true);
             var waterV = new List<Vector3>();
             foreach (Vector3 p in floorV) waterV.Add(new Vector3(p.x,pool.Surface,p.z));
-            MeshObject("Bounded swimming pool water",root,waterV,floorT,water);
+            bool specialPool = layout.slideSpecial && layout.slidePool >= 0 && pool == layout.pools[layout.slidePool];
+            MeshObject("Bounded swimming pool water",root,waterV,floorT,specialPool ? specialWater : water);
             var wallV = new List<Vector3>(); var wallT = new List<int>();
             var rimV = new List<Vector3>(); var rimT = new List<int>();
             for (int i = 0; i < pool.outline.Count; i++)
@@ -433,8 +449,17 @@ namespace Ermo
             Box("Local stone terrace",root,new Vector3(-28,1.81f,-60),new Vector3(24,3.18f,16),stone);
             Box("Terrace sandstone paving",root,new Vector3(-28,3.41f,-60),new Vector3(24,.02f,16),paving);
             var v = new List<Vector3>(); var t = new List<int>();
-            Quad(v,t,new Vector3(-16,3.42f,-62),new Vector3(-16,3.42f,-58),new Vector3(8,.22f,-58),new Vector3(8,.22f,-62));
+            Vector3 rampTopA = new Vector3(-16,3.42f,-62), rampTopB = new Vector3(-16,3.42f,-58);
+            Vector3 rampBottomA = new Vector3(8,.22f,-62), rampBottomB = new Vector3(8,.22f,-58);
+            Quad(v,t,rampTopA,rampTopB,rampBottomB,rampBottomA);
             MeshObject("Local garden access ramp",root,v,t,paving,true);
+            var sideV = new List<Vector3>(); var sideT = new List<int>();
+            // Close the wedge under the ramp with stone retaining walls on both sides.
+            sideV.Add(new Vector3(-16,3.42f,-62)); sideV.Add(new Vector3(8,.22f,-62)); sideV.Add(new Vector3(-16,.22f,-62));
+            sideT.AddRange(new[] { 0,1,2 });
+            sideV.Add(new Vector3(-16,3.42f,-58)); sideV.Add(new Vector3(-16,.22f,-58)); sideV.Add(new Vector3(8,.22f,-58));
+            sideT.AddRange(new[] { 3,4,5 });
+            MeshObject("Local garden ramp retaining walls",root,sideV,sideT,stone,true);
             Fence(new Vector3(-16,3.42f,-62),new Vector3(8,.22f,-62));
             Fence(new Vector3(-16,3.42f,-58),new Vector3(8,.22f,-58));
             Fence(new Vector3(-40,3.42f,-68),new Vector3(-16,3.42f,-68));
@@ -452,12 +477,34 @@ namespace Ermo
                 var seat = new GameObject("White plastic chair").transform; seat.SetParent(group,false);
                 seat.localPosition = new Vector3(Mathf.Sin(a)*1.05f,0,Mathf.Cos(a)*1.05f);
                 seat.localRotation = Quaternion.Euler(0,i*90+180,0);
-                Box("Seat",seat,new Vector3(0,.45f,0),new Vector3(.47f,.07f,.46f),white);
-                for (int slat = -1; slat <= 1; slat++)
-                    Box("Open plastic back slat",seat,new Vector3(slat*.16f,.74f,-.2f),new Vector3(.055f,.54f,.055f),white,false);
-                Box("Chair back rim",seat,new Vector3(0,1,-.2f),new Vector3(.47f,.055f,.06f),white,false);
-                foreach (float x in new[] { -.19f,.19f }) foreach (float z in new[] { -.17f,.17f })
-                    Pole("Chair leg",seat,new Vector3(x,0,z),new Vector3(x,.44f,z),.025f,white);
+                if (chairModel != null)
+                {
+                    var model = Object.Instantiate(chairModel,seat,false);
+                    model.name = "Authored white plastic chair";
+                    model.transform.localPosition = Vector3.zero;
+                    // Keep the FBX importer's root rotation: the single-mesh chair
+                    // stores Blender's Z-up orientation there. Overriding it lays
+                    // the chairs over.
+                    model.transform.localScale *= ChairScale;
+                    foreach (var renderer in model.GetComponentsInChildren<MeshRenderer>(true))
+                    {
+                        renderer.sharedMaterial = white;
+                        renderer.shadowCastingMode = ShadowCastingMode.On;
+                        renderer.receiveShadows = true;
+                    }
+                    var collider = seat.gameObject.AddComponent<BoxCollider>();
+                    collider.center = new Vector3(0,.45f*ChairScale,0); collider.size = new Vector3(.47f,.07f,.46f)*ChairScale;
+                }
+                else
+                {
+                    Box("Seat",seat,new Vector3(0,.45f,0),new Vector3(.47f,.07f,.46f),white);
+                    for (int slat = -1; slat <= 1; slat++)
+                        Box("Open plastic back slat",seat,new Vector3(slat*.16f,.74f,-.2f),new Vector3(.055f,.54f,.055f),white,false);
+                    Box("Chair back rim",seat,new Vector3(0,1,-.2f),new Vector3(.47f,.055f,.06f),white,false);
+                    foreach (float x in new[] { -.19f,.19f }) foreach (float z in new[] { -.17f,.17f })
+                        Pole("Chair leg",seat,new Vector3(x,0,z),new Vector3(x,.44f,z),.025f,white);
+                }
+                seat.gameObject.AddComponent<BalnearioSeat>().Initialize(chairModel != null ? 1.32f : 1.22f);
             }
             // Separate hash: radios do not perturb the existing furniture/layout RNG.
             int hash = unchecked(layout.seed*397 ^ Mathf.RoundToInt(group.localPosition.x*31) ^ Mathf.RoundToInt(group.localPosition.z*131));
@@ -485,6 +532,10 @@ namespace Ermo
         private void Lounger(Transform group, Vector3 p)
         {
             Box("Sun lounger seat",group,p+new Vector3(0,.35f,.25f),new Vector3(.64f,.09f,1.25f),white);
+            var anchor = new GameObject("Sun lounger seat anchor").transform;
+            anchor.SetParent(group,false);
+            anchor.localPosition = p+new Vector3(0,0,.15f);
+            anchor.gameObject.AddComponent<BalnearioSeat>().Initialize(1.02f);
             var back = Box("Reclining back",group,p+new Vector3(0,.59f,-.65f),new Vector3(.64f,.09f,.85f),white);
             back.transform.localRotation = Quaternion.Euler(32,0,0);
             foreach (float x in new[] { -.26f,.26f }) foreach (float z in new[] { -.6f,.7f })
@@ -608,6 +659,7 @@ namespace Ermo
         private Material KioskWallMaterial(Color color)
         {
             var material = new Material(Resources.Load<Shader>("Ermo/BalnearioSurface")) { name = "Quiosque / parede" };
+            material.enableInstancing = true;
             material.SetColor("_BaseColor",color);
             var texture = Resources.Load<Texture2D>("Ermo/Quiosque/parede");
             if (texture != null)
@@ -668,13 +720,272 @@ namespace Ermo
                 t.AddRange(new[] { index,index-1,index-34,index,index-34,index-33 });
             }
             MeshObject("Rounded blue mushroom cap",group,v,t,blue);
-            // Thin separated streams leave the scenery visible through the water curtain.
-            for (int i = 0; i < 32; i++)
+            MushroomWater(group,pool,radius);
+        }
+        private void MushroomWater(Transform parent, BalnearioLayout.Pool pool, float radius)
+        {
+            const float rimY = 1.84f, gravity = 9.81f;
+            float surfaceY = pool.Surface-pool.Floor;
+            MushroomCurtain(parent,radius,rimY,surfaceY);
+            float fall = Mathf.Max(.2f,rimY-surfaceY);
+            float fallTime = (-.95f+Mathf.Sqrt(.95f*.95f+2f*gravity*fall))/gravity;
+
+            // Dense falling threads shed around the mushroom rim. Stretched drops
+            // carry the motion while the film mesh supplies the continuous body.
+            var dropsObject = new GameObject("Mushroom falling water droplets");
+            dropsObject.layer = 4;
+            dropsObject.transform.SetParent(parent,false);
+            dropsObject.transform.localPosition = new Vector3(0,rimY,0);
+            dropsObject.transform.localRotation = Quaternion.Euler(90f,0f,0f);
+            var drops = dropsObject.AddComponent<ParticleSystem>();
+            drops.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
+            var dropsMain = drops.main;
+            dropsMain.loop = true; dropsMain.playOnAwake = true;
+            dropsMain.startLifetime = new ParticleSystem.MinMaxCurve(fallTime*.86f,fallTime*1.04f);
+            dropsMain.startSpeed = new ParticleSystem.MinMaxCurve(.55f,1.45f);
+            dropsMain.startSize = new ParticleSystem.MinMaxCurve(.011f,.034f);
+            dropsMain.gravityModifier = 1f;
+            dropsMain.maxParticles = 640;
+            dropsMain.simulationSpace = ParticleSystemSimulationSpace.Local;
+            dropsMain.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(.58f,.83f,.96f,.42f),new Color(.94f,.99f,1f,.8f));
+            var dropsEmission = drops.emission;
+            dropsEmission.enabled = true;
+            dropsEmission.rateOverTime = 720f+radius*180f;
+            var dropsShape = drops.shape;
+            dropsShape.enabled = true;
+            dropsShape.shapeType = ParticleSystemShapeType.Cone;
+            dropsShape.angle = 9f;
+            dropsShape.radius = radius*.97f;
+            dropsShape.radiusThickness = .05f;
+            dropsShape.length = .01f;
+            var dropsNoise = drops.noise;
+            dropsNoise.enabled = true;
+            dropsNoise.strength = .035f;
+            dropsNoise.frequency = .65f;
+            dropsNoise.scrollSpeed = .25f;
+            dropsNoise.quality = ParticleSystemNoiseQuality.Low;
+            FadeShowerParticle(drops,.05f);
+            var dropsSize = drops.sizeOverLifetime;
+            dropsSize.enabled = true;
+            dropsSize.size = new ParticleSystem.MinMaxCurve(1f,new AnimationCurve(
+                new Keyframe(0f,.5f),new Keyframe(.14f,1f),new Keyframe(.72f,.92f),new Keyframe(1f,.58f)));
+            var dropsRenderer = dropsObject.GetComponent<ParticleSystemRenderer>();
+            dropsRenderer.renderMode = ParticleSystemRenderMode.Stretch;
+            dropsRenderer.sharedMaterial = ShowerParticleMaterial();
+            dropsRenderer.lengthScale = 3.2f;
+            dropsRenderer.velocityScale = .22f;
+            dropsRenderer.cameraVelocityScale = 0f;
+            dropsRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            dropsRenderer.receiveShadows = false;
+            drops.Play(true);
+
+            // Fine mist hanging around the impact ring and lower curtain.
+            var mistObject = new GameObject("Mushroom water mist");
+            mistObject.layer = 4;
+            mistObject.transform.SetParent(parent,false);
+            mistObject.transform.localPosition = new Vector3(0,surfaceY+.02f,0);
+            mistObject.transform.localRotation = Quaternion.Euler(-90f,0f,0f);
+            var mist = mistObject.AddComponent<ParticleSystem>();
+            mist.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
+            var mistMain = mist.main;
+            mistMain.loop = true; mistMain.playOnAwake = true;
+            mistMain.startLifetime = new ParticleSystem.MinMaxCurve(.65f,1.25f);
+            mistMain.startSpeed = new ParticleSystem.MinMaxCurve(.12f,.42f);
+            mistMain.startSize = new ParticleSystem.MinMaxCurve(.18f,.52f);
+            mistMain.startRotation = new ParticleSystem.MinMaxCurve(0f,Mathf.PI*2f);
+            mistMain.gravityModifier = .04f;
+            mistMain.maxParticles = 90;
+            mistMain.simulationSpace = ParticleSystemSimulationSpace.Local;
+            mistMain.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(.78f,.92f,.98f,.05f),new Color(.97f,1f,1f,.14f));
+            var mistEmission = mist.emission;
+            mistEmission.enabled = true;
+            mistEmission.rateOverTime = 18f+radius*10f;
+            var mistShape = mist.shape;
+            mistShape.enabled = true;
+            mistShape.shapeType = ParticleSystemShapeType.Cone;
+            mistShape.angle = 58f;
+            mistShape.radius = radius*1.03f;
+            mistShape.radiusThickness = .12f;
+            mistShape.length = .01f;
+            var mistNoise = mist.noise;
+            mistNoise.enabled = true;
+            mistNoise.strength = .12f;
+            mistNoise.frequency = .4f;
+            mistNoise.scrollSpeed = .18f;
+            mistNoise.quality = ParticleSystemNoiseQuality.Low;
+            FadeShowerMist(mist);
+            var mistRenderer = mistObject.GetComponent<ParticleSystemRenderer>();
+            mistRenderer.renderMode = ParticleSystemRenderMode.Billboard;
+            mistRenderer.sharedMaterial = ShowerParticleMaterial();
+            mistRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            mistRenderer.receiveShadows = false;
+            mist.Play(true);
+
+            // Impact spray thrown up where the curtain meets the pool surface.
+            var sprayObject = new GameObject("Mushroom water impact spray");
+            sprayObject.layer = 4;
+            sprayObject.transform.SetParent(parent,false);
+            sprayObject.transform.localPosition = new Vector3(0,surfaceY+.015f,0);
+            sprayObject.transform.localRotation = Quaternion.Euler(-90f,0f,0f);
+            var spray = sprayObject.AddComponent<ParticleSystem>();
+            spray.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
+            var sprayMain = spray.main;
+            sprayMain.loop = true; sprayMain.playOnAwake = true;
+            sprayMain.startLifetime = new ParticleSystem.MinMaxCurve(.2f,.5f);
+            sprayMain.startSpeed = new ParticleSystem.MinMaxCurve(.55f,1.9f);
+            sprayMain.startSize = new ParticleSystem.MinMaxCurve(.01f,.045f);
+            sprayMain.startRotation = new ParticleSystem.MinMaxCurve(0f,Mathf.PI*2f);
+            sprayMain.gravityModifier = 1.25f;
+            sprayMain.maxParticles = 160;
+            sprayMain.simulationSpace = ParticleSystemSimulationSpace.Local;
+            sprayMain.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(.68f,.88f,.98f,.34f),new Color(.98f,1f,1f,.72f));
+            var sprayEmission = spray.emission;
+            sprayEmission.enabled = true;
+            sprayEmission.rateOverTime = 110f+radius*28f;
+            var sprayShape = spray.shape;
+            sprayShape.enabled = true;
+            sprayShape.shapeType = ParticleSystemShapeType.Cone;
+            sprayShape.angle = 52f;
+            sprayShape.radius = radius*1.03f;
+            sprayShape.radiusThickness = .08f;
+            sprayShape.length = .01f;
+            FadeShowerParticle(spray,.04f);
+            var sprayRenderer = sprayObject.GetComponent<ParticleSystemRenderer>();
+            sprayRenderer.renderMode = ParticleSystemRenderMode.Billboard;
+            sprayRenderer.sharedMaterial = ShowerParticleMaterial();
+            sprayRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            sprayRenderer.receiveShadows = false;
+            spray.Play(true);
+        }
+        private void MushroomCurtain(Transform parent, float radius, float rimY, float surfaceY)
+        {
+            if (!sharedMaterials.TryGetValue("Shower falling water curtain",out var film))
             {
-                float a = i*Mathf.PI*2/32;
-                Vector3 top = new Vector3(Mathf.Sin(a)*radius,1.85f,Mathf.Cos(a)*radius);
-                Pole("Falling water stream",group,top,new Vector3(top.x*1.12f,.55f,top.z*1.12f),.013f,water);
+                var shader = Resources.Load<Shader>("Ermo/Water/ShowerWater");
+                if (shader == null) shader = Shader.Find("Ermo/Shower Water");
+                if (shader == null) return;
+                film = new Material(shader) { name = "Shower falling water curtain" };
+                film.SetColor("_BaseColor",new Color(.10f,.52f,.72f,1f));
+                film.SetColor("_FoamColor",new Color(.92f,.98f,1f,1f));
+                film.SetFloat("_Opacity",.22f);
+                film.SetFloat("_FlowSpeed",2.4f);
+                materialResources.Add(film); sharedMaterials.Add("Shower falling water curtain",film);
             }
+            int streams = Mathf.RoundToInt(26f+radius*14f);
+            float bottomY = surfaceY+.01f;
+            float fall = Mathf.Max(.2f,rimY-bottomY);
+            const int segments = 7;
+            var v = new List<Vector3>(); var tris = new List<int>();
+            var uv = new List<Vector2>(); var colors = new List<Color>();
+            var rng = new System.Random(unchecked(layout.seed ^ 0x5A17E));
+            for (int stream = 0; stream < streams; stream++)
+            {
+                float jitter = ((float)rng.NextDouble()-.5f)*.6f;
+                float a = (stream+jitter)*Mathf.PI*2f/streams;
+                float phase = (float)rng.NextDouble()*Mathf.PI*2f;
+                float wobble = .008f+(float)rng.NextDouble()*.018f;
+                float outward = radius*(1.02f+(float)rng.NextDouble()*.04f);
+                float width = (.035f+(float)rng.NextDouble()*.055f)*Mathf.Lerp(.75f,1.15f,radius/1.6f);
+                Vector3 radial = new Vector3(Mathf.Sin(a),0,Mathf.Cos(a));
+                Vector3 tangent = new Vector3(Mathf.Cos(a),0,-Mathf.Sin(a));
+                int start = v.Count;
+                for (int s = 0; s <= segments; s++)
+                {
+                    float t = s/(float)segments;
+                    float y = Mathf.Lerp(rimY,bottomY,.72f*t+.28f*t*t);
+                    float r = Mathf.Lerp(radius*.965f,outward,t)+Mathf.Sin(t*Mathf.PI*1.3f+phase)*.012f*t;
+                    Vector3 center = radial*r+tangent*(Mathf.Sin(t*Mathf.PI*1.8f+phase*1.7f)*wobble*t);
+                    center.y = y;
+                    float w = width*(.55f+.55f*t+.08f*Mathf.Sin(t*7f+phase));
+                    v.Add(center-tangent*w*.5f); v.Add(center+tangent*w*.5f);
+                    uv.Add(new Vector2(0,t*fall)); uv.Add(new Vector2(1,t*fall));
+                    colors.Add(new Color(t,1,1,1)); colors.Add(new Color(t,1,1,1));
+                }
+                for (int s = 0; s < segments; s++)
+                {
+                    int i = start+s*2;
+                    tris.AddRange(new[] { i,i+1,i+2,i+1,i+3,i+2 });
+                }
+            }
+            var go = MeshObject("Mushroom falling water curtain",parent,v,tris,film);
+            var mesh = go.GetComponent<MeshFilter>().sharedMesh;
+            mesh.SetUVs(0,uv);
+            mesh.colors = colors.ToArray();
+        }
+        private static void FadeShowerMist(ParticleSystem ps)
+        {
+            var color = ps.colorOverLifetime;
+            color.enabled = true;
+            var gradient = new Gradient();
+            gradient.SetKeys(
+                new[] { new GradientColorKey(Color.white,0f), new GradientColorKey(Color.white,1f) },
+                new[] {
+                    new GradientAlphaKey(0f,0f), new GradientAlphaKey(1f,.18f),
+                    new GradientAlphaKey(.65f,.7f), new GradientAlphaKey(0f,1f)
+                });
+            color.color = new ParticleSystem.MinMaxGradient(gradient);
+        }
+        private static void FadeShowerParticle(ParticleSystem ps, float fadeIn)
+        {
+            var color = ps.colorOverLifetime;
+            color.enabled = true;
+            var gradient = new Gradient();
+            gradient.SetKeys(
+                new[] { new GradientColorKey(Color.white,0f), new GradientColorKey(Color.white,1f) },
+                new[] {
+                    new GradientAlphaKey(0f,0f), new GradientAlphaKey(1f,fadeIn),
+                    new GradientAlphaKey(.8f,.74f), new GradientAlphaKey(0f,1f)
+                });
+            color.color = new ParticleSystem.MinMaxGradient(gradient);
+        }
+        private Material ShowerParticleMaterial()
+        {
+            if (sharedMaterials.TryGetValue("Shower water particles",out var existing)) return existing;
+            var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            if (shader == null) shader = Shader.Find("Sprites/Default");
+            if (shader == null) return null;
+            var material = new Material(shader) { name = "Shower water particles" };
+            var droplet = ShowerDropletTexture();
+            if (material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap",droplet);
+            if (material.HasProperty("_MainTex")) material.SetTexture("_MainTex",droplet);
+            if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor",Color.white);
+            if (material.HasProperty("_Surface")) material.SetFloat("_Surface",1f);
+            if (material.HasProperty("_Blend")) material.SetFloat("_Blend",0f);
+            if (material.HasProperty("_SrcBlend")) material.SetFloat("_SrcBlend",(float)BlendMode.SrcAlpha);
+            if (material.HasProperty("_DstBlend")) material.SetFloat("_DstBlend",(float)BlendMode.OneMinusSrcAlpha);
+            if (material.HasProperty("_SrcBlendAlpha")) material.SetFloat("_SrcBlendAlpha",(float)BlendMode.One);
+            if (material.HasProperty("_DstBlendAlpha")) material.SetFloat("_DstBlendAlpha",(float)BlendMode.OneMinusSrcAlpha);
+            if (material.HasProperty("_ZWrite")) material.SetFloat("_ZWrite",0f);
+            material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            material.SetOverrideTag("RenderType","Transparent");
+            material.renderQueue = (int)RenderQueue.Transparent;
+            materialResources.Add(material);
+            sharedMaterials.Add("Shower water particles",material);
+            return material;
+        }
+        private Texture2D ShowerDropletTexture()
+        {
+            const int size = 64;
+            var texture = new Texture2D(size,size,TextureFormat.RGBA32,false) { name = "Shower water droplet",
+                wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var pixels = new Color[size*size];
+            for (int y = 0; y < size; y++) for (int x = 0; x < size; x++)
+            {
+                float dx = (x+.5f)/size*2f-1f, dy = (y+.5f)/size*2f-1f;
+                float d = Mathf.Sqrt(dx*dx+dy*dy);
+                float alpha = Mathf.Clamp01((1f-d)*2.1f);
+                alpha = alpha*alpha*(3f-2f*alpha);
+                float core = Mathf.Clamp01(1f-d*1.4f);
+                Color shade = Color.Lerp(new Color(.62f,.82f,.93f),Color.white,core);
+                pixels[y*size+x] = new Color(shade.r,shade.g,shade.b,Mathf.Clamp01(alpha*.85f+core*.35f));
+            }
+            texture.SetPixels(pixels);
+            texture.Apply(false,false);
+            materialResources.Add(texture);
+            return texture;
         }
         private void BuildSlides()
         {
@@ -864,10 +1175,22 @@ namespace Ermo
             }
             return flume;
         }
+        private bool IsDetailTransform(Transform node)
+        {
+            while (node != null && node != root)
+            {
+                string name = node.name;
+                if (name == "Poolside furniture" || name == "Planted island" || name == "Pool ladder") return true;
+                node = node.parent;
+            }
+            return false;
+        }
+
         private void BatchRenderers()
         {
             // One mesh per material/sector. Discard source renderers, not thousands of disabled copies.
             var batches = new Dictionary<Material,List<CombineInstance>>();
+            var detailBatches = new Dictionary<Material,List<CombineInstance>>();
             // The special tower keeps its own batch so it can cast no shadow
             // without splitting every ordinary material in the sector.
             var shadowlessBatches = new Dictionary<Material,List<CombineInstance>>();
@@ -876,7 +1199,8 @@ namespace Ermo
             {
                 var renderer = filter.GetComponent<MeshRenderer>();
                 if (renderer == null || filter.sharedMesh == null || !renderer.enabled) continue;
-                var target = IsShadowless(filter.transform) ? shadowlessBatches : batches;
+                var target = IsShadowless(filter.transform) ? shadowlessBatches :
+                    IsDetailTransform(filter.transform) ? detailBatches : batches;
                 var mesh = filter.sharedMesh;
                 var materials = renderer.sharedMaterials;
                 int submeshes = Mathf.Max(1,mesh.subMeshCount);
@@ -898,9 +1222,25 @@ namespace Ermo
                 var mesh = new Mesh { name = "Balneario batch / "+pair.Key.name, indexFormat = IndexFormat.UInt32 };
                 mesh.CombineMeshes(pair.Value.ToArray(),true,true); owned.Add(mesh);
                 var go = new GameObject(mesh.name,typeof(MeshFilter),typeof(MeshRenderer)); go.transform.SetParent(root,false);
-                if (pair.Key == water || pair.Key.shader.name == "Ermo/Slide Water") go.layer = 4;
+                if (pair.Key == water || pair.Key == specialWater || pair.Key.shader.name == "Ermo/Slide Water" ||
+                    pair.Key.shader.name == "Ermo/Shower Water") go.layer = 4;
                 go.GetComponent<MeshFilter>().sharedMesh = mesh; go.GetComponent<MeshRenderer>().sharedMaterial = pair.Key;
             }
+            var detailRenderers = new List<Renderer>();
+            foreach (var pair in detailBatches)
+            {
+                var mesh = new Mesh { name = "Balneario detail batch / "+pair.Key.name, indexFormat = IndexFormat.UInt32 };
+                mesh.CombineMeshes(pair.Value.ToArray(),true,true); owned.Add(mesh);
+                var go = new GameObject(mesh.name,typeof(MeshFilter),typeof(MeshRenderer)); go.transform.SetParent(root,false);
+                go.GetComponent<MeshFilter>().sharedMesh = mesh;
+                var renderer = go.GetComponent<MeshRenderer>();
+                renderer.sharedMaterial = pair.Key;
+                detailRenderers.Add(renderer);
+            }
+            if (detailRenderers.Count > 0)
+                LodProxy.AttachDetail(root.gameObject, detailRenderers.ToArray(), 150f,
+                    new Vector3(0f,4f,0f),
+                    new Vector3(BalnearioLayout.HalfSector,16f,BalnearioLayout.HalfSector));
             foreach (var pair in shadowlessBatches)
             {
                 var mesh = new Mesh { name = "Balneario shadowless batch / "+pair.Key.name, indexFormat = IndexFormat.UInt32 };

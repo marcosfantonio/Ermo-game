@@ -66,7 +66,7 @@ namespace Ermo
         public readonly float slideOpenAt;
         public readonly float slideScale = 1f;
         public readonly bool slideSpecial;
-        public const float SpecialSlideDistance = 300f;
+        public const float SpecialSlideDistance = 210f;
         public const float SpecialSlideChance = .22f;
         private readonly System.Random random;
         private readonly int worldHash;
@@ -87,7 +87,10 @@ namespace Ermo
             theme = IsArrival ? 0 : random.Next(4); // lagoons, family, flumes, quiet gardens
             bool slides = IsArrival || theme == 2;
             playground = theme == 1; waterfall = theme == 0;
-            raisedGarden = theme == 3;
+            // Quiet gardens always have the raised plaza; other non-arrival
+            // sectors also get one in a third of cases, raising it from 25% to 50%.
+            raisedGarden = theme == 3 || (!IsArrival &&
+                (uint)Hash(worldHash+"/praca-elevada/"+coordinate.x+"/"+coordinate.y)%3u == 0);
             if (raisedGarden) kiosks.Add(new Vector2(-28,-60));
             else if (IsArrival || random.Next(3) != 0) kiosks.Add(new Vector2(-35,Range(-64,-58)));
             BuildPromenades();

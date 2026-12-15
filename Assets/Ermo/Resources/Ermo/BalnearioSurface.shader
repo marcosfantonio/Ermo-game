@@ -23,6 +23,7 @@ Shader "Ermo/Balneario Surface"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma multi_compile_instancing
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
@@ -40,16 +41,18 @@ Shader "Ermo/Balneario Surface"
                 return lerp(lerp(CisternCausticHash(i),CisternCausticHash(i+float2(1,0)),f.x),
                     lerp(CisternCausticHash(i+float2(0,1)),CisternCausticHash(i+1),f.x),f.y);
             }
-            struct Attributes { float4 position : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; half4 color : COLOR; };
-            struct Varyings { float4 position : SV_POSITION; float3 world : TEXCOORD0; float3 normal : TEXCOORD1; float2 uv : TEXCOORD2; half4 color : TEXCOORD3; };
+            struct Attributes { float4 position : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; half4 color : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Varyings { float4 position : SV_POSITION; float3 world : TEXCOORD0; float3 normal : TEXCOORD1; float2 uv : TEXCOORD2; half4 color : TEXCOORD3; UNITY_VERTEX_INPUT_INSTANCE_ID };
             Varyings Vert(Attributes input)
             {
-                Varyings o; o.world = TransformObjectToWorld(input.position.xyz);
+                Varyings o; UNITY_SETUP_INSTANCE_ID(input); UNITY_TRANSFER_INSTANCE_ID(input, o);
+                o.world = TransformObjectToWorld(input.position.xyz);
                 o.position = TransformWorldToHClip(o.world);
                 o.normal = TransformObjectToWorldNormal(input.normal); o.uv = input.uv; o.color = input.color; return o;
             }
             half4 Frag(Varyings input) : SV_Target
             {
+                UNITY_SETUP_INSTANCE_ID(input);
                 Light sun = GetMainLight(TransformWorldToShadowCoord(input.world));
                 float diffuse = dot(normalize(input.normal),sun.direction);
                 diffuse = _Cull < .5 ? abs(diffuse) : saturate(diffuse);

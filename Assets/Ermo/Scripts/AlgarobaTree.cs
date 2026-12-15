@@ -50,6 +50,8 @@ namespace Ermo
                 renderer.receiveShadows = true;
             }
 
+            LodProxy.AttachTree(instance, bark, leaf, shadows, 320f);
+
             if (collision)
             {
                 var capsule = instance.AddComponent<CapsuleCollider>();

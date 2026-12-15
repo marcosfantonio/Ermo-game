@@ -13,22 +13,39 @@ namespace Ermo
     public sealed class SchoolWorld : MonoBehaviour
     {
         public const string ScenePath = "Assets/Ermo/Scenes/Escola.unity";
-        public const int ViewRadius = 2;
-        const int StepsPerFrame = 8;
+        public const int ViewRadius = 8;
+        const float BuildBudgetSeconds = .008f;
+        const int MinBuildSteps = 8;
         const float AheadDistance = 10f;
         const int RebaseChunks = 4;
 
         // The eye clears to the fog colour: an unbuilt gap reads as distance,
         // never as sky and never as a hole.
         public static readonly Color Darkness = new Color(.028f, .034f, .030f, 1f);
-        public const float FogDensity = .062f;
+        // Um quarto da densidade original: a névoa esconde o limite do
+        // streaming 4x mais longe, acompanhando o raio de chunks.
+        public const float FogDensity = .0155f;
+        // Cobre o último anel de chunks carregados (e o farClip da câmera,
+        // que também limita o ObjectCulling).
+        public const float RenderDistance = (ViewRadius + 1) * SchoolLayout.ChunkSize;
+        // Só os chunks perto do jogador ganham luzes reais, mobília, sinos e
+        // colisores. Os demais ficam como casca estrutural com os painéis
+        // emissivos do prefab, o que mantém o raio 8 barato.
+        public const int DetailRadiusChunks = 2;
         static readonly Color Ambient = new Color(.052f, .060f, .052f);
 
         sealed class Chunk
         {
             public GameObject root;
+            public SchoolBuilder builder;
             public IEnumerator<int> steps;
             public bool ready;
+            public Collider[] shellColliders;
+            public bool shellCollidersOn;
+            public readonly List<GameObject> detailObjects = new List<GameObject>();
+            public IEnumerator<int> detailSteps;
+            public bool detailsReady;
+            public bool detailsActive;
         }
 
         [SerializeField] SchoolKit kit;
@@ -217,6 +234,7 @@ namespace Ermo
             if (eye == null) return;
             eye.clearFlags = CameraClearFlags.SolidColor;
             eye.backgroundColor = Darkness;
+            eye.farClipPlane = Mathf.Max(eye.farClipPlane, RenderDistance);
         }
 
         static Cubemap darkCubemap;
@@ -264,14 +282,28 @@ namespace Ermo
             BuildAround(focus);
         }
 
-        // Finishes the chunk holding this plan point and its neighbours now.
+        // Finishes the chunk holding this plan point and its neighbours now,
+        // plus the corridor cross (both axes, both signs) so the fog opens
+        // onto built corridors in every direction, even with the random yaw
+        // of the lying arrival.
         void BuildAround(Vector3 layout)
         {
             var chunk = SchoolLayout.ChunkOf(layout.x, layout.z);
             RefreshWanted(chunk);
             for (int x = -1; x <= 1; x++)
             for (int z = -1; z <= 1; z++)
-                CompleteNow(chunk + new Vector2Int(x, z));
+                CompleteShellNow(chunk + new Vector2Int(x, z));
+            for (int sign = -1; sign <= 1; sign += 2)
+            {
+                for (int step = 2; step <= ViewRadius; step++)
+                {
+                    CompleteShellNow(chunk + new Vector2Int(sign * step, 0));
+                    CompleteShellNow(chunk + new Vector2Int(0, sign * step));
+                }
+            }
+            for (int x = -1; x <= 1; x++)
+            for (int z = -1; z <= 1; z++)
+                CompleteDetailsNow(chunk + new Vector2Int(x, z));
         }
 
         Chunk BeginChunk(Vector2Int coordinate)
@@ -281,18 +313,40 @@ namespace Ermo
             chunk.root.transform.localPosition = Offset(coordinate - originChunk);
             chunk.root.SetActive(false);
             var plan = new SchoolLayout(Seed, coordinate, CurrentStyle, ring, specialPlan);
-            chunk.steps = new SchoolBuilder(chunk.root.transform, plan, kit, Seed).BuildSteps().GetEnumerator();
+            chunk.builder = new SchoolBuilder(chunk.root.transform, plan, kit, Seed);
+            chunk.steps = chunk.builder.BuildShellSteps().GetEnumerator();
             chunks.Add(coordinate, chunk);
             return chunk;
         }
 
-        void CompleteNow(Vector2Int coordinate)
+        void CompleteShellNow(Vector2Int coordinate)
         {
             if (!chunks.TryGetValue(coordinate, out var chunk)) chunk = BeginChunk(coordinate);
-            if (chunk.ready) return;
-            while (chunk.steps.MoveNext()) { }
-            Finish(chunk);
+            if (!chunk.ready)
+            {
+                while (chunk.steps.MoveNext()) { }
+                Finish(chunk);
+            }
             if (building == chunk) building = null;
+        }
+
+        void CompleteDetailsNow(Vector2Int coordinate)
+        {
+            if (!chunks.TryGetValue(coordinate, out var chunk) || !chunk.ready) return;
+            if (!chunk.detailsReady)
+            {
+                if (chunk.detailSteps == null)
+                {
+                    chunk.detailSteps = chunk.builder.BuildDetailSteps(chunk.detailObjects).GetEnumerator();
+                    chunk.detailsActive = true;
+                }
+                while (chunk.detailSteps.MoveNext()) { }
+                chunk.detailSteps.Dispose();
+                chunk.detailSteps = null;
+                chunk.detailsReady = true;
+                chunk.detailsActive = true;
+                SetShellColliders(chunk, true);
+            }
         }
 
         static void Finish(Chunk chunk)
@@ -301,6 +355,30 @@ namespace Ermo
             chunk.steps = null;
             chunk.ready = true;
             chunk.root.SetActive(true);
+            chunk.shellColliders = chunk.root.GetComponentsInChildren<Collider>(true);
+            chunk.shellCollidersOn = true;
+        }
+
+        static void SetShellColliders(Chunk chunk, bool enabled)
+        {
+            if (chunk.shellColliders == null || chunk.shellCollidersOn == enabled) return;
+            chunk.shellCollidersOn = enabled;
+            for (int i = 0; i < chunk.shellColliders.Length; i++)
+            {
+                var collider = chunk.shellColliders[i];
+                if (collider != null) collider.enabled = enabled;
+            }
+        }
+
+        static void SetChunkDetailsActive(Chunk chunk, bool active)
+        {
+            chunk.detailsActive = active;
+            for (int i = 0; i < chunk.detailObjects.Count; i++)
+            {
+                var go = chunk.detailObjects[i];
+                if (go != null && go.activeSelf != active) go.SetActive(active);
+            }
+            SetShellColliders(chunk, active);
         }
 
         void Update()
@@ -574,8 +652,33 @@ namespace Ermo
         // deles mantém uma porta antiga para dentro da sala especial.
         void RebuildLoadedChunks()
         {
-            var loaded = new List<Vector2Int>(chunks.Keys);
-            foreach (var coordinate in loaded) RebuildChunk(coordinate);
+            if (!specialPlan.Active) return;
+            // A reserva da sala especial só muda os chunks do bloco e das
+            // portas reservadas (mais a vizinhança, que compartilha a emenda);
+            // com o raio maior não vale reconstruir o mapa inteiro.
+            var affected = new HashSet<Vector2Int>();
+            void AddNeighborhood(Vector2Int center)
+            {
+                for (int x = -1; x <= 1; x++)
+                for (int z = -1; z <= 1; z++)
+                    affected.Add(center + new Vector2Int(x, z));
+            }
+            AddNeighborhood(SchoolLayout.ChunkOfBlock(specialPlan.BlockX, specialPlan.BlockZ));
+            AddNeighborhood(specialDoorChunk);
+            for (int side = 0; side < 4; side++)
+            {
+                Vector3 door = SchoolLayout.BlockDoor(specialPlan.BlockX, specialPlan.BlockZ,
+                                                      side, out int yaw, out _);
+                Vector2Int cell = SchoolLayout.DoorCell(door, yaw);
+                AddNeighborhood(SchoolLayout.ChunkOf(cell.x * SchoolLayout.Tile,
+                                                     cell.y * SchoolLayout.Tile));
+            }
+            foreach (var coordinate in affected)
+                if (chunks.ContainsKey(coordinate)) RebuildChunk(coordinate);
+            UpdateDetailTiers(CurrentChunk);
+            CompleteDetailsNow(specialRoomChunk);
+            CompleteDetailsNow(specialDoorChunk);
+            CompleteDetailsNow(CurrentChunk);
             Physics.SyncTransforms();
         }
 
@@ -585,7 +688,7 @@ namespace Ermo
             if (building == chunk) building = null;
             Dispose(chunk);
             chunks.Remove(coordinate);
-            CompleteNow(coordinate);
+            CompleteShellNow(coordinate);
         }
 
         // Usado pelos testes de Play Mode para chegar direto aos três estados
@@ -765,29 +868,114 @@ namespace Ermo
             Vector2Int local = SchoolLayout.ChunkOf(feet.x, feet.z);
             Vector2Int chunk = originChunk + local;
             bool enteredChunk = chunk != CurrentChunk;
-            if (enteredChunk) RefreshWanted(chunk);
+            if (enteredChunk) { RefreshWanted(chunk); CompleteSightline(chunk); }
             // A exploração normal também pode revelar a sala especial. O
-            // sorteio só acontece na troca de chunk e fica bloqueado durante
-            // o rebuild do sino para não duplicar a chance do mesmo toque.
+            // sorteio só acontece na troca de chunk e fica bloqueado durante o
+            // rebuild do sino para não duplicar a chance do mesmo toque.
             if (enteredChunk && !Busy) RollSpecialFromChunk();
-            CompleteNow(chunk);
+            CompleteShellNow(chunk);
             FinishAhead(feet, chunk);
             if (Mathf.Abs(local.x) > RebaseChunks || Mathf.Abs(local.y) > RebaseChunks) Rebase(local);
 
-            while (building == null && wanted.Count > 0)
+            UpdateDetailTiers(chunk);
+            SortWanted(chunk);
+            float deadline = Time.realtimeSinceStartup + BuildBudgetSeconds;
+            int steps = 0;
+            while (steps < MinBuildSteps || Time.realtimeSinceStartup < deadline)
             {
-                Vector2Int next = wanted[0];
-                wanted.RemoveAt(0);
-                if (!chunks.ContainsKey(next)) building = BeginChunk(next);
-            }
-            if (building == null) return;
-            for (int step = 0; step < StepsPerFrame; step++)
-            {
-                if (building.steps.MoveNext()) continue;
+                Chunk details = NextDetailChunk(chunk);
+                if (details != null)
+                {
+                    if (details.detailSteps.MoveNext()) { steps++; continue; }
+                    details.detailSteps.Dispose();
+                    details.detailSteps = null;
+                    details.detailsReady = true;
+                    details.detailsActive = true;
+                    continue;
+                }
+                while (building == null && wanted.Count > 0)
+                {
+                    Vector2Int next = wanted[0];
+                    wanted.RemoveAt(0);
+                    if (!chunks.ContainsKey(next)) building = BeginChunk(next);
+                }
+                if (building == null) break;
+                if (building.steps.MoveNext()) { steps++; continue; }
                 Finish(building);
                 building = null;
-                break;
             }
+        }
+
+        // Mantém a linha do corredor à frente já em casca ao cruzar um chunk.
+        void CompleteSightline(Vector2Int center)
+        {
+            Vector2 forward = ViewForward();
+            Vector2Int dir = Mathf.Abs(forward.x) > Mathf.Abs(forward.y)
+                ? new Vector2Int(forward.x >= 0f ? 1 : -1, 0)
+                : new Vector2Int(0, forward.y >= 0f ? 1 : -1);
+            for (int step = 1; step <= ViewRadius; step++)
+                CompleteShellNow(center + dir * step);
+        }
+
+        float DetailRadius()
+        {
+            return Mathf.Max(1.5f, DetailRadiusChunks * GraphicsPresets.LodDistanceScale);
+        }
+
+        bool WantsDetails(Vector2Int coordinate, Vector2Int center, float radiusSqr)
+        {
+            if (specialActive &&
+                (coordinate == specialRoomChunk || coordinate == specialDoorChunk)) return true;
+            float dx = coordinate.x - center.x, dz = coordinate.y - center.y;
+            return dx * dx + dz * dz <= radiusSqr;
+        }
+
+        void UpdateDetailTiers(Vector2Int center)
+        {
+            float radius = DetailRadius();
+            float radiusSqr = radius * radius;
+            foreach (var pair in chunks)
+            {
+                var chunk = pair.Value;
+                if (!chunk.ready) continue;
+                bool want = WantsDetails(pair.Key, center, radiusSqr);
+                if (chunk.detailsReady)
+                {
+                    if (chunk.detailsActive != want) SetChunkDetailsActive(chunk, want);
+                }
+                else if (chunk.detailSteps != null)
+                {
+                    if (chunk.detailsActive != want) SetChunkDetailsActive(chunk, want);
+                }
+                else if (want)
+                {
+                    chunk.detailSteps = chunk.builder.BuildDetailSteps(chunk.detailObjects).GetEnumerator();
+                    chunk.detailsActive = true;
+                    SetShellColliders(chunk, true);
+                }
+                else if (chunk.detailsActive || chunk.shellCollidersOn)
+                {
+                    SetChunkDetailsActive(chunk, false);
+                }
+            }
+        }
+
+        Chunk NextDetailChunk(Vector2Int center)
+        {
+            Chunk best = null;
+            float bestDistance = float.MaxValue;
+            foreach (var pair in chunks)
+            {
+                var chunk = pair.Value;
+                if (!chunk.ready || chunk.detailsReady || chunk.detailSteps == null ||
+                    !chunk.detailsActive) continue;
+                float dx = pair.Key.x - center.x, dz = pair.Key.y - center.y;
+                float distance = dx * dx + dz * dz;
+                if (distance >= bestDistance) continue;
+                bestDistance = distance;
+                best = chunk;
+            }
+            return best;
         }
 
         // A chunk the player can reach within 10 m is finished now, floor and
@@ -802,7 +990,7 @@ namespace Ermo
             int z1 = SchoolLayout.HalfChunk - dz < AheadDistance ? 1 : 0;
             for (int x = x0; x <= x1; x++)
             for (int z = z0; z <= z1; z++)
-                if (x != 0 || z != 0) CompleteNow(chunk + new Vector2Int(x, z));
+                if (x != 0 || z != 0) CompleteShellNow(chunk + new Vector2Int(x, z));
         }
 
         void RefreshWanted(Vector2Int center)
@@ -815,8 +1003,7 @@ namespace Ermo
                 bool pinned = specialActive &&
                               (key == specialRoomChunk || key == specialDoorChunk);
                 if (!pinned &&
-                    (Mathf.Abs(key.x - center.x) > ViewRadius ||
-                     Mathf.Abs(key.y - center.y) > ViewRadius)) far.Add(key);
+                    (key - center).sqrMagnitude > ViewRadius * ViewRadius) far.Add(key);
             }
             foreach (var key in far)
             {
@@ -827,10 +1014,54 @@ namespace Ermo
             for (int x = -ViewRadius; x <= ViewRadius; x++)
             for (int z = -ViewRadius; z <= ViewRadius; z++)
             {
+                if (x * x + z * z > ViewRadius * ViewRadius) continue;
                 var key = center + new Vector2Int(x, z);
                 if (!chunks.ContainsKey(key)) wanted.Add(key);
             }
-            wanted.Sort((a, b) => (a - center).sqrMagnitude.CompareTo((b - center).sqrMagnitude));
+            SortWanted(center);
+        }
+
+        Vector2 ViewForward()
+        {
+            Vector3 world = player != null
+                ? player.forward
+                : Quaternion.Euler(0f, arrivalYaw, 0f) * Vector3.forward;
+            world.y = 0f;
+            if (world.sqrMagnitude < .0001f) world = Vector3.forward;
+            Vector3 local = transform.InverseTransformDirection(world);
+            local.y = 0f;
+            if (local.sqrMagnitude < .0001f) return Vector2.up;
+            local.Normalize();
+            return new Vector2(local.x, local.z);
+        }
+
+        // O corredor à frente da câmera é construído primeiro; o que está
+        // atrás ou fora do cone de visão espera a vez. Assim o limite do
+        // streaming não aparece como um buraco preto ao abrir a fase.
+        float StreamScore(Vector2Int key, Vector2Int center, Vector2 forward)
+        {
+            Vector2 offset = new Vector2(key.x - center.x, key.y - center.y);
+            float distance = offset.magnitude;
+            if (distance < .001f) return -1f;
+            float ahead = Vector2.Dot(offset / distance, forward);
+            float lateral = Mathf.Abs(offset.x * forward.y - offset.y * forward.x);
+            float score = distance + lateral * 2f;
+            if (ahead < 0f) score += ViewRadius;
+            else if (ahead < .5f) score += 2f;
+            return score;
+        }
+
+        void SortWanted(Vector2Int center)
+        {
+            if (wanted.Count < 2) return;
+            Vector2 forward = ViewForward();
+            wanted.Sort((a, b) =>
+            {
+                float sa = StreamScore(a, center, forward);
+                float sb = StreamScore(b, center, forward);
+                if (sa != sb) return sa.CompareTo(sb);
+                return (a - center).sqrMagnitude.CompareTo((b - center).sqrMagnitude);
+            });
         }
 
         // Keeps coordinates small on long walks: shifts the school back under
@@ -851,6 +1082,9 @@ namespace Ermo
         static void Dispose(Chunk chunk)
         {
             chunk.steps?.Dispose();
+            chunk.detailSteps?.Dispose();
+            chunk.steps = null;
+            chunk.detailSteps = null;
             if (chunk.root != null) { chunk.root.SetActive(false); Destroy(chunk.root); }
         }
 

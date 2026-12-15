@@ -11,6 +11,9 @@ namespace Ermo
     {
         enum RideState { Idle, Descent, Dive, Current, Finishing }
 
+        const float EntryEyeHeight = .38f;
+        const float RiderEyeHeight = .80f;
+
         TobogaTransitionWorld world;
         FirstPersonWalker walker;
         WaterPassage passage;
@@ -20,7 +23,7 @@ namespace Ermo
         Vector3[] path;
         float[] distances;
         RideState state = RideState.Idle;
-        float distance, speed, diveTime, diveDuration, currentTime;
+        float distance, speed, descentTime, diveTime, diveDuration, currentTime;
         float submergedAmount, entryLookPitch;
         bool transitionStarted;
         Vector3 diveStart, diveImpact;
@@ -43,6 +46,7 @@ namespace Ermo
             distance = 0f;
             speed = Mathf.Clamp(initialSpeed, 4f, 70f);
             entryLookPitch = entryPitch;
+            descentTime = 0f;
             diveTime = 0f; currentTime = 0f; submergedAmount = 0f;
             transitionStarted = false;
             state = RideState.Descent;
@@ -65,7 +69,7 @@ namespace Ermo
             }
             Vector3 dir = (path[1] - path[0]).normalized;
             float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
-            walker.SetSlidePose(path[0] - Vector3.up * 1.08f, yaw, entryPitch, .38f);
+            walker.SetSlidePose(path[0] - Vector3.up * 1.08f, yaw, entryPitch, EntryEyeHeight);
             Physics.SyncTransforms();
         }
 
@@ -107,7 +111,10 @@ namespace Ermo
             float shakeYaw = Mathf.Sin(time * 37f) * 1.3f * norm;
             float shakePitch = Mathf.Sin(time * 43f + 1.7f) * 1.1f * norm;
             float roll = Mathf.Sin(time * 29f) * 2.2f * norm;
-            walker.SetVortexPose(feet, heading + shakeYaw, lookPitch + shakePitch, roll, .38f);
+            descentTime += dt;
+            float eye = Mathf.Lerp(EntryEyeHeight, RiderEyeHeight,
+                Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, 1.2f, descentTime)));
+            walker.SetVortexPose(feet, heading + shakeYaw, lookPitch + shakePitch, roll, eye);
             ApplySpeedEffects(dt, norm);
             if (audioCarry != null) audioCarry.SetDescent(norm, 0f);
             distance += speed * dt;
@@ -142,7 +149,7 @@ namespace Ermo
             float shakePitch = Mathf.Sin(time * 43f + 1.7f) * 1.1f * shake;
             float shakeRoll = Mathf.Sin(time * 29f) * 2.2f * shake;
             walker.SetVortexPose(p, heading + shakeYaw, lookPitch + shakePitch,
-                roll + shakeRoll, Mathf.Lerp(.38f, .24f, t));
+                roll + shakeRoll, Mathf.Lerp(RiderEyeHeight, .24f, t));
             ApplySpeedEffects(dt, 1f);
             float approachWater = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.60f, 1f, t));
             if (audioCarry != null) audioCarry.SetDescent(1f, approachWater);

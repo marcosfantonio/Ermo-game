@@ -6,6 +6,10 @@ namespace Ermo
     public sealed class StepCadence
     {
         private float accumulated;
+        // Idle CharacterController micro-slides/jitter must not count as walking.
+        public const float MinimumMoveSpeed = .25f;
+        public static bool IsMoving(float distance, float deltaTime) =>
+            deltaTime > 0f && distance > Mathf.Max(.001f, deltaTime * MinimumMoveSpeed) && distance <= 2f;
         public static float StrideLength(bool running) => running ? 2.15f : 1.7f;
         public void Reset() => accumulated = 0;
         public bool Advance(float distance, bool grounded, bool paused, bool running)

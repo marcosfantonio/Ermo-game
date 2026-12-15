@@ -110,10 +110,26 @@ namespace Ermo
                 float height = 2.65f + Range(rng, 0f, .95f);
                 float depth = 5.4f + Range(rng, 0f, 1.1f);
                 Material wall = palette[rng.Next(palette.Length)];
+                int firstChild = street.childCount;
                 BuildHouse(cursor + width * .5f, width, height, depth, wall, index, rng);
+                AttachHouseLod(firstChild, new Vector3(-5.2f - depth * .5f, .12f + height * .5f, cursor + width * .5f),
+                    wall, roof);
                 cursor += width;
                 index++;
             }
+        }
+
+        private void AttachHouseLod(int firstChild, Vector3 center, Material wall, Material roof)
+        {
+            if (!Application.isPlaying || street == null || street.childCount <= firstChild) return;
+            var renderers = new List<Renderer>();
+            for (int i = firstChild; i < street.childCount; i++)
+                renderers.AddRange(street.GetChild(i).GetComponentsInChildren<Renderer>(true));
+            if (renderers.Count == 0) return;
+            var lodRoot = new GameObject("Casa — LOD").transform;
+            lodRoot.SetParent(street, false);
+            lodRoot.position = center;
+            LodProxy.AttachHouse(lodRoot.gameObject, renderers.ToArray(), wall, roof, 100f);
         }
 
         private void BuildHouse(float centerZ, float width, float height, float depth, Material wall,

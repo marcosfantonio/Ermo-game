@@ -34,7 +34,7 @@ namespace Ermo
         static int focus, rowCursor, rowCount;
         static bool enterPressed;
 
-        static GUIStyle title, rowLabel, rowValue, pagerOn, pagerOff, signature, metaRight, metaCenter;
+        static GUIStyle title, rowLabel, rowValue, pagerOn, pagerOff, signature, metaRight, metaCenter, bottomOption;
         static GUIStyle hiddenSlider, hiddenThumb;
         static Texture2D glow, vignette, grain;
         static AudioClip menuClick;
@@ -258,10 +258,44 @@ namespace Ermo
             return activated;
         }
 
-        public static void Credit()
+        // Centered bottom-bar option for the front screen's credits page.
+        public static bool CreditsButton(bool enabled = true)
         {
             EnsureStyles();
-            GUI.Label(new Rect(Margin, 684f, CanvasWidth - Margin * 2f, 28f), "dptm team", signature);
+            var rect = new Rect(CanvasWidth * .5f - 78f, 686f, 156f, 24f);
+
+            bool focused = false, hover = false, activated = false;
+            if (enabled)
+            {
+                int index = rowCursor++;
+                hover = rect.Contains(mouseCanvas);
+                if (hover && mouseMoved) SetFocus(index);
+                focused = index == focus;
+                if (GUI.Button(rect, GUIContent.none, GUIStyle.none)) activated = true;
+                if (hover && Event.current != null && Event.current.type == EventType.MouseDown) SetFocus(index);
+                if (focused && enterPressed)
+                {
+                    enterPressed = false;
+                    activated = true;
+                }
+                if (activated) PlayClick();
+            }
+
+            if (focused) Fill(rect, Red);
+            else if (hover) Fill(rect, new Color(Steel.r, Steel.g, Steel.b, .18f));
+            Border(rect, new Color(Line.r, Line.g, Line.b, .70f), 1f);
+
+            bottomOption.normal.textColor = enabled
+                ? (focused ? Color.white : new Color(Ink.r, Ink.g, Ink.b, .72f))
+                : new Color(Ink.r, Ink.g, Ink.b, .24f);
+            GUI.Label(rect, "CRÉDITOS", bottomOption);
+            return activated;
+        }
+
+        public static void Credit(float y = 684f)
+        {
+            EnsureStyles();
+            GUI.Label(new Rect(Margin, y, CanvasWidth - Margin * 2f, 24f), "dptm team", signature);
         }
 
         public static void Status()
@@ -833,6 +867,9 @@ namespace Ermo
             metaRight = Label(12, new Color(Ink.r, Ink.g, Ink.b, .50f), TextAnchor.MiddleRight);
             metaCenter = Label(11, new Color(Ink.r, Ink.g, Ink.b, .72f), TextAnchor.MiddleCenter);
             metaCenter.fontStyle = FontStyle.Bold;
+
+            bottomOption = Label(11, new Color(Ink.r, Ink.g, Ink.b, .72f), TextAnchor.MiddleCenter);
+            bottomOption.fontStyle = FontStyle.Bold;
 
             hiddenSlider = new GUIStyle(GUI.skin.horizontalSlider)
             {

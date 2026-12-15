@@ -47,6 +47,8 @@ namespace Ermo
                 renderer.receiveShadows = true;
             }
 
+            LodProxy.AttachCactus(instance, body, shadows, 75f);
+
             if (collision)
             {
                 var capsule = instance.AddComponent<CapsuleCollider>();

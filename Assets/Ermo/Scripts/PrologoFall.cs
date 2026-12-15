@@ -82,6 +82,7 @@ namespace Ermo
                 display.FallBlur = 0f;
                 display.WindBlur = 0f;
                 display.AbyssDarkness = 0f;
+                display.LyingBlur = 0f;
             }
             ApplyPose(0f);
         }
@@ -155,10 +156,12 @@ namespace Ermo
             float roll = LyingRoll;
             float eye = LyingEye;
 
+            float lyingBlur = 0f;
             if (t < RiseStart)
             {
                 // Lying very still, only a faint breath moving the eye.
                 eye += Mathf.Sin(t * 1.35f) * .004f;
+                lyingBlur = 1f;
             }
             else if (t < RiseEnd)
             {
@@ -168,6 +171,8 @@ namespace Ermo
                 roll = Mathf.Lerp(Mathf.Lerp(LyingRoll, 52f, lift), 0f, stand);
                 eye = Mathf.Lerp(Mathf.Lerp(LyingEye, .42f, lift), StandEye, stand);
                 pitch = Mathf.Lerp(Mathf.Lerp(LyingPitch, 16f, lift), StandPitch, stand);
+                // The blurred vision clears as the player manages to stand up.
+                lyingBlur = 1f - Ease(u);
             }
             else
             {
@@ -195,12 +200,14 @@ namespace Ermo
             }
 
             if (walker != null) walker.SetVortexPose(groundFeet, yaw, pitch, roll, eye);
+            if (display != null) display.LyingBlur = lyingBlur;
         }
 
         private void Finish()
         {
             finished = true;
             blackAmount = 0f;
+            if (display != null) display.LyingBlur = 0f;
             if (deafening != null && deafening.isPlaying) deafening.Stop();
             DeafeningFinished = true;
             if (walker == null) return;

@@ -210,7 +210,7 @@ namespace Ermo
             if (concreteSteps != null)
             {
                 bool moving = walker.enabled && walker.Grounded && !walker.MenuOpen &&
-                    !walker.WakingUp && !walker.TraversalActive && distance > .001f && distance <= 2f &&
+                    !walker.WakingUp && !walker.TraversalActive && StepCadence.IsMoving(distance,Time.deltaTime) &&
                     master > .001f;
                 concreteSteps.Tick(moving, walker.IsRunning,
                     ConcreteStepLoop.Gain(settings, walker.IsRunning), 1f);

@@ -40,7 +40,7 @@ Shader "Ermo/Slide Water"
             half4 Frag(V i) : SV_Target
             {
                 float flowDirection = _FlowDirection == 0 ? 1 : _FlowDirection;
-                float flowSpeed = _FlowSpeed > .001 ? _FlowSpeed : 5;
+                float flowSpeed = _FlowSpeed;
                 float2 flow = float2(i.uv.x*5,i.uv.y*1.8-_Time.y*flowSpeed*flowDirection);
                 float a = WaterNoise(flow*2.3), b = WaterNoise(flow*2.3+float2(.08,0)), c = WaterNoise(flow*2.3+float2(0,.08));
                 float3 baseNormal = normalize(i.normal);

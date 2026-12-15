@@ -11,15 +11,15 @@ namespace Ermo
     {
         // Light levels are tuned against the Dreamcore auto exposure, which
         // can only lift a frame by about 2.5 EV. Below this the market reads black.
-        static readonly Color PathColor = new Color(.80f, .93f, .68f);
-        public static readonly Color ColdColor = new Color(.52f, .74f, 1f);
-        static readonly Color ExitColor = new Color(1f, .93f, .80f);
+        static readonly Color PathColor = new Color(.88f, .94f, 1f);
+        public static readonly Color ColdColor = new Color(.58f, .78f, 1f);
+        static readonly Color ExitColor = new Color(1f, .96f, .86f);
         static readonly Color FaintColor = new Color(.95f, .62f, .38f);
-        static readonly Color TubeGlow = new Color(.55f, .72f, .48f);
-        static readonly Color ColdGlow = new Color(.30f, .52f, .95f);
-        static readonly Color ExitGlow = new Color(.95f, .90f, .75f);
-        static readonly Color StoreColor = new Color(1f, .96f, .88f);
-        static readonly Color StoreGlow = new Color(1f, .95f, .82f);
+        static readonly Color TubeGlow = new Color(.72f, .84f, .90f);
+        static readonly Color ColdGlow = new Color(.36f, .58f, .98f);
+        static readonly Color ExitGlow = new Color(.96f, .93f, .82f);
+        static readonly Color StoreColor = new Color(.98f, .99f, 1f);
+        static readonly Color StoreGlow = new Color(.90f, .94f, 1f);
         static MaterialPropertyBlock block;
 
         readonly Transform root;
@@ -27,7 +27,11 @@ namespace Ermo
         readonly AtacarejoKit kit;
         readonly Vector3 origin;
         readonly bool freezerArrival;
+        readonly List<Bounds> proxyBounds = new List<Bounds>();
+        readonly List<Material> proxyMaterials = new List<Material>();
         ColdDoor roomDoor;
+        const float SectorLodDistance = 64f;
+        const float DressingProxyMinSize = 1.6f;
 
         public AtacarejoBuilder(Transform root, AtacarejoLayout layout, AtacarejoKit kit, bool freezerArrival = false)
         {
@@ -40,12 +44,12 @@ namespace Ermo
 
         public IEnumerable<int> BuildSteps()
         {
+            root.gameObject.SetActive(true);
             foreach (var item in layout.Items)
             {
                 if (item.Kind != AtacarejoLayout.Kind.Piso && item.Kind != AtacarejoLayout.Kind.Forro) continue;
                 Spawn(item);
             }
-            root.gameObject.SetActive(true);
             yield return 1;
             foreach (var item in layout.Items)
             {
@@ -57,26 +61,131 @@ namespace Ermo
             {
                 var templateOrigin = AtacarejoLayout.SectorOrigin(AtacarejoLayout.ColdSector);
                 var dressing = new AtacarejoDressing(root, templateOrigin, kit);
+                int before = root.childCount;
                 dressing.BuildColdRoom(layout.ColdLightsOff);
+                CollectDressingProxy(before);
                 yield return 0;
-                dressing.BuildLocker(layout.ColdLightsOff);
+                before = root.childCount;
+                dressing.BuildColdRoomExit();
+                CollectDressingProxy(before);
                 yield return 0;
             }
             if (layout.Sector == AtacarejoLayout.FrigorificoSector)
             {
+                int before = root.childCount;
                 new AtacarejoDressing(root, origin, kit).BuildFrigorificoHall();
+                CollectDressingProxy(before);
                 yield return 0;
             }
             if (layout.HasExit)
             {
                 var templateOrigin = AtacarejoLayout.SectorOrigin(AtacarejoLayout.ExitSector);
+                int before = root.childCount;
                 new AtacarejoDressing(root, templateOrigin, kit).BuildExitBlock();
+                CollectDressingProxy(before);
                 yield return 0;
             }
             // Carts, price tags, banners and the checkout details of this
             // sector. Sparse on purpose: most of the store stays ordinary.
+            int dressingStart = root.childCount;
             new AtacarejoDressing(root, origin, kit).BuildSector(layout);
+            CollectDressingProxy(dressingStart);
+            AttachSectorLod();
             yield return 0;
+        }
+
+        void AttachSectorLod()
+        {
+            if (!Application.isPlaying || proxyBounds.Count == 0) return;
+            LodProxy.AttachBoxes(root.gameObject, proxyBounds, proxyMaterials, SectorLodDistance,
+                new Vector3(0f, AtacarejoLayout.CeilingHeight * .5f, 0f),
+                new Vector3(AtacarejoLayout.Half, AtacarejoLayout.CeilingHeight * .6f, AtacarejoLayout.Half));
+        }
+
+        void CollectDressingProxy(int firstChild)
+        {
+            for (int i = firstChild; i < root.childCount; i++)
+                CollectProxy(root.GetChild(i).gameObject, DressingProxyMinSize);
+        }
+
+        void CollectProxyChildren(int firstChild)
+        {
+            for (int i = firstChild; i < root.childCount; i++)
+                CollectProxy(root.GetChild(i).gameObject, 0f);
+        }
+
+        void CollectProxy(GameObject go, float minMaxSize = 0f)
+        {
+            if (go == null) return;
+            var renderers = go.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0) return;
+            bool hasBounds = false;
+            Bounds world = default;
+            Material material = null;
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var renderer = renderers[i];
+                if (renderer == null) continue;
+                if (material == null)
+                {
+                    var materials = renderer.sharedMaterials;
+                    if (materials != null)
+                        for (int m = 0; m < materials.Length; m++)
+                            if (materials[m] != null) { material = materials[m]; break; }
+                    if (material == null) material = renderer.sharedMaterial;
+                }
+                Bounds bounds = renderer.bounds;
+                if (bounds.size.sqrMagnitude <= .00001f) continue;
+                if (!hasBounds) { world = bounds; hasBounds = true; }
+                else world.Encapsulate(bounds);
+            }
+            if (!hasBounds || material == null) return;
+            Vector3 size = world.size;
+            if (minMaxSize > 0f && Mathf.Max(size.x, Mathf.Max(size.y, size.z)) < minMaxSize) return;
+            Matrix4x4 worldToLocal = root.worldToLocalMatrix;
+            Bounds local = default;
+            bool hasLocal = false;
+            for (int c = 0; c < 8; c++)
+            {
+                Vector3 corner = world.center + Vector3.Scale(world.extents, new Vector3(
+                    (c & 1) == 0 ? -1f : 1f,
+                    (c & 2) == 0 ? -1f : 1f,
+                    (c & 4) == 0 ? -1f : 1f));
+                Vector3 point = worldToLocal.MultiplyPoint3x4(corner);
+                if (!hasLocal) { local = new Bounds(point, Vector3.zero); hasLocal = true; }
+                else local.Encapsulate(point);
+            }
+            if (!hasLocal) return;
+            proxyBounds.Add(local);
+            proxyMaterials.Add(material);
+        }
+
+        static bool IsProxyStructure(AtacarejoLayout.Kind kind)
+        {
+            switch (kind)
+            {
+                case AtacarejoLayout.Kind.Piso:
+                case AtacarejoLayout.Kind.Forro:
+                case AtacarejoLayout.Kind.Pilar:
+                case AtacarejoLayout.Kind.Gondola:
+                case AtacarejoLayout.Kind.Testeira:
+                case AtacarejoLayout.Kind.PortaPalete:
+                case AtacarejoLayout.Kind.Ilha:
+                case AtacarejoLayout.Kind.Freezer:
+                case AtacarejoLayout.Kind.Portal:
+                case AtacarejoLayout.Kind.CaixaAtendimento:
+                case AtacarejoLayout.Kind.Parede:
+                case AtacarejoLayout.Kind.PortaCamara:
+                case AtacarejoLayout.Kind.PortaFrigorifico:
+                case AtacarejoLayout.Kind.PortaSaida:
+                case AtacarejoLayout.Kind.PortaFundo:
+                case AtacarejoLayout.Kind.PlacaSetor:
+                case AtacarejoLayout.Kind.PlacaSaida:
+                case AtacarejoLayout.Kind.Evaporador:
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         void Spawn(AtacarejoLayout.Item item)
@@ -92,10 +201,12 @@ namespace Ermo
             {
                 // Every freezer now uses the custom crystal-door walk-in model
                 // built by FreezerPortal, aligned to the same front plane.
+                int before = root.childCount;
                 Quaternion turn = Quaternion.Euler(0f, item.Yaw + 180f, 0f);
                 Vector3 forward = turn * Vector3.right;
                 Vector3 center = item.World - forward * .47f - origin;
                 FreezerPortal.BuildStaticModel(root, kit, center, turn);
+                CollectProxyChildren(before);
                 return;
             }
             var prefab = kit != null ? kit.Prefab(item.Kind, item.Variant) : null;
@@ -156,6 +267,7 @@ namespace Ermo
                     break;
                 }
             }
+            if (IsProxyStructure(item.Kind)) CollectProxy(go);
         }
 
         static Light AddLight(GameObject fixture, string name, Color color, float intensity, float range)
@@ -203,20 +315,20 @@ namespace Ermo
                 }
                 case AtacarejoLayout.Lamp.Exit:
                 {
-                    AddLight(fixture, "Fluorescente da saída", ExitColor, 5.5f, 10f);
+                    AddLight(fixture, "Fluorescente da saída", ExitColor, 7.5f, 13f);
                     Glow(tube, ExitGlow);
                     break;
                 }
                 case AtacarejoLayout.Lamp.Sick:
                 {
-                    var light = AddLight(fixture, "Fluorescente doente", PathColor, 9f, 11.5f);
+                    var light = AddLight(fixture, "Fluorescente doente", PathColor, 10.5f, 15f);
                     var buzz = AtacarejoAudio.Loop3D(light.gameObject, AtacarejoSounds.Buzz, .3f, 1f, 13f);
                     AtacarejoLights.Register(light, light.intensity, tube, TubeGlow, AtacarejoLights.Flicker.Sick, buzz);
                     break;
                 }
                 default:
                 {
-                    var light = AddLight(fixture, "Fluorescente", PathColor, 9f, 11.5f);
+                    var light = AddLight(fixture, "Fluorescente", PathColor, 10.5f, 15f);
                     AtacarejoLights.Register(light, light.intensity, tube, TubeGlow, AtacarejoLights.Flicker.Gentle);
                     break;
                 }
@@ -238,7 +350,7 @@ namespace Ermo
             {
                 case 1:
                 {
-                    var light = AddLight(fixture, "Fluorescente doente", StoreColor, 7.5f, 13f);
+                    var light = AddLight(fixture, "Fluorescente doente", StoreColor, 9.5f, 16f);
                     var buzz = AtacarejoAudio.Loop3D(light.gameObject, AtacarejoSounds.Buzz, .22f, 1f, 12f);
                     AtacarejoLights.Register(light, light.intensity, tube, StoreGlow, AtacarejoLights.Flicker.Sick, buzz);
                     break;
@@ -252,7 +364,7 @@ namespace Ermo
                 }
                 default:
                 {
-                    var light = AddLight(fixture, "Fluorescente", StoreColor, 5.5f, 14f);
+                    var light = AddLight(fixture, "Fluorescente", StoreColor, 8.5f, 17f);
                     AtacarejoLights.Register(light, light.intensity, tube, StoreGlow, AtacarejoLights.Flicker.Gentle);
                     break;
                 }

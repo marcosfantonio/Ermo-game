@@ -118,6 +118,9 @@ namespace Ermo.Editor
                 material.SetFloat("_Metallic", 0f);
                 material.SetFloat("_Smoothness", .1f);
                 material.SetFloat("_Glossiness", .1f);
+                // Prateleiras, produtos e peças de arquitetura repetem a mesma
+                // malha e o mesmo material centenas de vezes por setor.
+                material.enableInstancing = true;
                 if (glow.TryGetValue(entry.name, out float strength))
                 {
                     material.EnableKeyword("_EMISSION");

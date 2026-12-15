@@ -27,6 +27,7 @@ namespace Ermo
         public bool IsRunning { get; private set; }
         public bool TraversalActive { get; private set; }
         public bool TraversalLocksLook { get; private set; }
+        public bool Seated { get; private set; }
         public float VerticalSpeed => fallSpeed;
         public float LookPitch => pitch;
         private float traversalRoll;
@@ -45,6 +46,9 @@ namespace Ermo
         private bool lyingWake;
         private float crouchAmount;
         private bool riseHeld;
+        private float seatedEyeHeight = StandEye;
+        private Vector3 seatedReturnPosition;
+        private float seatedReturnYaw, seatedReturnPitch;
         public bool IsCrouching => crouchAmount > .5f;
         public bool HeadUnderwater { get; private set; }
         public void Initialize(WorldSettings worldSettings)
@@ -63,6 +67,8 @@ namespace Ermo
             View = cameraObject.AddComponent<Camera>(); View.fieldOfView = settings.fieldOfView;
             View.nearClipPlane = .07f; View.farClipPlane = settings.chunkSize * settings.viewDistance;
             cameraObject.AddComponent<AudioListener>();
+            cameraObject.AddComponent<ObjectCulling>().Initialize(View);
+            cameraObject.AddComponent<LodSystem>().Initialize(View);
             var phaseHotkeys = gameObject.AddComponent<PhaseHotkeys>();
             phaseHotkeys.Initialize(this);
             yaw = 0; pitch = 30;
@@ -133,7 +139,7 @@ namespace Ermo
             transform.rotation = Quaternion.Euler(0, yaw, 0);
             if (TraversalActive)
             {
-                ViewOrientation.localPosition = Vector3.up*StandEye;
+                ViewOrientation.localPosition = Vector3.up*(Seated ? seatedEyeHeight : StandEye);
                 ViewOrientation.localRotation = Quaternion.Euler(pitch,0,traversalRoll);
                 return;
             }
@@ -253,6 +259,40 @@ namespace Ermo
             return true;
         }
 
+        public bool BeginSeated(Vector3 anchorPosition, float facingYaw, float eyeHeight)
+        {
+            if (!BeginTraversal(false)) return false;
+            Seated = true;
+            seatedEyeHeight = Mathf.Clamp(eyeHeight,.7f,1.8f);
+            seatedReturnPosition = transform.position;
+            seatedReturnYaw = yaw;
+            seatedReturnPitch = pitch;
+            yaw = facingYaw; pitch = -4f;
+            bool collision = controller != null && controller.enabled;
+            if (controller != null) controller.enabled = false;
+            transform.position = anchorPosition;
+            transform.rotation = Quaternion.Euler(0,yaw,0);
+            if (controller != null) controller.enabled = collision;
+            ViewOrientation.localPosition = Vector3.up*seatedEyeHeight;
+            ViewOrientation.localRotation = Quaternion.Euler(pitch,0,0);
+            Physics.SyncTransforms();
+            return true;
+        }
+
+        public void EndSeated()
+        {
+            if (!Seated) return;
+            Seated = false;
+            bool collision = controller != null && controller.enabled;
+            if (controller != null) controller.enabled = false;
+            yaw = seatedReturnYaw; pitch = seatedReturnPitch;
+            transform.position = seatedReturnPosition;
+            transform.rotation = Quaternion.Euler(0,yaw,0);
+            if (controller != null) controller.enabled = collision;
+            EndTraversal();
+            Physics.SyncTransforms();
+        }
+
         public void MoveOnLadder(Vector3 displacement)
         {
             if (TraversalActive && controller.enabled) controller.Move(displacement);
@@ -304,7 +344,7 @@ namespace Ermo
 
         public void EndTraversal(bool jump = false)
         {
-            TraversalActive = TraversalLocksLook = false; traversalRoll = 0;
+            TraversalActive = TraversalLocksLook = false; Seated = false; traversalRoll = 0;
             fallSpeed = jump ? Mathf.Sqrt(2*Gravity*jumpHeight) : -2;
             ViewOrientation.localPosition = Vector3.up*1.65f;
             ViewOrientation.localRotation = Quaternion.Euler(pitch,0,0);

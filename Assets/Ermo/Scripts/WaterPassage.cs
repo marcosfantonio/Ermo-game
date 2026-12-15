@@ -25,6 +25,8 @@ namespace Ermo
         private WaterTowerAccess ladder, candidate;
         private PoolLadderAccess poolLadder, poolCandidate;
         private CisternAccess cisternCandidate;
+        private BalnearioSeat seatCandidate;
+        private BalnearioRadio radioCandidate;
         private bool cisternApproach;
         private Vector3 cisternApproachStart, cisternSinkTarget;
         private float cisternApproachPitch, cisternSinkDuration, cisternWaterY;
@@ -111,13 +113,26 @@ namespace Ermo
             { Effects.StopWaterWalking(); TickCrossing(); return; }
             if (State == PassageState.WaterWorld)
             {
-                candidate = null;
+                candidate = null; seatCandidate = null; radioCandidate = null;
+                if (walker.Seated)
+                {
+                    if (GameInput.InteractPressed()) walker.EndSeated();
+                    TickWaterSteps(); return;
+                }
                 if (!walker.TraversalActive)
                 {
                     poolCandidate = NearPoolLadder(walker.transform.position);
                     if (poolCandidate != null && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
                     {
                         AttachPoolLadder(poolCandidate); return;
+                    }
+                    FindFurnitureCandidate();
+                    if ((seatCandidate != null || radioCandidate != null) && GameInput.InteractPressed())
+                    {
+                        if (radioCandidate != null) { radioCandidate.Toggle(); return; }
+                        if (seatCandidate != null &&
+                            walker.BeginSeated(seatCandidate.transform.position,seatCandidate.FacingYaw,seatCandidate.EyeHeight))
+                            return;
                     }
                 }
                 if (!walker.TraversalActive && WaterWorld.Instance != null)
@@ -229,7 +244,7 @@ namespace Ermo
             previousWaterPosition = position;
             if (WaterWorld.Instance == null || !WaterWorld.Instance.IsWater(position))
             { waterCadence.Reset(); Effects.StopWaterWalking(); return; }
-            if (!walker.Grounded || distance <= .001f || distance > 2f)
+            if (!walker.Grounded || !StepCadence.IsMoving(distance,Time.deltaTime))
             {
                 waterCadence.Reset();
                 Effects.StopWaterWalking();
@@ -253,6 +268,38 @@ namespace Ermo
             foreach (var access in PoolLadderAccess.Live)
                 if (access.NearLadder(position)) return access;
             return null;
+        }
+
+        private void FindFurnitureCandidate()
+        {
+            Vector3 probe = walker.transform.position + Vector3.up * 1.0f;
+            Vector3 eye = walker.View.transform.position;
+            Vector3 forward = walker.View.transform.forward;
+            float best = float.MaxValue;
+            foreach (var seat in BalnearioSeat.Live)
+            {
+                if (seat == null) continue;
+                Vector3 point = seat.InteractionPoint;
+                float distance = Vector3.Distance(probe,point);
+                if (distance > 1.45f) continue;
+                Vector3 toTarget = point-eye;
+                float aim = toTarget.sqrMagnitude > .0001f ? Vector3.Dot(forward,toTarget.normalized) : 0f;
+                float score = distance - Mathf.Max(0f,aim) * .25f;
+                if (score >= best) continue;
+                best = score; seatCandidate = seat; radioCandidate = null;
+            }
+            foreach (var radio in BalnearioRadio.Live)
+            {
+                if (radio == null) continue;
+                Vector3 point = radio.InteractionPoint;
+                float distance = Vector3.Distance(probe,point);
+                if (distance > 1.7f) continue;
+                Vector3 toTarget = point-eye;
+                float aim = toTarget.sqrMagnitude > .0001f ? Vector3.Dot(forward,toTarget.normalized) : 0f;
+                float score = distance - Mathf.Max(0f,aim) * .25f;
+                if (score >= best) continue;
+                best = score; radioCandidate = radio; seatCandidate = null;
+            }
         }
 
         public bool AttachLadder(WaterTowerAccess tower)
@@ -711,6 +758,31 @@ namespace Ermo
                 GUI.Box(new Rect((Screen.width-430)*.5f,Screen.height*.78f,430,36),
                     $"[{GameInput.InteractPrompt}] {action}",prompt);
                 return;
+            }
+            if (State == PassageState.WaterWorld)
+            {
+                if (walker.Seated)
+                {
+                    if (prompt == null) prompt = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 16 };
+                    GUI.Box(new Rect((Screen.width-430)*.5f,Screen.height*.78f,430,36),
+                        $"[{GameInput.InteractPrompt}] levantar",prompt);
+                    return;
+                }
+                if (radioCandidate != null)
+                {
+                    if (prompt == null) prompt = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 16 };
+                    string action = radioCandidate.IsOn ? "desligar o rádio" : "ligar o rádio";
+                    GUI.Box(new Rect((Screen.width-430)*.5f,Screen.height*.78f,430,36),
+                        $"[{GameInput.InteractPrompt}] {action}",prompt);
+                    return;
+                }
+                if (seatCandidate != null)
+                {
+                    if (prompt == null) prompt = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 16 };
+                    GUI.Box(new Rect((Screen.width-430)*.5f,Screen.height*.78f,430,36),
+                        $"[{GameInput.InteractPrompt}] sentar",prompt);
+                    return;
+                }
             }
             if (candidate == null && poolCandidate == null && State != PassageState.Climbing) return;
             if (prompt == null) prompt = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 16 };

@@ -697,7 +697,12 @@ namespace Ermo
                 }
             }
             if (!posts.Empty) MeshObject("Ermo fence posts",root,posts.ToMesh("Ermo fence posts"),palette.wood,true);
-            if (!wires.Empty) MeshObject("Ermo fence wire",root,wires.ToMesh("Ermo fence wire"),palette.wire,true);
+            if (!wires.Empty)
+            {
+                var wireObject = MeshObject("Ermo fence wire",root,wires.ToMesh("Ermo fence wire"),palette.wire,true);
+                LodProxy.AttachDetail(wireObject, new Renderer[] { wireObject.GetComponent<Renderer>() }, 85f,
+                    new Vector3(size*.5f, 1f, size*.5f), new Vector3(size*.5f, 8f, size*.5f));
+            }
         }
 
         private static void AddFenceStretch(List<FencePost> line, int stretch, int lane, int side,
@@ -994,7 +999,11 @@ namespace Ermo
 
         private static void House(Transform root, bool open, WorldPalette p)
         {
-            if (TryBuildHouseModel(root, p, open)) return;
+            if (TryBuildHouseModel(root, p, open))
+            {
+                AttachHouseLod(root, p);
+                return;
+            }
 
             // Separate walls leave a real doorway, not a painted black rectangle.
             Part(root, "Foundation", PrimitiveType.Cube, new Vector3(0, -1.3f, 0), new Vector3(7.4f, 3.2f, 8.4f), p.plaster);
@@ -1029,6 +1038,15 @@ namespace Ermo
             root.gameObject.AddComponent<HouseInteriorLighting>().Initialize(p.plaster, p.roof, true, open);
             Porch(root, p);
             Shutters(root, p);
+            AttachHouseLod(root, p);
+        }
+
+        private static void AttachHouseLod(Transform root, WorldPalette p)
+        {
+            if (!Application.isPlaying) return;
+            var renderers = root.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0) return;
+            LodProxy.AttachHouse(root.gameObject, renderers, p.plaster, p.roof, 130f);
         }
 
         private static void Porch(Transform root, WorldPalette p)
@@ -1150,7 +1168,15 @@ namespace Ermo
 
         private static void Cistern(Transform root, WorldPalette p, WorldSampler sampler)
         {
-            if (TryBuildCistern(root,p,sampler)) return;
+            if (TryBuildCistern(root,p,sampler))
+            {
+                if (Application.isPlaying)
+                {
+                    var renderers = root.GetComponentsInChildren<Renderer>(true);
+                    LodProxy.AttachCistern(root.gameObject, renderers, p.concreteWhite, p.cisternMetal, 110f);
+                }
+                return;
+            }
             // Keeps old saves/worlds playable if the authored model is missing.
             Tower(root,p);
         }
@@ -1654,6 +1680,7 @@ namespace Ermo
                     float t = i / 8f;
                     line.SetPosition(i, Vector3.Lerp(start, end, t) + Vector3.down * (Mathf.Sin(t * Mathf.PI) * 1.4f));
                 }
+                LodProxy.AttachDetail(go, new Renderer[] { line }, 60f, Vector3.zero, Vector3.zero);
             }
         }
 

@@ -26,8 +26,8 @@ namespace Ermo.Editor
             Require(Count(cold, AtacarejoLayout.Kind.PortaCamara) == 1 && Count(cold, AtacarejoLayout.Kind.PlacaSetor) == 1,
                 "O Setor 13 perdeu a câmara.");
             Require(Count(exit, AtacarejoLayout.Kind.PortaSaida) == 1, "A saída não está no setor (0,2).");
-            Require(Count(cold, AtacarejoLayout.Kind.PortaFrigorifico) == 1 && Count(cold, AtacarejoLayout.Kind.PortaFundo) == 1,
-                "O frigorífico atrás da câmara 13 perdeu uma porta.");
+            Require(Count(cold, AtacarejoLayout.Kind.PortaFundo) == 1 && Count(cold, AtacarejoLayout.Kind.PortaFrigorifico) == 0,
+                "A câmara 13 deve abrir direto para a entrada de funcionários.");
             Require(Count(a, AtacarejoLayout.Kind.PortaCamara) == 0 && Count(a, AtacarejoLayout.Kind.PortaSaida) == 0,
                 "Câmara ou saída vazou para o vestíbulo.");
             var east = new AtacarejoLayout("ermo-001", Vector2Int.right);
@@ -104,7 +104,6 @@ namespace Ermo.Editor
             Walk(ExitWalk, false, "Caminho até a saída");
             Walk(ColdWalk, true, "Caminho até a câmara 13");
             Require(Clear(new Vector2(AtacarejoLayout.ColdDoor.x, AtacarejoLayout.ColdDoor.z), false) < .05f, "A porta da câmara não fecha o vão.");
-            Require(Clear(new Vector2(AtacarejoLayout.LockerDoor.x, AtacarejoLayout.LockerDoor.z), false) < .05f, "A porta do frigorífico não fecha o vão.");
             Require(Clear(new Vector2(AtacarejoLayout.NextDoor.x, AtacarejoLayout.NextDoor.z), false) < .05f, "A porta dos fundos não fecha o vão.");
 
             int exits = 0, plates = 0, cold = 0, coldSigns = 0;

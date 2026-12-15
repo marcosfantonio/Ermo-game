@@ -18,6 +18,8 @@ namespace Ermo
         public const int TargetFrameRate = 30;
 
         public static GraphicsPreset Current { get; private set; } = GraphicsPreset.Ermos;
+        public static float LodDistanceScale =>
+            Current == GraphicsPreset.Baixo ? .55f : Current == GraphicsPreset.Medio ? .8f : 1f;
 
         // Raised after a preset is applied so live scenes can refresh their
         // own WorldSettings (view distance, chunk budget and dressing).

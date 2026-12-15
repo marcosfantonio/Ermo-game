@@ -28,7 +28,7 @@ namespace Ermo
         private bool lastPixelGrid;
         private bool lastPixelatedUpscale;
         private bool lastFourThree;
-        private float speedBlur, fallBlur, windBlur, abyssDarkness, etherealVal, revealFlash;
+        private float speedBlur, fallBlur, lyingBlur, windBlur, abyssDarkness, etherealVal, revealFlash;
         private float externalImmersion = -1f;
         // Scripted radial smear for the prologue fall (0 = off, 1 = full).
         public float SpeedBlur
@@ -42,6 +42,13 @@ namespace Ermo
         {
             get => fallBlur;
             set => fallBlur = Mathf.Clamp01(value);
+        }
+
+        // Soft focus while the player lies on the ground waking up in Sítios.
+        public float LyingBlur
+        {
+            get => lyingBlur;
+            set => lyingBlur = Mathf.Clamp01(value);
         }
 
         // Gray, desaturated dream grade with stronger lens barrel distortion
@@ -163,7 +170,7 @@ namespace Ermo
             effect.SetFloat("_WhiteClip",profile.whiteClip);
             effect.SetFloat("_EdgeSoftness",profile.edgeSoftness);
             effect.SetFloat("_FocusBlur",Mathf.Max(CameraSimulation.FocusBlur,
-                speedBlur*.35f + fallBlur*.95f + windBlur*.25f));
+                speedBlur*.35f + fallBlur*.95f + windBlur*.25f + lyingBlur*.85f));
             effect.SetFloat("_WindBlur",ReducedMotion ? 0 : windBlur);
             effect.SetFloat("_AbyssDarkness",abyssDarkness);
             effect.SetFloat("_FlatQuantization",profile.flatQuantization);

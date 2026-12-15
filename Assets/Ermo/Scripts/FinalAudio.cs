@@ -108,17 +108,17 @@ namespace Ermo
             if (muffle != null)
                 muffle.cutoffFrequency = Mathf.Exp(Mathf.Lerp(Mathf.Log(22000f), Mathf.Log(380f), collapse));
 
-            UpdateSteps();
+            UpdateSteps(dt);
         }
 
-        private void UpdateSteps()
+        private void UpdateSteps(float dt)
         {
             Vector3 position = walker.transform.position;
             Vector3 delta = position - lastPosition;
             lastPosition = position;
             float planar = new Vector2(delta.x, delta.z).magnitude;
             bool moving = walking && !walker.MenuOpen && !walker.InputLocked && walker.Grounded &&
-                planar > .0001f && planar <= .35f;
+                StepCadence.IsMoving(planar,dt);
             if (steps == null) return;
             float tired = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.3f, 1f, fatigue));
             float pitch = Mathf.Lerp(1f, .72f, tired);

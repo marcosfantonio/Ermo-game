@@ -135,14 +135,9 @@ namespace Ermo.Editor
             var emission = new LocalKeyword(shader, "_EMISSION");
             var glow = new Dictionary<string, float>();
             if (kit.emissive != null) foreach (var e in kit.emissive) glow[e.name] = e.strength;
-            // A mobília repete a mesma malha dezenas de vezes por sala; GPU
-            // instancing mantém o custo de desenho baixo quando as salas
-            // carregadas se enchem de carteiras.
-            var instanced = new HashSet<string>();
-            if (kit.assets != null)
-                foreach (var asset in kit.assets)
-                    if (asset.folder == "Mobilia" && asset.materials != null)
-                        foreach (var name in asset.materials) instanced.Add(name);
+            // A mobília, os corredores e as salas repetem as mesmas malhas
+            // dezenas de vezes; GPU instancing mantém o custo de desenho baixo
+            // quando os setores carregados se enchem de carteiras e segmentos.
             int count = 0;
             Directory.CreateDirectory(MaterialDir);
             foreach (var entry in kit.palette ?? Array.Empty<Swatch>())
@@ -162,7 +157,7 @@ namespace Ermo.Editor
                 material.SetFloat("_Metallic", metal ? .65f : 0f);
                 material.SetFloat("_Smoothness", metal ? .5f : .1f);
                 material.SetFloat("_Glossiness", metal ? .5f : .1f);
-                material.enableInstancing = instanced.Contains(entry.name);
+                material.enableInstancing = true;
                 if (glow.TryGetValue(entry.name, out float strength))
                 {
                     material.SetKeyword(emission, true);
