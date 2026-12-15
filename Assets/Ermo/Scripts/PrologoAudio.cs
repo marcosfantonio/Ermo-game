@@ -68,7 +68,9 @@ namespace Ermo
             deafening = Source("Surdez da batida", null, 0f);
             if (walker != null && walker.View != null)
             {
-                deafFilter = walker.View.gameObject.AddComponent<AudioLowPassFilter>();
+                deafFilter = walker.View.GetComponent<AudioLowPassFilter>();
+                if (deafFilter == null)
+                    deafFilter = walker.View.gameObject.AddComponent<AudioLowPassFilter>();
                 deafFilter.enabled = false;
                 deafFilter.lowpassResonanceQ = 1f;
             }

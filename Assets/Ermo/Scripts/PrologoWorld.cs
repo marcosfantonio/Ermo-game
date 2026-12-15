@@ -155,6 +155,7 @@ namespace Ermo
             {
                 Bus.SetVisible(true);
                 Bus.ShowBackpack();
+                Bus.ShowKeepsakes(Art);
             }
             if (Road != null)
             {

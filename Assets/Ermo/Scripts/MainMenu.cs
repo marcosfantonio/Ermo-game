@@ -78,6 +78,7 @@ namespace Ermo
                 MenuSkin.ResetFocus();
             }
 
+            if (GameSession.ShowThanks) MenuSkin.Notice("Obrigado por jogar");
             if (MenuSkin.BottomBar(!starting)) Quit();
             MenuSkin.Credit();
             MenuSkin.Status();
