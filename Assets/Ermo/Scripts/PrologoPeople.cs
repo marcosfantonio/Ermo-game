@@ -23,7 +23,18 @@ namespace Ermo
         };
         private static Material[] atlas;
         private static Material phoneBody, phoneScreen;
+        private static EstacaoAssets cachedArt;
         private static bool warned;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            atlas = null;
+            phoneBody = null;
+            phoneScreen = null;
+            cachedArt = null;
+            warned = false;
+        }
 
         public static void BuildTerminalPeople(Transform parent, EstacaoAssets art)
         {
@@ -113,7 +124,10 @@ namespace Ermo
 
         private static bool Ensure(EstacaoAssets art)
         {
-            if (atlas != null) return true;
+            // The materials belong to the EstacaoAssets and are destroyed with
+            // it, so a new world (epilogue or another run) must rebuild them.
+            if (atlas != null && cachedArt == art) return true;
+            cachedArt = art;
             atlas = new Material[Textures.Length];
             for (int i = 0; i < Textures.Length; i++)
             {

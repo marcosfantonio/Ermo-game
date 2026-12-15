@@ -1,31 +1,21 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.InputSystem.Controls;
-using UnityEngine.SceneManagement;
 
 namespace Ermo
 {
-    // Development shortcuts available in every phase: 1 = sítios, 2 = balneário,
-    // 3 = atacarejo, 4 = escola, 5 = rodoviária, 6 = shopping, 7 = prólogo,
-    // 8 = despertar. The balneário is additive to the sítios, so entering it
-    // from the atacarejo first loads the sítios and then uses its water passage.
+    // Typed development shortcuts available in every phase.
     public sealed class PhaseHotkeys : MonoBehaviour
     {
-        private const string Sitios = "Assets/Ermo/Scenes/Sitios.unity";
-        private const string Atacarejo = AtacarejoWorld.ScenePath;
-        private const string Escola = SchoolWorld.ScenePath;
-        private const string Rodoviaria = RodoviariaBootstrap.ScenePath;
-        private const string Shopping = ShoppingWorld.ScenePath;
-        private const string Prologo = PrologoBootstrap.ScenePath;
-        private const string Despertar = FinalBootstrap.ScenePath;
         private const string CisternCode = "cisterna";
         private const string TobogaCode = "toboga";
         private const string FrigorificoCode = "frigorifico";
+        private const string SkipCode = "pular";
+        private const string MarlonCode = "marlon";
+        private const string NoclipCode = "noclip";
         // Only letters used by the typed shortcuts reach the buffer, so plain
         // WASD movement cannot fill it with unrelated characters.
         private static readonly Key[] CodeLetterKeys =
-            { Key.A, Key.B, Key.C, Key.E, Key.F, Key.G, Key.I, Key.N, Key.O, Key.R, Key.S, Key.T };
-        private static bool pendingBalnearioEntry;
+            { Key.A, Key.B, Key.C, Key.E, Key.F, Key.G, Key.I, Key.L, Key.M, Key.N, Key.O, Key.P, Key.R, Key.S, Key.T, Key.U };
         private FirstPersonWalker walker;
         private string typed = "";
         private float typedAt;
@@ -36,16 +26,7 @@ namespace Ermo
         {
             if (walker == null || walker.MenuOpen || walker.InputLocked ||
                 PhaseTransition.Busy || Keyboard.current == null) return;
-            var keyboard = Keyboard.current;
-            TickTypedCodes(keyboard);
-            if (Pressed(keyboard.digit1Key, keyboard.numpad1Key)) Load(Sitios);
-            else if (Pressed(keyboard.digit2Key, keyboard.numpad2Key)) EnterBalneario();
-            else if (Pressed(keyboard.digit3Key, keyboard.numpad3Key)) Load(Atacarejo);
-            else if (Pressed(keyboard.digit4Key, keyboard.numpad4Key)) Load(Escola);
-            else if (Pressed(keyboard.digit5Key, keyboard.numpad5Key)) Load(Rodoviaria);
-            else if (Pressed(keyboard.digit6Key, keyboard.numpad6Key)) Load(Shopping);
-            else if (Pressed(keyboard.digit7Key, keyboard.numpad7Key)) Load(Prologo);
-            else if (Pressed(keyboard.digit8Key, keyboard.numpad8Key)) Load(Despertar);
+            TickTypedCodes(Keyboard.current);
         }
 
         // Typing "cisterna" teleports the player to the nearest authored
@@ -66,6 +47,9 @@ namespace Ermo
                 if (typed.EndsWith(CisternCode)) { typed = ""; TeleportToCistern(); return; }
                 if (typed.EndsWith(TobogaCode)) { typed = ""; TeleportToToboga(); return; }
                 if (typed.EndsWith(FrigorificoCode)) { typed = ""; TeleportToFrigorifico(); return; }
+                if (typed.EndsWith(MarlonCode)) { typed = ""; SpawnMarlonRoom(); return; }
+                if (typed.EndsWith(SkipCode)) { typed = ""; SkipFinalWalk(); return; }
+                if (typed.EndsWith(NoclipCode)) { typed = ""; ToggleNoclip(); return; }
             }
         }
 
@@ -198,38 +182,34 @@ namespace Ermo
             Debug.Log("Atalho 'frigorifico': perto da entrada do frigorífico.");
         }
 
-        private void EnterBalneario()
+        private void SkipFinalWalk()
         {
-            var passage = walker.GetComponentInParent<WaterPassage>();
-            if (passage != null)
+            var sequence = walker != null ? walker.GetComponent<FinalSequence>() : null;
+            if (sequence == null || !sequence.SkipWalk())
             {
-                passage.JumpToWaterWorld();
+                Debug.LogWarning("Atalho 'pular': só funciona durante a caminhada do Despertar.");
                 return;
             }
-
-            // Atacarejo has no water passage. Return to its host phase first;
-            // ErmoBootstrap completes this request once the player is created.
-            pendingBalnearioEntry = true;
-            Load(Sitios);
+            Debug.Log("Atalho 'pular': caminhada pulada.");
         }
 
-        private static void Load(string path)
+        private void SpawnMarlonRoom()
         {
-            if (PhaseTransition.Busy || SceneManager.GetActiveScene().path == path) return;
-            PhaseTransition.Go(new PhaseDestination { scenePath = path, useSceneSpawn = true }, Color.black);
+            var world = SchoolWorld.Instance;
+            if (world == null || !world.Started)
+            {
+                Debug.LogWarning("Atalho 'marlon': o Laboratório de jogos só existe na Escola.");
+                return;
+            }
+            if (!world.SpawnMarlonRoom())
+                Debug.LogWarning("Atalho 'marlon': não foi possível abrir o Laboratório de jogos agora.");
         }
 
-        private static bool Pressed(KeyControl topRow, KeyControl keypad) =>
-            topRow.wasPressedThisFrame || keypad.wasPressedThisFrame;
-
-        public static void CompletePendingBalnearioEntry(WaterPassage passage)
+        private void ToggleNoclip()
         {
-            if (!pendingBalnearioEntry || passage == null) return;
-            pendingBalnearioEntry = false;
-            passage.JumpToWaterWorld();
+            walker.ToggleNoclip();
+            Debug.Log("Atalho 'noclip': " + (walker.Noclip ? "ativo (voo sem colisão)." : "desativado."));
         }
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() => pendingBalnearioEntry = false;
     }
 }

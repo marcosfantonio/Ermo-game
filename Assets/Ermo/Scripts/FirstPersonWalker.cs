@@ -14,6 +14,9 @@ namespace Ermo
         // pode continuar andando durante a transição.
         public bool InputLocked { get; set; }
         public bool ReducedMotion => false;
+        public bool Noclip { get; private set; }
+        private const float NoclipSpeed = 14f;
+        private const float NoclipBoostSpeed = 40f;
         // A rua final usa estes dois ajustes para tirar a corrida e diminuir o
         // ritmo conforme o cansaço; o resto das fases mantém os padrões.
         public bool AllowRunning { get; set; } = true;
@@ -158,6 +161,11 @@ namespace Ermo
                 ViewOrientation.localRotation = Quaternion.Euler(pitch,0,traversalRoll);
                 return;
             }
+            if (Noclip)
+            {
+                TickNoclip(keyboard, Time.deltaTime);
+                return;
+            }
             float x = (keyboard.dKey.isPressed ? 1 : 0) - (keyboard.aKey.isPressed ? 1 : 0);
             float z = (keyboard.wKey.isPressed ? 1 : 0) - (keyboard.sKey.isPressed ? 1 : 0);
             Vector2 input = Vector2.ClampMagnitude(new Vector2(x, z), 1);
@@ -181,6 +189,42 @@ namespace Ermo
             MoveCharacter(movement,Time.deltaTime);
             HeadUnderwater = inWater && View.transform.position.y < waterSurface-.02f;
             View.fieldOfView = Mathf.Lerp(View.fieldOfView, settings.fieldOfView + (running && !ReducedMotion ? 5.5f : 0), 1 - Mathf.Exp(-Time.deltaTime * 2));
+        }
+
+        public void ToggleNoclip() => SetNoclip(!Noclip);
+
+        public void SetNoclip(bool active)
+        {
+            if (Noclip == active || controller == null) return;
+            Noclip = active;
+            ResetCrouch();
+            fallSpeed = 0f; smoothedSpeed = 0f; IsRunning = false;
+            HeadUnderwater = false; riseHeld = false;
+            controller.enabled = !Noclip;
+            if (ViewOrientation != null)
+            {
+                ViewOrientation.localPosition = Vector3.up * StandEye;
+                ViewOrientation.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+            }
+            Physics.SyncTransforms();
+        }
+
+        // Flight cheat: moves in the look direction with WASD, Space/Ctrl (or C)
+        // go up/down and Shift boosts. The CharacterController stays disabled,
+        // so nothing blocks the player.
+        private void TickNoclip(Keyboard keyboard, float deltaTime)
+        {
+            float x = (keyboard.dKey.isPressed ? 1 : 0) - (keyboard.aKey.isPressed ? 1 : 0);
+            float z = (keyboard.wKey.isPressed ? 1 : 0) - (keyboard.sKey.isPressed ? 1 : 0);
+            Vector3 move = ViewOrientation.right * x + ViewOrientation.forward * z;
+            if (keyboard.spaceKey.isPressed) move += Vector3.up;
+            if (GameInput.CrouchHeld()) move -= Vector3.up;
+            if (move.sqrMagnitude > 1f) move.Normalize();
+            float speed = keyboard.leftShiftKey.isPressed ? NoclipBoostSpeed : NoclipSpeed;
+            transform.position += move * speed * deltaTime;
+            IsRunning = false;
+            HeadUnderwater = false;
+            View.fieldOfView = Mathf.Lerp(View.fieldOfView, settings.fieldOfView, 1 - Mathf.Exp(-deltaTime * 2));
         }
 
         // Hold Ctrl (or C): the capsule shrinks from the feet up and the eye

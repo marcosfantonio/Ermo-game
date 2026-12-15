@@ -90,7 +90,6 @@ namespace Ermo
             }
             PauseMenu.Attach(player.transform.gameObject, walker, "S Í T I O S");
             player.AddComponent<SitiosTutorialHints>().Initialize(walker);
-            PhaseHotkeys.CompletePendingBalnearioEntry(playerRig.GetComponent<WaterPassage>());
             startedAt = lying ? Time.unscaledTime - IntroFadeDuration : Time.unscaledTime;
         }
 

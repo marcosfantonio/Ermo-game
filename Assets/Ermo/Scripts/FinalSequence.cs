@@ -36,6 +36,14 @@ namespace Ermo
 
         private float seatedYaw, seatedPitch = -5f, seatedRoll;
         private float busAge;
+        private float busBaseFov = 62f;
+        private bool keepsakeMoment;
+        private float breathAge;
+        private bool breathingCut;
+        private AudioSource memoryMusic;
+        private AudioLowPassFilter memoryMusicFilter;
+        private int busBlinkIndex;
+        private static readonly float[] BusBlinkTimes = { 1.15f, 2.75f, 5.35f, 8.35f, 10.35f, 13.4f, 15.8f };
         private bool departureOutside;
         private Vector3 departureFeet;
         private Light moonLight;
@@ -47,6 +55,17 @@ namespace Ermo
 
         public float Fatigue => fatigue;
         public float Walked => walked;
+
+        // Development shortcut ("pular"): jumps straight from the walk to the
+        // collapse that cuts to the coach.
+        public bool SkipWalk()
+        {
+            if (stage != Stage.Walking) return false;
+            walked = totalDistance;
+            fatigue = 1f;
+            BeginCollapse();
+            return true;
+        }
 
         public void Initialize(FirstPersonWalker player, FinalStreetWorld streetWorld,
             PrologoWorld roadWorld, WorldSettings configuration, PauseMenu pause)
@@ -101,6 +120,9 @@ namespace Ermo
                     break;
                 case Stage.Ending:
                     UpdateEnding(dt);
+                    break;
+                case Stage.Leaving:
+                    UpdateMemoryMusic(dt, true, true);
                     break;
             }
         }
@@ -236,6 +258,8 @@ namespace Ermo
                 return;
             }
             busWorld.ShowBusOnRoad();
+            EnsureMoonLight();
+            moonLight.intensity = .42f;
 
             if (streetAudio != null)
             {
@@ -250,12 +274,20 @@ namespace Ermo
             busAudio.SetEngine(.17f);
             busAudio.SetRoad(.15f);
 
-            // Acorda já olhando as lembranças no banco ao lado; a partir daí
-            // o mouse controla o olhar sem precisar girar através dos bancos.
-            seatedYaw = 70f;
-            seatedPitch = 46f;
+            // Acorda olhando para baixo; o despertar no ônibus é uma sequência
+            // scriptada, sem controle do mouse.
+            busBaseFov = settings != null ? settings.fieldOfView : 62f;
+            if (walker.View != null) walker.View.fieldOfView = busBaseFov;
+            seatedYaw = 0f;
+            seatedPitch = 58f;
             seatedRoll = 0f;
             busAge = 0f;
+            blink = 0f;
+            blinkElapsed = 0f;
+            busBlinkIndex = 0;
+            keepsakeMoment = false;
+            breathAge = 0f;
+            breathingCut = false;
             departureOutside = false;
             stageTime = 0f;
             stage = Stage.BusWake;
@@ -265,19 +297,187 @@ namespace Ermo
         private void UpdateBusWake(float dt)
         {
             busAge += dt;
-            Vector2 look = GameInput.LookDelta(dt);
-            seatedYaw = Mathf.Clamp(seatedYaw + look.x, -84f, 84f);
-            seatedPitch = Mathf.Clamp(seatedPitch - look.y, -72f, 72f);
-            ApplySeatedPose(true);
+            UpdateBusBlink(dt);
 
-            // O primeiro frame visível já é dentro do ônibus em movimento.
-            float fade = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.55f, 2.55f, busAge));
+            float yaw, pitch;
+            EvaluateBusCamera(out yaw, out pitch);
+            float time = Time.time;
+            float wakeSway = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(2.2f, 4f, busAge));
+            float swayYaw = Mathf.Sin(time * 1.17f) * Mathf.Lerp(.5f, 2.2f, wakeSway);
+            float swayRoll = Mathf.Sin(time * 1.63f + .7f) * Mathf.Lerp(.35f, 2.4f, wakeSway);
+            float breathPitch = keepsakeMoment ? Mathf.Sin((busAge - 11f) * 1.7f) * .75f : 0f;
+            seatedYaw = yaw + swayYaw;
+            seatedPitch = pitch + breathPitch;
+            seatedRoll = swayRoll;
+            ApplySeatedPose(false);
+
+            // O primeiro frame visível já é dentro do ônibus em movimento; a
+            // cabeça sobe enquanto o preto some e os olhos piscam devagar.
+            float fade = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.45f, 2.55f, busAge));
             black = 1f - fade;
-            if (busAge >= 11.5f)
+
+            // Aproxima as lembranças no banco ao lado.
+            float zoom = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(10.25f, 12.25f, busAge));
+            if (walker.View != null) walker.View.fieldOfView = Mathf.Lerp(busBaseFov, 27f, zoom);
+
+            if (!keepsakeMoment && busAge >= 11f) BeginKeepsakeMoment();
+            if (keepsakeMoment && busAudio != null && !breathingCut)
+            {
+                breathAge += dt;
+                busAudio.SetBreathing(Mathf.Lerp(.72f, 1f, Mathf.Clamp01(breathAge / 9f)));
+            }
+            UpdateMemoryMusic(dt, false, false);
+
+            if (busAge >= 17.4f)
             {
                 stage = Stage.Departing;
                 stageTime = 0f;
                 departureOutside = false;
+            }
+        }
+
+        private void EvaluateBusCamera(out float yaw, out float pitch)
+        {
+            float photoYaw, photoPitch;
+            PhotoLookAngles(out photoYaw, out photoPitch);
+            const float downPitch = 58f;
+            yaw = 0f;
+            pitch = downPitch;
+            if (busAge < 1f) return;
+            if (busAge < 3f)
+            {
+                pitch = Mathf.Lerp(downPitch, -4f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1f, 3f, busAge)));
+                return;
+            }
+            if (busAge < 3.15f) { pitch = -4f; return; }
+            if (busAge < 4.3f)
+            {
+                float s = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(3.15f, 4.3f, busAge));
+                yaw = Mathf.Lerp(0f, -58f, s);
+                pitch = -4f;
+                return;
+            }
+            if (busAge < 5.2f) { yaw = -58f; pitch = -4f; return; }
+            if (busAge < 6.35f)
+            {
+                float s = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(5.2f, 6.35f, busAge));
+                yaw = Mathf.Lerp(-58f, 64f, s);
+                pitch = Mathf.Lerp(-4f, -2f, s);
+                return;
+            }
+            if (busAge < 7.05f) { yaw = 64f; pitch = -2f; return; }
+            if (busAge < 8.25f)
+            {
+                float s = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(7.05f, 8.25f, busAge));
+                yaw = Mathf.Lerp(64f, -80f, s);
+                pitch = Mathf.Lerp(-2f, -6f, s);
+                return;
+            }
+            if (busAge < 9.35f) { yaw = -80f; pitch = -6f; return; }
+            if (busAge < 11.15f)
+            {
+                float s = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(9.35f, 11.15f, busAge));
+                yaw = Mathf.Lerp(-80f, photoYaw, s);
+                pitch = Mathf.Lerp(-6f, photoPitch, s);
+                return;
+            }
+            yaw = photoYaw;
+            pitch = photoPitch;
+        }
+
+        private void PhotoLookAngles(out float yaw, out float pitch)
+        {
+            Vector3 eye = new Vector3(PrologoBusInterior.WindowSeatLocalX,
+                PrologoBusInterior.FloorY, PrologoBusInterior.SeatLocalZ + SeatForwardOffset) +
+                Vector3.up * 1.28f;
+            Vector3 photos = new Vector3(-.71f, 1.734f, -.19f);
+            Vector3 delta = photos - eye;
+            float flat = Mathf.Sqrt(delta.x * delta.x + delta.z * delta.z);
+            // As fotos ficam mais à esquerda do que o centro geométrico do
+            // conjunto pede; compensa o olhar para a esquerda.
+            yaw = Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg - 40f;
+            pitch = -Mathf.Atan2(delta.y, Mathf.Max(.001f, flat)) * Mathf.Rad2Deg;
+        }
+
+        private void UpdateBusBlink(float dt)
+        {
+            if (blinkElapsed <= 0f && busBlinkIndex < BusBlinkTimes.Length &&
+                busAge >= BusBlinkTimes[busBlinkIndex])
+            {
+                blinkDuration = busBlinkIndex == 0 || busBlinkIndex == BusBlinkTimes.Length - 1 ? .7f : .22f;
+                blinkElapsed = .0001f;
+                busBlinkIndex++;
+            }
+            if (blinkElapsed <= 0f)
+            {
+                blink = 0f;
+                return;
+            }
+            blinkElapsed += dt;
+            float t = Mathf.Clamp01(blinkElapsed / Mathf.Max(.01f, blinkDuration));
+            blink = Mathf.Pow(Mathf.Sin(t * Mathf.PI), 1.15f) * .95f;
+            if (t >= 1f)
+            {
+                blinkElapsed = 0f;
+                blink = 0f;
+            }
+        }
+
+        private void BeginKeepsakeMoment()
+        {
+            keepsakeMoment = true;
+            breathAge = 0f;
+            breathingCut = false;
+            if (busAudio != null) busAudio.PlayBreathingHeavy(.72f);
+            StartMemoryMusic();
+        }
+
+        private void StartMemoryMusic()
+        {
+            if (memoryMusic != null || walker == null) return;
+            var clip = Resources.Load<AudioClip>("Ermo/Audio/balneario");
+            if (clip == null)
+            {
+                Debug.LogWarning("Despertar: música do Balneário ausente em Resources/Ermo/Audio/balneario.");
+                return;
+            }
+            var musicObject = new GameObject("Música do Balneário — lembrança");
+            musicObject.transform.SetParent(walker.transform, false);
+            memoryMusic = musicObject.AddComponent<AudioSource>();
+            memoryMusic.clip = clip;
+            memoryMusic.loop = true;
+            memoryMusic.playOnAwake = false;
+            memoryMusic.spatialBlend = 0f;
+            memoryMusic.volume = 0f;
+            memoryMusicFilter = musicObject.AddComponent<AudioLowPassFilter>();
+            memoryMusicFilter.cutoffFrequency = 700f;
+            memoryMusicFilter.lowpassResonanceQ = .6f;
+            memoryMusic.Play();
+        }
+
+        private void StopMemoryMusic()
+        {
+            if (memoryMusic != null)
+            {
+                memoryMusic.Stop();
+                Destroy(memoryMusic.gameObject);
+            }
+            memoryMusic = null;
+            memoryMusicFilter = null;
+        }
+
+        private void UpdateMemoryMusic(float dt, bool open, bool fadeOut)
+        {
+            if (memoryMusic == null) return;
+            float master = settings != null ? settings.audioVolume : .7f;
+            float target = fadeOut ? 0f : (open ? .5f : .16f) * master;
+            float speed = fadeOut ? .4f * master : (open ? .35f : .18f);
+            memoryMusic.volume = Mathf.MoveTowards(memoryMusic.volume, target, dt * speed);
+            if (memoryMusicFilter != null)
+            {
+                float cutoff = open ? 22000f : 700f;
+                memoryMusicFilter.cutoffFrequency = Mathf.MoveTowards(memoryMusicFilter.cutoffFrequency,
+                    cutoff, dt * (open ? 30000f : 500f));
             }
         }
 
@@ -289,11 +489,28 @@ namespace Ermo
             {
                 ApplySeatedPose(true);
                 black = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, .55f, stageTime));
+                if (keepsakeMoment && busAudio != null && !breathingCut)
+                {
+                    breathAge += dt;
+                    busAudio.SetBreathing(Mathf.Lerp(.72f, 1f, Mathf.Clamp01(breathAge / 9f)));
+                }
+                UpdateMemoryMusic(dt, false, false);
                 if (stageTime >= .55f) EnterOutside();
                 return;
             }
 
             UpdateOutsideCamera();
+            if (keepsakeMoment && busAudio != null && !breathingCut)
+            {
+                breathAge += dt;
+                busAudio.SetBreathing(Mathf.Lerp(.72f, 1f, Mathf.Clamp01(breathAge / 9f)));
+                if (stageTime >= 1.05f)
+                {
+                    breathingCut = true;
+                    busAudio.StopBreathing();
+                }
+            }
+            UpdateMemoryMusic(dt, true, false);
             float fadeIn = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, .95f, stageTime - .55f));
             black = 1f - fadeIn;
 
@@ -329,19 +546,24 @@ namespace Ermo
             black = 1f;
 
             if (busAudio != null) busAudio.FadeOutEngine();
-            if (moonLight == null)
-            {
-                var moonObject = new GameObject("Lua do despertar");
-                if (busWorld != null) moonObject.transform.SetParent(busWorld.transform, false);
-                moonObject.transform.rotation = Quaternion.Euler(38f, -35f, 0f);
-                moonLight = moonObject.AddComponent<Light>();
-                moonLight.type = LightType.Directional;
-                moonLight.color = new Color(.56f, .66f, .86f);
-                moonLight.intensity = .55f;
-                moonLight.shadows = LightShadows.None;
-            }
+            if (walker.View != null && settings != null) walker.View.fieldOfView = settings.fieldOfView;
+            EnsureMoonLight();
+            moonLight.intensity = .55f;
             RenderSettings.ambientLight = new Color(.045f, .055f, .08f);
             UpdateOutsideCamera();
+        }
+
+        private void EnsureMoonLight()
+        {
+            if (moonLight != null) return;
+            var moonObject = new GameObject("Lua do despertar");
+            if (busWorld != null) moonObject.transform.SetParent(busWorld.transform, false);
+            moonObject.transform.rotation = Quaternion.Euler(38f, -35f, 0f);
+            moonLight = moonObject.AddComponent<Light>();
+            moonLight.type = LightType.Directional;
+            moonLight.color = new Color(.56f, .66f, .86f);
+            moonLight.intensity = .55f;
+            moonLight.shadows = LightShadows.None;
         }
 
         private void UpdateOutsideCamera()
@@ -389,6 +611,7 @@ namespace Ermo
         {
             if (departureOutside) UpdateOutsideCamera();
             else ApplySeatedPose(true);
+            UpdateMemoryMusic(dt, true, false);
             black = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, 1.2f, stageTime));
             titleAlpha = 0f;
 
@@ -431,7 +654,8 @@ namespace Ermo
             GUI.matrix = Matrix4x4.Scale(Vector3.one * scale);
             float width = Screen.width / scale, height = Screen.height / scale;
 
-            float cover = Mathf.Clamp01(Mathf.Max(black, stage == Stage.Walking ? blink : 0f));
+            float cover = Mathf.Clamp01(Mathf.Max(black,
+                stage == Stage.Walking || stage == Stage.BusWake ? blink : 0f));
             if (cover > .001f && !walker.MenuOpen)
             {
                 GUI.color = new Color(0f, 0f, 0f, cover);
@@ -449,5 +673,7 @@ namespace Ermo
             }
             GUI.color = Color.white;
         }
+
+        private void OnDestroy() => StopMemoryMusic();
     }
 }

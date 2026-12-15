@@ -85,7 +85,8 @@ namespace Ermo
             var prefab = kit != null ? kit.Sala(room.Large) : null;
             if (prefab == null) return;
             var go = Object.Instantiate(prefab, root);
-            go.name = (room.Special ? "Sala especial " :
+            go.name = (room.Marlon ? "Laboratório de jogos " :
+                       room.Special ? "Sala especial " :
                        room.Large ? "Sala A " : "Sala B ") +
                       Mathf.RoundToInt(room.World.x / SchoolLayout.Tile) + "," +
                       Mathf.RoundToInt(room.World.z / SchoolLayout.Tile);
@@ -113,6 +114,12 @@ namespace Ermo
             holder.AddComponent<SchoolLamp>().Begin(light, hash);
             detailObjects.Add(holder);
 
+            if (room.Marlon)
+            {
+                go.AddComponent<SchoolMarlonRoom>().Initialize(seed);
+                AddIfPresent(go.transform, SchoolMarlonRoom.HolderName, detailObjects);
+                return;
+            }
             if (room.Special)
             {
                 var special = go.AddComponent<SchoolSpecialRoom>();

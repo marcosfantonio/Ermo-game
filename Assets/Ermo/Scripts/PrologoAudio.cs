@@ -260,6 +260,16 @@ namespace Ermo
             breathing.Play();
         }
 
+        public void SetBreathing(float volume)
+        {
+            if (breathing != null) breathing.volume = Mathf.Clamp01(volume) * master;
+        }
+
+        public void StopBreathing()
+        {
+            if (breathing != null) breathing.Stop();
+        }
+
         public void PlayPA(int index, float volume = .32f)
         {
             var clip = Resources.Load<AudioClip>("Ermo/Audio/rodoviaria_pa_" + index + "_aviso");

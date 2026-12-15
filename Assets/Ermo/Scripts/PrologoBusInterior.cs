@@ -117,9 +117,10 @@ namespace Ermo
             if (backpack != null) backpack.SetActive(true);
         }
 
-        // Epilogue keepsakes left on the seat beside seat 14: six photos of
-        // the phases and the used ticket to ERMOS. Built only when the final
-        // bus ride needs them, so the prologue cabin stays untouched.
+        // Epilogue keepsakes left on the seat beside seat 14: five photos
+        // taken from the project's fotos folder (each one a different file)
+        // and the used ticket to ERMOS. Built only when the final bus ride
+        // needs them, so the prologue cabin stays untouched.
         public void ShowKeepsakes(EstacaoAssets art)
         {
             if (art == null || propsRoot == null) return;
@@ -136,20 +137,18 @@ namespace Ermo
 
             // The top of each print points toward the aisle (+X) so the
             // seated passenger reads them by turning to the right.
-            AddKeepsake(art, mesh, "Foto — Prólogo", "foto_prologo",
+            AddKeepsake(art, mesh, "Foto — Beco", "foto_beco",
                 new Vector3(-.80f, 1.734f, -.33f), .125f, .156f, -5f);
             AddKeepsake(art, mesh, "Foto — Sítios", "foto_sitios",
                 new Vector3(-.80f, 1.734f, -.19f), .125f, .156f, 2f);
             AddKeepsake(art, mesh, "Foto — Balneário", "foto_balneario",
                 new Vector3(-.80f, 1.734f, -.05f), .125f, .156f, -3f);
-            AddKeepsake(art, mesh, "Foto — Shopping", "foto_shopping",
-                new Vector3(-.62f, 1.734f, -.33f), .125f, .156f, 4f);
             AddKeepsake(art, mesh, "Foto — Atacarejo", "foto_atacarejo",
                 new Vector3(-.62f, 1.734f, -.19f), .125f, .156f, -3f);
             AddKeepsake(art, mesh, "Foto — Escola", "foto_escola",
                 new Vector3(-.62f, 1.734f, -.05f), .125f, .156f, 5f);
             AddKeepsake(art, mesh, "Passagem usada — ERMOS", "passagem_ermos",
-                new Vector3(-.945f, 1.738f, -.19f), .25f, .094f, 5f, .34f);
+                new Vector3(-.945f, 1.738f, -.19f), .25f, .094f, 5f);
 
             // A small reading lamp lifts the prints out of the dark cabin.
             var lampObject = new GameObject("Luz das lembranças");
@@ -158,7 +157,7 @@ namespace Ermo
             var lamp = lampObject.AddComponent<Light>();
             lamp.type = LightType.Point;
             lamp.color = new Color(1f, .88f, .68f);
-            lamp.intensity = .55f;
+            lamp.intensity = .12f;
             lamp.range = 2.1f;
             lamp.shadows = LightShadows.None;
 
@@ -166,7 +165,7 @@ namespace Ermo
         }
 
         private void AddKeepsake(EstacaoAssets art, Mesh mesh, string name, string resource,
-            Vector3 localCenter, float width, float height, float yaw, float emission = .26f)
+            Vector3 localCenter, float width, float height, float yaw)
         {
             var texture = Resources.Load<Texture2D>("Ermo/Despertar/" + resource);
             if (texture == null)
@@ -174,16 +173,12 @@ namespace Ermo
                 Debug.LogWarning("Despertar: textura ausente em Resources/Ermo/Despertar/" + resource);
                 return;
             }
-            var material = new Material(art.Base.LitShader) { name = name };
-            material.SetColor("_BaseColor", Color.white);
+            // Unlit so the cabin lamps and moonlight cannot blow out the
+            // photographs; the texture itself carries the intended exposure.
+            var material = new Material(art.Base.UnlitShader) { name = name };
+            material.SetColor("_BaseColor", new Color(.78f, .78f, .78f, 1f));
             material.SetTexture("_BaseMap", texture);
-            material.SetFloat("_Smoothness", .02f);
-            material.SetFloat("_Metallic", 0f);
             material.SetFloat("_Cull", 0f);
-            material.EnableKeyword("_EMISSION");
-            material.SetTexture("_EmissionMap", texture);
-            material.SetColor("_EmissionColor", new Color(emission, emission, emission));
-            material.globalIlluminationFlags = UnityEngine.MaterialGlobalIlluminationFlags.RealtimeEmissive;
             keepsakeOwned.Add(material);
 
             var print = new GameObject(name);

@@ -435,7 +435,17 @@ namespace Ermo
         {
             ring++;
             ringPaused = false;
-            ExpireSpecialRoomIfNeeded();
+            if (specialActive && specialPlan.Marlon)
+            {
+                specialActive = false;
+                specialEntered = false;
+                specialPlan = default;
+                specialRoomChunk = default;
+                specialDoorChunk = default;
+                specialSpawnRing = -1;
+                SchoolGuide.End();
+            }
+            else ExpireSpecialRoomIfNeeded();
             nextRingAt = Time.time + SchoolLayout.BellInterval(Seed, ring);
             RollSpecialRoom();
             foreach (var door in SchoolDoor.All) door.CloseImmediate();
@@ -553,10 +563,13 @@ namespace Ermo
             return TryChooseSpecialPlan(SchoolLayout.ChunkOf(here.x, here.z), out plan);
         }
 
-        bool TryChooseSpecialPlan(Vector2Int chunk, out SchoolLayout.SpecialPlan plan)
+        bool TryChooseSpecialPlan(Vector2Int chunk, out SchoolLayout.SpecialPlan plan) =>
+            TryChooseSpecialPlan(chunk, out plan, false);
+
+        bool TryChooseSpecialPlan(Vector2Int chunk, out SchoolLayout.SpecialPlan plan, bool marlon)
         {
             plan = default;
-            if (player == null || visits >= 3) return false;
+            if (player == null || (!marlon && visits >= 3)) return false;
             Vector3 here = LayoutPosition(player.position);
             var normalByChunk = new Dictionary<Vector2Int, SchoolLayout>();
 
@@ -633,8 +646,8 @@ namespace Ermo
 
             if (!found) return false;
             plan = new SchoolLayout.SpecialPlan(true, bestBx, bestBz, bestSide,
-                                                Mathf.Min(visits + 1, 3), bestDoor,
-                                                bestYaw, bestCorridorYaw);
+                                                marlon ? 0 : Mathf.Min(visits + 1, 3),
+                                                bestDoor, bestYaw, bestCorridorYaw, marlon);
             return true;
         }
 
@@ -691,6 +704,31 @@ namespace Ermo
             CompleteShellNow(coordinate);
         }
 
+        // Laboratório de jogos: sala especial do atalho digitado "marlon".
+        // Substitui a sala ativa e reconstrói os chunks carregados para a
+        // planta aplicar a reserva do bloco e da porta.
+        public bool SpawnMarlonRoom()
+        {
+            if (!Started || Busy || finaleActive) return false;
+            if (!TryChooseSpecialPlan(CurrentChunk, out var plan, true))
+            {
+                Debug.LogWarning("[Escola] Laboratório de jogos: nenhum bloco livre no chunk atual.");
+                return false;
+            }
+            specialPlan = plan;
+            specialActive = true;
+            specialEntered = false;
+            specialSpawnRing = ring;
+            SetSpecialChunks(plan);
+            Generate(Seed, LayoutPosition(player.position));
+            EnsureSafe();
+            CompleteDetailsNow(specialRoomChunk);
+            CompleteDetailsNow(specialDoorChunk);
+            Debug.Log($"[Escola] Laboratório de jogos surgiu no bloco {plan.BlockX},{plan.BlockZ} " +
+                      $"lado {plan.Side}.");
+            return true;
+        }
+
         // Usado pelos testes de Play Mode para chegar direto aos três estados
         // sem esperar o sino. O jogador nunca chama isto.
         public bool DebugSpawnSpecialRoom()
@@ -741,6 +779,19 @@ namespace Ermo
         void EnterSpecialRoom()
         {
             if (!specialActive || specialEntered || finaleActive) return;
+            if (specialPlan.Marlon)
+            {
+                specialEntered = true;
+                specialActive = false;
+                specialPlan = default;
+                specialRoomChunk = default;
+                specialDoorChunk = default;
+                specialSpawnRing = -1;
+                if (SchoolMarlonRoom.Current != null) SchoolMarlonRoom.Current.MarkEntered();
+                SchoolGuide.End();
+                Debug.Log("[Escola] Laboratório de jogos visitado.");
+                return;
+            }
             specialEntered = true;
             specialActive = false;
             specialPlan = default;

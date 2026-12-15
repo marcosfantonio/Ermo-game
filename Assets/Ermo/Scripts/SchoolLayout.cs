@@ -50,13 +50,16 @@ namespace Ermo
             public readonly bool Large;
             public readonly Vector3 World;
             public readonly int Yaw;
-            // Sala especial da Etapa 3; Visit é 1, 2 ou 3.
+            // Sala especial da Etapa 3; Visit é 1, 2 ou 3. Marlon é o
+            // laboratório de jogos do atalho digitado.
             public readonly bool Special;
             public readonly int Visit;
-            public Room(bool large, Vector3 world, int yaw, bool special = false, int visit = 0)
+            public readonly bool Marlon;
+            public Room(bool large, Vector3 world, int yaw, bool special = false, int visit = 0,
+                        bool marlon = false)
             {
                 Large = large; World = world; Yaw = yaw;
-                Special = special; Visit = visit;
+                Special = special; Visit = visit; Marlon = marlon;
             }
         }
 
@@ -73,13 +76,15 @@ namespace Ermo
             public readonly Vector3 Door;
             public readonly int Yaw;
             public readonly int CorridorYaw;
+            public readonly bool Marlon;
 
             public SpecialPlan(bool active, int blockX, int blockZ, int side, int visit,
-                               Vector3 door, int yaw, int corridorYaw)
+                               Vector3 door, int yaw, int corridorYaw, bool marlon = false)
             {
                 Active = active;
                 BlockX = blockX; BlockZ = blockZ; Side = side; Visit = visit;
                 Door = door; Yaw = yaw; CorridorYaw = corridorYaw;
+                Marlon = marlon;
             }
         }
 
@@ -137,7 +142,8 @@ namespace Ermo
                 float bx0 = 2f + ModuleSize * special.BlockX;
                 float bz0 = 2f + ModuleSize * special.BlockZ;
                 if (ChunkOf(bx0 + BlockSize * .5f, bz0 + BlockSize * .5f) == Chunk)
-                    rooms.Add(new Room(true, special.Door, special.Yaw, true, special.Visit));
+                    rooms.Add(new Room(true, special.Door, special.Yaw, true, special.Visit,
+                                       special.Marlon));
 
                 specialDoorCell = DoorCell(special.Door, special.Yaw);
                 // Todos os chunks precisam saber que este tile está reservado,

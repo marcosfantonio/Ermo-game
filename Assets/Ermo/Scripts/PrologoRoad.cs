@@ -248,6 +248,17 @@ namespace Ermo
             MakeBox("Campo do corredor", new Vector3(CorridorX, -.25f, (fieldStart + fieldEnd) * .5f),
                 new Vector3(fieldWidth, .2f, fieldEnd - fieldStart), grass, Quaternion.identity, false, false);
 
+            // Fill the terminal lot around the road when the epilogue hides
+            // the station, so the coach windows do not show a void beside the
+            // asphalt. In the prologue the station ground (.15 top) covers it.
+            const float exitGroundStart = -12f;
+            float exitGroundEnd = fieldStart + 4f;
+            var exitGrass = art.Tiled(art.Grass, "epilogue ground", fieldWidth, exitGroundEnd - exitGroundStart, 7f);
+            MakeBox("Campo da saída do epílogo",
+                new Vector3(CorridorX, -.26f, (exitGroundStart + exitGroundEnd) * .5f),
+                new Vector3(fieldWidth, .2f, exitGroundEnd - exitGroundStart),
+                exitGrass, Quaternion.identity, false, false);
+
             // Vegetation is scattered organically, denser near the road and
             // thinning out toward the fogged edges, instead of regular rows.
             // It starts where the corridor ground begins (z = 210) so no tree
