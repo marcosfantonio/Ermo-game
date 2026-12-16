@@ -13,7 +13,6 @@
 - No topo de cada tobogã, **E** inicia a descida deitada, acelerando conforme a inclinação, seguida de mergulho e recuperação da postura na piscina. O menu pausa a descida. Não há prompt de texto.
 - Uma lâmina animada acompanha o fundo dos tobogãs e derrama na piscina. Apoios da própria calha ficam abaixo dela; apoios que cruzariam outra descida são omitidos. No trecho intermediário, colunas de uma estrutura de tubulação superior atravessam as laterais do trajeto, mantendo o centro livre para deslizar.
 - O tobogã especial só pode existir a partir de **800 m** da chegada. A chance por setor com tobogã segue a mesma curva das outras saídas: **20% em 800 m**, **70% em 1.600 m** e **100% em 2.400 m**. Como só um em cada quatro setores de 160 m tem tobogã (candidato médio a cada ~640 m), a chance é ajustada por esse espaçamento com `PassageChance`, mantendo o mesmo ritmo médio das demais fases.
-- A validação batch também verifica início apenas no topo, pausa, término na água, restauração da câmera, ausência de placas e disponibilidade da música.
 
 `Assets/Ermo/Scenes/Balneario.unity` é o segundo cenário. **Não é um parque fechado nem uma cópia repetida do parque inicial**: o mundo é amostrado por coordenadas, com setores gerados durante a exploração e descartados à distância. Não há cerca externa, portão delimitando a fase ou borda final navegável.
 
@@ -56,16 +55,6 @@ O gramado é o fundo contínuo do mundo. Pavimentação fica nas faixas orgânic
 - Torres, desembocaduras, quiosques, praças elevadas e rampas têm áreas reservadas antes da decoração. Guarda-corpos protegem somente desníveis e atrações, nunca os limites dos setores.
 - Respingos de passos dependem da piscina do setor atual; caminhar no piso seco não reproduz passos na água. Dentro d'água, `Assets/Ermo/Audio/andar_agua.wav` toca como leito contínuo, iniciado e acelerado pelo mesmo compasso de passos do caminhante (a corrida aumenta o pitch para acompanhar a passada maior). Nadar ou sair da água silencia o leito.
 
-## Testes
-
-**Ermo → Validate Balneario Layout** verifica 128 seeds de chegada e 128 endereços distantes: determinismo, quatro temas, quantidades variáveis, profundidades fundas/rasas com prateleira, escada de degraus na saída norte, som distribuído nas calhas, coordenadas negativas, circulação, afastamentos e continuidade dos passeios nas bordas.
-
-Em uma cópia isolada do projeto:
-
-```
-Unity -batchmode -nographics -projectPath <copia> -executeMethod Ermo.Editor.BalnearioValidation.RunBatch -logFile <log>
-```
-
-O teste físico verifica fundos sem tampa, prateleira rasa, escada de piscina (alcance, degraus, subida passo a passo, apoio no deck e retorno ao estado de caminhada), caminhada entre setores, rampa de praça elevada, viagem distante, descarregamento, origem flutuante e reconstrução da origem. Sem `-nographics`, também captura `Logs/ErmoBalnearioArrival.png`, `Logs/ErmoBalnearioOverview.png`, `Logs/ErmoBalnearioStairs.png` e `Logs/ErmoBalnearioLadder.png`; a vista aérea usa uma distância de névoa maior só para inspeção. O teste completo `ErmoPlayModeValidation.RunBatch` continua verificando a travessia rural → água, efeitos e captura Dreamcore.
+## Limites do protótipo
 
 Ainda não há natação livre, reflexos planares das construções, fluido físico ou controlador dedicado de descida nos toboáguas. Quiosques são cenográficos. A água dos reservatórios não foi alterada.

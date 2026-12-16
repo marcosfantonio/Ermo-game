@@ -99,14 +99,3 @@ Se a cena de destino já tiver um `FirstPersonWalker`, o Atacarejo usa esse joga
 
 Modelos: `Assets/Ermo/Modelos/Atacarejo/gerar_atacarejo.py` (Blender) gera `.blend`, `.fbx` e `kit.json`;
 **Ermo > Rebuild Atacarejo Prefabs** cria materiais URP e prefabs a partir deles.
-
-## Testar
-
-Com a Unity fechada: `testar_atacarejo.bat` (ou `testar_atacarejo.bat semblender` para pular o Blender).
-Caminhos diferentes: `set UNITY=...` / `set BLENDER=...` antes. Com a Unity aberta: **Ermo > Test Atacarejo Play Mode**.
-
-Etapas: modelos (Blender) → prefabs → validação da planta (rotas sem bloqueio, portas fechando os vãos,
-luzes de rota intactas, vão de 2 m do elevador especial) → Play Mode (acorda no vestíbulo, passos,
-SAÍDA abre a antessala, elevador normal chama/entra/fecha/sobe falsamente/reabre, câmara 13 ativa
-abre/fecha/reabre, elevador especial desce/flutua/cai/fade e acorda deitado na Escola). Resultado em
-`Logs/atacarejo-status.txt`; relatório e capturas em `Logs/Atacarejo/`.

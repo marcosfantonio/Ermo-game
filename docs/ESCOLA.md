@@ -122,18 +122,7 @@ A seed escolhe **um estilo para a fase inteira** (`WorldHash.Of(seed + "/escola/
 
 Cada tile ganha um fluorescente fraco, verde, determinístico por tile: ele respira devagar e muito raramente pisca. O brilho real vem do painel emissivo (`luz`) no forro; a luz direcional é só um sussurro e não faz sombra. Cada porta com sala recebe ainda uma luz fraca logo abaixo do batente: o vão tem 0,75 m de profundidade e a luz do forro não alcança a face voltada para baixo, que antes lia como um buraco preto. As duas emissões usam a keyword **local** `_EMISSION` do URP. O céu é removido e o reflexo padrão é um cubemap quase preto. Uma névoa exponencial escura e densa (`FogDensity = .044`), no estilo dos Sítios, fecha o horizonte em `RenderDistance = (ViewRadius + 1) × 24 m` (120 m com `ViewRadius = 4`); o olho limpa na mesma cor, então um vão não construído lê como escuridão, nunca como buraco. A casca de cada chunk usa materiais autoiluminados discretos na cor base: como o URP no OpenGL só renderiza 32 luzes adicionais por câmera, as salas e corredores distantes continuam visíveis mesmo quando as luzes reais saem do limite; perto do jogador, as luzes reais continuam ativas como destaque.
 
-## Testes
-
-No editor:
+## Editor
 
 - **Ermo → Rebuild School Prefabs** relê o `kit.json`, refaz materiais e prefabs e preenche o kit; **Rebuild School Scene** e **Rebuild School Scene (force)** gravam `Escola.unity`.
-- **Ermo → Validate School Layout** confere a planta determinística, os 20 tiles por chunk, os vizinhos de cada corredor, a folga de 1,5 m até as paredes, o spawn livre, o volume assinado das 15 malhas, o piso virado para cima, toda porta com sala atrás, toda sala com porta, o anel do sino mudando a distribuição, o collider de cada detalhe dentro da malha, o forro do vão, a porta fechada bloqueando raios dos dois lados, as 4 peças de mobília no kit e a planta da mobília (limites internos, corredor de entrada livre, sem sobreposição, as três variantes organizadas, a variante bagunçada grande/pequena e a folga de 0,78 m atrás da mesa do professor). Também confere a chance/pity da sala bagunçada (média de 2 a 4 badaladas), os três níveis de mobília e o caso de emenda em que a sala fica num chunk e a porta no vizinho.
-- **Ermo → Test School Play Mode** valida a planta, entra em Play Mode, caminha 120 m em linha reta por três cruzamentos e duas emendas, dobra num cruzamento e caminha mais 36 m; no caminho confere que os passos da escola existem e já emitiram som, e que o zumbido das lâmpadas está audível e a crepitação sobe na porta especial. Depois vai até uma porta fechada, confere que ela segura o jogador, mira e abre com `TryInteract` (o mesmo caminho do E), entra na sala, confere que o contador do sino congelou, confere a mobília da sala (peças, malhas, materiais e colliders), tira a captura `11_sala_mobiliada`, volta, confere a retomada com folga, toca o sino e confere o dropout escuro (`10_sino_dropout`), o rebuild adiado, o tempo medido em ms e que as portas carregadas mudaram. No fim, usa `DebugSpawnSpecialRoom` para percorrer as três visitas, abre a porta especial, confere os riscos/mobília de cada estado e o início do final. Grava as capturas Dreamcore em `Logs/Escola/` (`12_sala_especial_*`, `13_sala_especial_*`, `14_final_sala_inicio`, `15_final_sala`).
-
-Em lote (sem `-nographics` quando quiser as capturas):
-
-```
-Unity -batchmode -projectPath <projeto> -executeMethod Ermo.Editor.SchoolValidation.Batch -logFile <log>
-Unity -batchmode -projectPath <projeto> -executeMethod Ermo.Editor.SchoolPrefabs.RebuildBatch -logFile <log>
-Unity -batchmode -projectPath <projeto> -executeMethod Ermo.Editor.SchoolPlayModeValidation.RunBatch -logFile <log>
-```
+- Em lote: `Unity -batchmode -projectPath <projeto> -executeMethod Ermo.Editor.SchoolPrefabs.RebuildBatch -logFile <log>`

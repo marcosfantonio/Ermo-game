@@ -42,7 +42,3 @@ Durante a descida, `PixelLens` acrescenta distorção, absorção de vermelho, d
 - As piscinas do balneário usam captura cúbica HDR local das construções, atualizada periodicamente; não é SSR nem reflexão planar.
 - A continuidade usa a água real da cisterna para esconder o remapeamento entre cenas; não é um portal geométrico que permite ver o outro mundo através de uma abertura transparente.
 - Não há retorno ao reservatório pelo mundo de água nesta primeira versão.
-
-## Validação
-
-`Ermo → Validate Generation` verifica shaders e inclusão da cena no build. O smoke test batch verifica subida/colisão, carga sob demanda, passagem, isolamento do shader do mar, áudio de entrada/saída, filtro subaquático, gotas, pausa e secagem. Captura `Logs/ErmoUnderwaterPreview.png` e `Logs/ErmoWaterWorldPreview.png` na cópia de validação. O teste batch não avalia a qualidade auditiva/perceptual dos efeitos.

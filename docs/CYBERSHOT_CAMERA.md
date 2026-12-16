@@ -65,9 +65,3 @@ Each layer has its own Inspector intensity. No terrain, house, collision or basi
 - Motion blur is URP's vector-based filter, not optical flow. The 1/60 s shutter/frame ratio scales intensity; the profile's `Maximum Blur` is forwarded to URP's clamp. **URP 17.6's built-in CameraAndObjects shader does not enforce that clamp on every object-vector sample**, so it is not a strict per-object smear limit; very fast animated props can exceed it. No second blur is stacked to hide this limitation.
 - Exposure metering is a sparse image estimate, not a full-resolution histogram. AWB is intentionally conservative. Noise is a CCD-inspired digital approximation, not film grain.
 - The isolated volume uses layer 31. If adding another camera-specific volume system, reserve a different layer/mask rather than sharing this one.
-
-## Validation
-
-**Ermo → Validate Cyber-shot Camera** checks all three profiles, deterministic exposure/AWB adaptation, a simulated idle minute, bounded walking/inertia, pause, reduced motion and both shader passes. **Validate Generation** includes these checks and the existing world/audio regressions.
-
-The separate-copy Play Mode smoke test additionally checks fixed Dreamcore/digital/fog settings, exact capture resolutions (640×480 default and 800×600 selectable, even when the window is smaller), aspect/filtering, motion-vector configuration, successful GPU metering, capture-only 29.97 fps cadence, actual dark/bright rendered test-card transitions, and grounded jump/landing with no menu or double jump. Temporary cards exist only in the batch test, never in the authored scene. Captures are saved in `Logs/` in the validation copy.
