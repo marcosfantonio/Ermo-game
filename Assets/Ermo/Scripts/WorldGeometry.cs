@@ -112,6 +112,13 @@ namespace Ermo
                 road.SetColor("_BaseColor", settings.roadTexture != null ? Color.white : new Color(.84f,.77f,.59f));
                 road.SetFloat("_Grass", 0);
                 road.SetFloat("_TextureScale", 1);
+                // Paint the winding road into the terrain surface itself; the
+                // shader blends this texture with the meadow using an organic
+                // brush mask along WorldSampler.RoadX.
+                grass.SetTexture("_RoadTex", settings.roadTexture != null ? settings.roadTexture : Texture2D.whiteTexture);
+                grass.SetColor("_RoadBaseColor", settings.roadTexture != null ? Color.white : new Color(.84f,.77f,.59f));
+                grass.SetFloat("_RoadWidth", settings.roadWidth);
+                grass.SetFloat("_RoadTextureScale", 1);
                 plaster.SetTexture("_MainTex", settings.plasterTexture);
                 plaster.SetColor("_BaseColor", new Color(1,.98f,.91f)); plaster.SetFloat("_TextureScale",2);
                 roof.SetTexture("_MainTex", settings.roofTexture); roof.SetColor("_BaseColor", Color.white); roof.SetFloat("_TextureScale",4);
@@ -329,54 +336,23 @@ namespace Ermo
             var mesh = new Mesh { name = "Meadow terrain", vertices = vertices.ToArray(), normals = normals.ToArray(), colors = colors.ToArray(), uv = uv.ToArray(), triangles = triangles.ToArray() };
             if (settings.terrainStyle != TerrainStyle.Perlin && !settings.smoothTerrainNormals) MakeFlat(mesh);
             mesh.RecalculateBounds();
-            MeshObject("Ground", root.transform, mesh, palette.grass, true);
-            BuildRoad(root.transform, record, settings, sampler, palette.road);
-            BuildDriveways(root.transform, record, settings, sampler, palette);
+            var ground = MeshObject("Ground", root.transform, mesh, palette.grass, true);
+            // Roads and driveways are painted into the terrain material (Meadow
+            // shader), so no separate road or driveway mesh is spawned per chunk.
+            var drivewayMask = BuildDrivewayMask(record, settings, sampler, out var drivewayMaskRect);
+            if (drivewayMask != null)
+            {
+                var block = new MaterialPropertyBlock();
+                block.SetTexture("_DrivewayMask", drivewayMask);
+                block.SetVector("_RoadMaskRect", drivewayMaskRect);
+                ground.GetComponent<MeshRenderer>().SetPropertyBlock(block);
+            }
             BuildFences(root.transform, record, settings, sampler, palette);
             BuildTrees(root.transform, record, settings, sampler, palette);
             foreach (var prop in record.props) BuildProp(prop, root.transform, sampler, palette);
-            root.AddComponent<ChunkMeshes>();
+            var chunkMeshes = root.AddComponent<ChunkMeshes>();
+            chunkMeshes.SetDrivewayMask(drivewayMask);
             return root;
-        }
-
-        private static void BuildRoad(Transform root, ChunkRecord record, WorldSettings settings, WorldSampler sampler, Material material)
-        {
-            // Global sample grid, clipped to chunk ownership: no double roads or seams.
-            const int strips = 64;
-            var vertices = new List<Vector3>();
-            var uvs = new List<Vector2>();
-            var triangles = new List<int>();
-            float startZ = record.z * settings.chunkSize;
-            for (int lane = Mathf.FloorToInt(record.x * settings.chunkSize / WorldSampler.RoadSpacing) - 1;
-                lane <= Mathf.CeilToInt((record.x + 1) * settings.chunkSize / WorldSampler.RoadSpacing) + 1; lane++)
-            for (int i = 0; i < strips; i++)
-            {
-                float z0 = startZ + i * settings.chunkSize / (float)strips;
-                float z1 = startZ + (i + 1) * settings.chunkSize / (float)strips;
-                float left0 = sampler.RoadX(z0, lane) - settings.roadWidth / 2;
-                float left1 = sampler.RoadX(z1, lane) - settings.roadWidth / 2;
-                float minX = record.x * settings.chunkSize, maxX = minX + settings.chunkSize;
-                if (Mathf.Max(left0, left1) + settings.roadWidth < minX || Mathf.Min(left0, left1) > maxX) continue;
-                float lx0 = Mathf.Clamp(left0, minX, maxX), rx0 = Mathf.Clamp(left0 + settings.roadWidth, minX, maxX);
-                float lx1 = Mathf.Clamp(left1, minX, maxX), rx1 = Mathf.Clamp(left1 + settings.roadWidth, minX, maxX);
-                // u runs across the road so the two ruts stay under the wheels; v follows its length.
-                int v = vertices.Count;
-                AddRoadVertex(vertices, uvs, lx0, z0, (lx0-left0)/settings.roadWidth, z0*.18f, sampler, root.position);
-                AddRoadVertex(vertices, uvs, rx0, z0, (rx0-left0)/settings.roadWidth, z0*.18f, sampler, root.position);
-                AddRoadVertex(vertices, uvs, lx1, z1, (lx1-left1)/settings.roadWidth, z1*.18f, sampler, root.position);
-                AddRoadVertex(vertices, uvs, rx1, z1, (rx1-left1)/settings.roadWidth, z1*.18f, sampler, root.position);
-                triangles.AddRange(new[] { v, v + 2, v + 1, v + 1, v + 2, v + 3 });
-            }
-            if (vertices.Count == 0) return;
-            var mesh = new Mesh { name = "Winding path" };
-            mesh.SetVertices(vertices); mesh.SetTriangles(triangles, 0); mesh.SetUVs(0,uvs); mesh.RecalculateNormals();
-            MeshObject("Path", root, mesh, material, false);
-        }
-        private static void AddRoadVertex(List<Vector3> vertices, List<Vector2> uv, float x, float z, float u, float v,
-            WorldSampler sampler, Vector3 origin)
-        {
-            vertices.Add(new Vector3(x,sampler.MeshHeight(x,z)+.045f,z) - origin);
-            uv.Add(new Vector2(u,v));
         }
 
         private static void MakeFlat(Mesh mesh)
@@ -594,47 +570,121 @@ namespace Ermo
 
         private static float Range(System.Random rng, float min, float max) => min + (float)rng.NextDouble()*(max-min);
 
-        // A short dirt spur from the road to each house.
-        private static void BuildDriveways(Transform root, ChunkRecord record, WorldSettings settings,
-            WorldSampler sampler, WorldPalette palette)
+        // Driveways are painted into the same meadow material as the roads. Each
+        // chunk rasterizes the spurs of every nearby house, even those owned by a
+        // neighbour, into a world-aligned mask so a spur crossing a chunk border
+        // continues without a seam or a separate mesh.
+        private static Texture2D BuildDrivewayMask(ChunkRecord record, WorldSettings settings,
+            WorldSampler sampler, out Vector4 maskRect)
         {
-            var drive = new MeshBuilder();
-            foreach (var prop in record.props)
+            maskRect = default;
+            float size = settings.chunkSize;
+            float baseX = record.x*size, baseZ = record.z*size;
+            var houses = new List<PropRecord>();
+            // A spur can cross most of a road lane, so gather houses owned by
+            // neighbouring chunks as well.
+            float reach = WorldSampler.RoadSpacing*.5f + 32f;
+            sampler.HousesNear(new Vector2(baseX - reach, baseZ - 4f),
+                new Vector2(baseX + size + reach, baseZ + size + 4f), houses);
+            if (houses.Count == 0) return null;
+            const int resolution = 256;
+            float texel = size/(resolution - 1);
+            // Cover half a texel beyond the chunk edge so neighbouring masks
+            // share the same world lattice and meet without a seam.
+            float rectMinX = baseX - texel*.5f, rectMinZ = baseZ - texel*.5f;
+            float rectSize = size + texel;
+            var bytes = new byte[resolution*resolution];
+            bool painted = false;
+            const float reachMargin = 2.6f;
+            foreach (var house in houses)
             {
-                if (prop.kind != PropKind.House && prop.kind != PropKind.OpenHouse) continue;
+                if (house.kind != PropKind.House && house.kind != PropKind.OpenHouse) continue;
                 // Follow the house's real front so the spur always meets the veranda.
-                Vector3 front = Quaternion.Euler(0, prop.rotation, 0) * HouseFront();
-                int lane = sampler.RoadLane(prop.position.x);
-                float roadX = sampler.RoadX(prop.position.z,lane);
-                float side = roadX >= prop.position.x ? 1 : -1;
-                float startX = prop.position.x + front.x*5.2f;
+                Vector3 front = Quaternion.Euler(0, house.rotation, 0) * HouseFront();
+                int lane = sampler.RoadLane(house.position.x);
+                float roadX = sampler.RoadX(house.position.z, lane);
+                float side = roadX >= house.position.x ? 1 : -1;
+                float startX = house.position.x + front.x*5.2f;
                 float endX = roadX - side*settings.roadWidth*.5f;
                 // Always reach the road; only a house already on the shoulder has no spur.
-                if ((endX-startX)*side < 2.5f) continue;
-                const int segments = 7;
-                float halfWidth = 1.45f;
-                Vector3 previousRight = Vector3.zero, previousLeft = Vector3.zero;
+                if ((endX - startX)*side < 2.5f) continue;
+                const int segments = 10;
+                var path = new Vector2[segments + 2];
                 for (int i = 0; i <= segments; i++)
                 {
                     float t = i/(float)segments;
-                    float x = Mathf.Lerp(startX,endX,t);
-                    float z = prop.position.z + Mathf.Sin(t*Mathf.PI)*side*.55f;
-                    Vector3 right = DrivewayVertex(x,z-halfWidth,sampler,root.position);
-                    Vector3 left = DrivewayVertex(x,z+halfWidth,sampler,root.position);
-                    if (i > 0)
-                    {
-                        float v0 = (i-1)/(float)segments*1.5f, v1 = i/(float)segments*1.5f;
-                        drive.Ground(previousRight,right,left,previousLeft,Color.white,
-                            new Vector2(0,v0),new Vector2(0,v1),new Vector2(1,v1),new Vector2(1,v0));
-                    }
-                    previousRight = right; previousLeft = left;
+                    path[i] = new Vector2(Mathf.Lerp(startX, endX, t),
+                        house.position.z + Mathf.Sin(t*Mathf.PI)*side*.55f);
                 }
+                // Push the last stretch into the road so the spur overlaps the
+                // organically wobbling painted road edge.
+                path[segments + 1] = new Vector2(endX - side*.9f, house.position.z);
+                float minX = float.PositiveInfinity, maxX = float.NegativeInfinity;
+                float minZ = float.PositiveInfinity, maxZ = float.NegativeInfinity;
+                for (int i = 0; i < path.Length; i++)
+                {
+                    minX = Mathf.Min(minX, path[i].x); maxX = Mathf.Max(maxX, path[i].x);
+                    minZ = Mathf.Min(minZ, path[i].y); maxZ = Mathf.Max(maxZ, path[i].y);
+                }
+                minX -= reachMargin; maxX += reachMargin;
+                minZ -= reachMargin; maxZ += reachMargin;
+                if (maxX < rectMinX || minX > rectMinX + rectSize ||
+                    maxZ < rectMinZ || minZ > rectMinZ + rectSize) continue;
+                int x0 = Mathf.Clamp(Mathf.FloorToInt((minX - baseX)/texel), 0, resolution - 1);
+                int x1 = Mathf.Clamp(Mathf.CeilToInt((maxX - baseX)/texel), 0, resolution - 1);
+                int z0 = Mathf.Clamp(Mathf.FloorToInt((minZ - baseZ)/texel), 0, resolution - 1);
+                int z1 = Mathf.Clamp(Mathf.CeilToInt((maxZ - baseZ)/texel), 0, resolution - 1);
+                for (int pz = z0; pz <= z1; pz++)
+                    for (int px = x0; px <= x1; px++)
+                    {
+                        float wx = baseX + px*texel, wz = baseZ + pz*texel;
+                        float distance = PathDistance(path, wx, wz);
+                        // Same hand-painted language as the road: low-frequency
+                        // wobble plus streaks dragged along the spur (X) and grain.
+                        float wobble = Mathf.PerlinNoise(wx*.17f + 13.1f, wz*.21f + 4.7f) - .5f;
+                        float broad = Mathf.PerlinNoise(wx*.43f + 11f, wz*.33f + 3f) - .5f;
+                        float bristle = Mathf.PerlinNoise(wx*.26f + 7f, wz*2.3f) - .5f;
+                        float grain = Mathf.PerlinNoise(wx*1.45f + 9f, wz*5.1f + 2f) - .5f;
+                        float halfWidth = 1.45f + wobble*.35f + broad*.20f;
+                        float edge = halfWidth + bristle*.18f + grain*.075f;
+                        float feather = .22f + Mathf.Abs(grain)*.14f;
+                        float mask = Mathf.Clamp01((edge - distance)/feather);
+                        if (mask <= 0f) continue;
+                        mask = mask*mask*(3f - 2f*mask);
+                        int index = pz*resolution + px;
+                        float previous = bytes[index]/255f;
+                        if (mask <= previous) continue;
+                        bytes[index] = (byte)Mathf.RoundToInt(mask*255f);
+                        painted = true;
+                    }
             }
-            if (!drive.Empty) MeshObject("Ermo driveway",root,drive.ToMesh("Ermo driveway"),palette.road,false);
+            if (!painted) return null;
+            maskRect = new Vector4(rectMinX, rectMinZ, 1f/rectSize, 1f/rectSize);
+            var texture = new Texture2D(resolution, resolution, TextureFormat.R8, false, true)
+            {
+                name = $"Chunk driveway mask [{record.x}, {record.z}]",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            texture.SetPixelData(bytes, 0);
+            texture.Apply(false, true);
+            return texture;
         }
 
-        private static Vector3 DrivewayVertex(float x, float z, WorldSampler sampler, Vector3 origin)
-            => new Vector3(x,sampler.MeshHeight(x,z)+.03f,z) - origin;
+        private static float PathDistance(Vector2[] path, float x, float z)
+        {
+            var point = new Vector2(x, z);
+            float best = float.PositiveInfinity;
+            for (int i = 0; i < path.Length - 1; i++)
+            {
+                Vector2 a = path[i], b = path[i + 1], ab = b - a;
+                float lengthSquared = ab.sqrMagnitude;
+                float t = lengthSquared > 1e-8f ? Mathf.Clamp01(Vector2.Dot(point - a, ab)/lengthSquared) : 0f;
+                float distanceSquared = (point - (a + ab*t)).sqrMagnitude;
+                if (distanceSquared < best) best = distanceSquared;
+            }
+            return Mathf.Sqrt(best);
+        }
 
         private struct FencePost
         {
@@ -1681,7 +1731,7 @@ namespace Ermo
                     float t = i / 8f;
                     line.SetPosition(i, Vector3.Lerp(start, end, t) + Vector3.down * (Mathf.Sin(t * Mathf.PI) * 1.4f));
                 }
-                LodProxy.AttachDetail(go, new Renderer[] { line }, 60f, Vector3.zero, Vector3.zero);
+                LodProxy.AttachDetail(go, new Renderer[] { line }, 120f, Vector3.zero, Vector3.zero);
             }
         }
 

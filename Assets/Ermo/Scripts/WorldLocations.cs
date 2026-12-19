@@ -75,6 +75,31 @@ namespace Ermo
             }
         }
 
+        // Houses whose driveways may reach a rectangle, including those owned by
+        // other chunks, with the same deterministic blocking rules as Populate.
+        public void HousesNear(Vector2 min, Vector2 max, List<PropRecord> result)
+        {
+            var all = Gather(min - Vector2.one * Distance, max + Vector2.one * Distance);
+            foreach (var current in all)
+            {
+                if (current.kind != PropKind.House && current.kind != PropKind.OpenHouse) continue;
+                if (current.anchor.x < min.x || current.anchor.x > max.x || current.anchor.y < min.y || current.anchor.y > max.y) continue;
+                bool blocked = false;
+                foreach (var other in all)
+                {
+                    if (ReferenceEquals(current, other)) continue;
+                    if ((current.anchor - other.anchor).sqrMagnitude >= Distance * Distance) continue;
+                    if (HigherPriority(other, current)) { blocked = true; break; }
+                }
+                if (blocked) continue;
+                result.Add(new PropRecord
+                {
+                    id = current.id, groupId = current.id, groupAnchor = current.anchor, kind = current.kind,
+                    position = sampler.Point(current.anchor.x, current.anchor.y), rotation = current.rotation
+                });
+            }
+        }
+
         private List<Candidate> Gather(Vector2 min, Vector2 max)
         {
             var result = new List<Candidate>();

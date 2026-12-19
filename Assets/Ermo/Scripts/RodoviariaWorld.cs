@@ -84,7 +84,9 @@ namespace Ermo
         public void Initialize(WorldSettings settings)
         {
             Settings = settings;
-            random = new System.Random(1987);
+            string worldSeed = settings != null && !string.IsNullOrWhiteSpace(settings.seed)
+                ? settings.seed : "rodoviaria-sem-destino";
+            random = new System.Random(unchecked((int)WorldHash.Of(worldSeed)));
             try
             {
                 transform.position = Vector3.zero;

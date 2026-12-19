@@ -236,6 +236,8 @@ namespace Ermo
             return fx + fz <= 1 ? a + (b-a)*fx + (c-a)*fz : d + (c-d)*(1-fx) + (b-d)*(1-fz);
         }
 
+        public void HousesNear(Vector2 min, Vector2 max, List<PropRecord> result) => locations.HousesNear(min, max, result);
+
         public ChunkRecord Generate(Vector2Int c)
         {
             var record = new ChunkRecord { x = c.x, z = c.y };

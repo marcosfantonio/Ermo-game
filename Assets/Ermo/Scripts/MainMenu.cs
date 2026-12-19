@@ -9,9 +9,9 @@ namespace Ermo
     // The front screen: an old camera menu in a 4:3 frame. The top tabs pick
     // the page (camera = new game, play = load, gear = options); the MENU
     // corner at the bottom right is "Sair". "Novo jogo" starts the prologue at
-    // the station with a fresh run; "Carregar" resumes the last remembered seed
-    // directly in the Sítios. Options only changes the graphics preset and the
-    // audio levels, which are persisted in PlayerPrefs.
+    // the station with a fresh random seed; "Carregar" resumes the last saved
+    // phase with the same seed. Options only changes the graphics preset and
+    // the audio levels, which are persisted in PlayerPrefs.
     public sealed class MainMenu : MonoBehaviour
     {
         private enum Page { NewGame, Load, Options, Credits }
@@ -170,7 +170,7 @@ namespace Ermo
                     "Nova viagem", MenuSkin.Glyph.Camera))
             {
                 GameSession.StartNewGame();
-                StartGame(PhaseDestination.PrologoScene);
+                StartGame(GameSession.RequestedPhase ?? PhaseDestination.PrologoScene);
             }
         }
 
@@ -182,8 +182,8 @@ namespace Ermo
             if (MenuSkin.Nav(new Rect(56f, 124f, 888f, 56f), "Retomar",
                     !starting && GameSession.HasSave, "Última viagem", MenuSkin.Glyph.Play))
             {
-                GameSession.LoadGame();
-                StartGame(PhaseDestination.SitioScene);
+                string phase = GameSession.LoadGame();
+                StartGame(phase);
             }
         }
 

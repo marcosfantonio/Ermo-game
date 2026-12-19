@@ -189,7 +189,11 @@ namespace Ermo
             foreach (int step in BuildDeckSteps(-BalnearioLayout.HalfSector,BalnearioLayout.HalfSector,BalnearioLayout.LowerDeck))
                 yield return 0;
             BuildPaths();
-            foreach (var pool in layout.pools) { BuildPool(pool); BuildPoolDeck(pool); yield return 0; }
+            for (int p = 0; p < layout.pools.Count; p++)
+            {
+                var pool = layout.pools[p];
+                BuildPool(pool); BuildPoolDeck(pool,p); yield return 0;
+            }
             if (layout.slidePool >= 0) { BuildSlides(); yield return 0; }
             if (layout.raisedGarden) BuildRaisedGarden();
             foreach (Vector2 kiosk in layout.kiosks) BuildKiosk(kiosk,layout.IsArrival ? "Guichê / informações" : "Lanchonete");
@@ -265,8 +269,12 @@ namespace Ermo
             }
             MeshObject("Continuous garden ground / real pool cutouts",root,vertices,triangles,grass,true);
         }
-        private void BuildPoolDeck(BalnearioLayout.Pool pool)
+        private void BuildPoolDeck(BalnearioLayout.Pool pool,int index)
         {
+            // Dense courtyards let neighbouring paving rings overlap; a tiny
+            // per-pool lift keeps the shared paving material from z-fighting
+            // while staying under the promenades (+.012) and the coping.
+            float y = pool.deck+index*.0012f;
             var v = new List<Vector3>(); var t = new List<int>();
             for (int i = 0; i < pool.outline.Count; i++)
             {
@@ -274,7 +282,7 @@ namespace Ermo
                 Vector2 a = pool.outline[i], b = pool.outline[j];
                 Vector2 da = (a-pool.center).normalized, db = (b-pool.center).normalized;
                 float wa = PavingWidth(i), wb = PavingWidth(j);
-                Quad(v,t,At(a,pool.deck),At(b,pool.deck),At(b+db*wb,pool.deck),At(a+da*wa,pool.deck));
+                Quad(v,t,At(a,y),At(b,y),At(b+db*wb,y),At(a+da*wa,y));
             }
             MeshObject("Organic sandstone pool surround",root,v,t,paving,true);
         }

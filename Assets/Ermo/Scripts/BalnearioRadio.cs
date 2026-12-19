@@ -17,7 +17,8 @@ namespace Ermo
         private bool stuck;
         private bool on = true;
         private bool nearby = true;
-        private const float AudibleDistance = 30f;
+        private const float AudibleDistance = 50f;
+        private const float MaxDistance = 45f;
         private float loopStart, loopEnd, chimeTimer;
         private AudioSource chime;
         public bool IsOn => on;
@@ -39,7 +40,7 @@ namespace Ermo
             Register();
             source = gameObject.AddComponent<AudioSource>(); startOffset = offset;
             source.playOnAwake = false; source.loop = true; source.spatialBlend = 1;
-            source.minDistance = 1.5f; source.maxDistance = 23; source.volume = .42f;
+            source.minDistance = 1.5f; source.maxDistance = MaxDistance; source.volume = .42f;
             source.rolloffMode = AudioRolloffMode.Logarithmic; source.dopplerLevel = 0;
             source.clip = Resources.Load<AudioClip>("Ermo/Audio/balneario");
             gameObject.AddComponent<AudioHighPassFilter>().cutoffFrequency = 340;
@@ -138,7 +139,7 @@ namespace Ermo
             speaker.transform.SetParent(transform,false);
             chime = speaker.AddComponent<AudioSource>();
             chime.playOnAwake = false; chime.loop = false; chime.spatialBlend = 1f;
-            chime.minDistance = 1.5f; chime.maxDistance = 23f; chime.volume = .34f;
+            chime.minDistance = 1.5f; chime.maxDistance = MaxDistance; chime.volume = .34f;
             chime.rolloffMode = AudioRolloffMode.Logarithmic; chime.dopplerLevel = 0f;
             chime.clip = AtacarejoSounds.Chime;
             speaker.AddComponent<AudioHighPassFilter>().cutoffFrequency = 420f;

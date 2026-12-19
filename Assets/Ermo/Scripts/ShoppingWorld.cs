@@ -43,7 +43,8 @@ namespace Ermo
         public void Build()
         {
             if (Layout != null) return;
-            Layout = new ShoppingLayout(seed);
+            string fallback = string.IsNullOrWhiteSpace(seed) ? ShoppingLayout.DefaultSeed : seed;
+            Layout = new ShoppingLayout(GameSession.ResolveSeed(fallback));
             Layout.Validate();
             var root = new GameObject("Shopping geometry");
             root.transform.SetParent(transform, false);
@@ -74,6 +75,15 @@ namespace Ermo
             {
                 config = ScriptableObject.CreateInstance<ShoppingCorridorSettings>();
                 config.name = "Shopping corridor (runtime)";
+                config.seed = Seed;
+                config.Validate();
+                owned.Add(config);
+            }
+            else if (!string.Equals((config.seed ?? "").Trim(), Seed, System.StringComparison.Ordinal))
+            {
+                config = Instantiate(config);
+                config.name = corridorSettings.name + " (" + Seed + ")";
+                config.seed = Seed;
                 config.Validate();
                 owned.Add(config);
             }

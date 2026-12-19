@@ -62,6 +62,7 @@ namespace Ermo
             runtimeSettings = Instantiate(settings);
             runtimeProfile = CyberShotProfile.CreateGameplayProfile();
             runtimeProfile.ApplyTo(runtimeSettings);
+            runtimeSettings.seed = GameSession.ResolveSeed(runtimeSettings.seed);
             var rig = new GameObject("Jogador e câmera");
             var body = new GameObject("Walker");
             body.transform.SetParent(rig.transform, false);

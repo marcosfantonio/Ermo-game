@@ -7,6 +7,9 @@ namespace Ermo
 {
     public sealed class WaterWorld : MonoBehaviour
     {
+        [SerializeField] WorldSettings settings;
+        [SerializeField] Shader lensShader;
+
         public const string ScenePath = "Assets/Ermo/Scenes/Balneario.unity";
         public const int MaxViewRadius = 2;
         public int ViewRadius => GraphicsPresets.Current == GraphicsPreset.Ermos ? 2 : 1;
@@ -39,17 +42,20 @@ namespace Ermo
         private Light sun;
         private Transform player;
         private FirstPersonWalker walker;
+        private WorldSettings standaloneSettings;
+        private CyberShotProfile standaloneProfile;
+        private bool ownsStandalonePlayer;
         private Sector building;
         private Vector2Int originSector;
         private bool visible;
         private AudioClip waterfallClip;
         // Keep sector construction cheap enough not to drop a frame while walking.
         private const float GenerationBudgetSeconds = .002f;
-        private static string requestedSeed = "ermo-001";
+        private static string requestedSeed;
         private static AudioClip requestedWaterfall;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { Instance = null; requestedSeed = "ermo-001"; requestedWaterfall = null; }
+        private static void ResetStatics() { Instance = null; requestedSeed = null; requestedWaterfall = null; }
         public static void RequestSeed(string seed, AudioClip waterfall = null)
         {
             requestedSeed = seed; requestedWaterfall = waterfall;
@@ -58,19 +64,70 @@ namespace Ermo
         }
         private void Awake()
         {
-            // O balneário é um destino aditivo: sozinho ele não tem jogador nem
-            // câmera. Se for aberto diretamente (por exemplo, o Unity restaurando
-            // a última cena), inicia o jogo completo pelos Sítios em vez de deixar
-            // uma cena vazia sem câmera. Em batch a validação abre esta cena de
-            // propósito e espera o mundo do balneário funcionar sozinho.
-            if (!Application.isBatchMode && SceneManager.GetActiveScene().path == ScenePath &&
-                SceneManager.sceneCount == 1 && FindFirstObjectByType<FirstPersonWalker>() == null)
+            waterfallClip = requestedWaterfall != null
+                ? requestedWaterfall
+                : settings != null ? settings.waterfallClip : null;
+            var activeScene = SceneManager.GetActiveScene();
+            bool noWalker = FindAnyObjectByType<FirstPersonWalker>() == null;
+            // "Carregar" can open Balneário as a standalone last phase. It has
+            // no player rig of its own in the scene, so build one here. The
+            // additive crossing from Sítios already carries the player and
+            // never has RequestedPhase pointing at this scene.
+            bool standaloneRequest = GameSession.IsRequestedPhase(ScenePath) &&
+                activeScene.path == ScenePath && noWalker &&
+                settings != null && lensShader != null;
+            if (!standaloneRequest && !Application.isBatchMode &&
+                activeScene.path == ScenePath && SceneManager.sceneCount == 1 && noWalker)
             {
                 Debug.Log("Ermo: balneário aberto isoladamente; iniciando o jogo pelos Sítios.");
                 StartCoroutine(BootSitios());
                 return;
             }
-            waterfallClip = requestedWaterfall; Generate(requestedSeed); Instance = this;
+            string fallback = !string.IsNullOrWhiteSpace(requestedSeed)
+                ? requestedSeed
+                : settings != null && !string.IsNullOrWhiteSpace(settings.seed)
+                    ? settings.seed : "ermo-001";
+            Generate(GameSession.ResolveSeed(fallback));
+            Instance = this;
+            if (standaloneRequest)
+            {
+                ActivateEnvironment();
+                BuildStandalonePlayer();
+            }
+        }
+
+        // Same rig as the other phases, in the water-world state so the player
+        // can walk, swim, sit and use the Balneário from the first frame.
+        private void BuildStandalonePlayer()
+        {
+            standaloneSettings = Instantiate(settings);
+            standaloneProfile = CyberShotProfile.CreateGameplayProfile();
+            standaloneProfile.ApplyTo(standaloneSettings);
+            standaloneSettings.seed = Seed;
+            standaloneSettings.chunkSize = 96;
+            standaloneSettings.viewDistance = 2;
+            standaloneSettings.fieldOfView = 62f;
+            standaloneSettings.captureFourThree = true;
+            standaloneSettings.audioVolume = 1f;
+            standaloneSettings.renderHeight = 480;
+            GraphicsPresets.Apply(standaloneSettings);
+
+            var rig = new GameObject("Player and digital capture rig");
+            var body = new GameObject("Walker");
+            body.transform.SetParent(rig.transform, false);
+            body.AddComponent<CharacterController>();
+            var player = body.AddComponent<FirstPersonWalker>();
+            player.Initialize(standaloneSettings);
+            player.SetSlidePose(Arrival, 0f, -3f, 1.65f);
+            PauseMenu.Attach(body, player, "B A L N E Á R I O");
+            var passage = rig.AddComponent<WaterPassage>();
+            passage.Initialize(player, null, standaloneSettings);
+            var display = rig.AddComponent<PixelDisplay>();
+            display.Initialize(player.View, standaloneSettings, lensShader);
+            passage.BeginInWaterWorld();
+            Follow(player.transform);
+            Physics.SyncTransforms();
+            ownsStandalonePlayer = true;
         }
         private void OnEnable() { GraphicsPresets.Changed += OnGraphicsChanged; }
         private void OnDisable() { GraphicsPresets.Changed -= OnGraphicsChanged; }
@@ -229,7 +286,8 @@ namespace Ermo
         public bool Visible => visible;
         public void SetVisible(bool value)
         {
-            visible = value; environment.SetActive(value);
+            visible = value;
+            if (environment != null) environment.SetActive(value);
             ApplyViewRange();
         }
         public bool IsWater(Vector3 worldFeet)
@@ -269,6 +327,7 @@ namespace Ermo
             RenderSettings.ambientLight = new Color(.72f,.85f,.97f)*.78f;
             Shader.SetGlobalVector("_ErmoSunDirection", -sun.transform.forward);
             UpdateHorizon();
+            GameSession.Remember(Seed, ScenePath);
         }
         private void UpdateHorizon()
         {
@@ -315,6 +374,17 @@ namespace Ermo
             foreach (var resource in paletteResources) if (resource != null) Destroy(resource);
             paletteResources.Clear(); palette.Clear();
         }
-        private void OnDestroy() { if (Instance == this) Instance = null; ReleaseResources(); }
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+            if (standaloneSettings != null)
+            {
+                GraphicsPresets.Forget(standaloneSettings);
+                Destroy(standaloneSettings);
+            }
+            if (standaloneProfile != null) Destroy(standaloneProfile);
+            if (ownsStandalonePlayer) FirstPersonWalker.LockCursor(false);
+            ReleaseResources();
+        }
     }
 }

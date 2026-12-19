@@ -67,7 +67,7 @@ namespace Ermo
             runtimeProfile.handheld.intensity = .6f;
             runtimeProfile.ApplyTo(runtimeSettings);
 
-            runtimeSettings.seed = "despertar-rua";
+            runtimeSettings.seed = GameSession.ResolveSeed(settings.seed);
             runtimeSettings.fogStyle = FogStyle.ExponentialDistance;
             runtimeSettings.fogDensity = .0045f;
             runtimeSettings.hazeColor = new Color(.012f, .016f, .026f);
@@ -79,7 +79,7 @@ namespace Ermo
             session.transform.SetParent(transform, false);
 
             street = session.AddComponent<FinalStreetWorld>();
-            street.Build();
+            street.Build(runtimeSettings.seed);
 
             roadWorld = session.AddComponent<PrologoWorld>();
             roadWorld.Initialize(runtimeSettings);
@@ -90,6 +90,7 @@ namespace Ermo
                 return;
             }
             roadWorld.HideEverything();
+            GameSession.Remember(runtimeSettings.seed, ScenePath);
 
             var playerObject = new GameObject("Jogador e câmera");
             playerObject.transform.SetParent(session.transform, false);

@@ -75,7 +75,8 @@ namespace Ermo
             runtimeProfile.handheld.intensity = .55f;
             runtimeProfile.ApplyTo(runtimeSettings);
 
-            runtimeSettings.seed = "prologo-estacao";
+            runtimeSettings.seed = GameSession.ResolveSeed(settings.seed);
+            sitiosSettings.seed = runtimeSettings.seed;
             runtimeSettings.chunkSize = 160;
             runtimeSettings.viewDistance = 12;
             // Dense global fog: it wraps the whole world and dissolves the
@@ -99,6 +100,7 @@ namespace Ermo
                 enabled = false;
                 return;
             }
+            GameSession.Remember(runtimeSettings.seed, ScenePath);
 
             playerObject = new GameObject("Walkers");
             playerObject.transform.SetParent(session.transform, false);

@@ -39,14 +39,40 @@ namespace Ermo
             approachYaw = 0f; edgeIndex = -1;
             var data = Load(variant);
             if (data == null || !data.valid || data.prefab == null) return false;
+            BalnearioLayout.SlidePlan plan = layout.slidePlan;
+            if (plan == null)
+            {
+                plan = TryPlan(layout,runout,variant);
+                if (plan == null) return false;
+                layout.slidePlan = plan;
+            }
             var instance = Object.Instantiate(data.prefab,sectorRoot,false);
             instance.name = "Authored tobogã "+variant;
-            instance.transform.localPosition = Vector3.zero;
-            instance.transform.localRotation = Quaternion.identity;
-            instance.transform.localScale = Vector3.one;
+            instance.transform.localPosition = plan.position;
+            instance.transform.localRotation = plan.rotation;
+            instance.transform.localScale = Vector3.one*plan.scale;
 
+            path = new List<Vector3>(plan.path);
+            start = path[0];
+            exit = path[path.Count-1];
+            approach = plan.approach;
+            approachYaw = plan.approachYaw;
+            edgeIndex = plan.edgeIndex;
+
+            Prepare(instance,FindSlider(instance));
+            model = instance;
+            return true;
+        }
+
+        // Resolve the authored model's exact sector-local placement and deck
+        // footprint without instantiating it. BalnearioLayout uses the same
+        // plan to keep furniture off the tower body, stairs and tube mouth.
+        public static BalnearioLayout.SlidePlan TryPlan(BalnearioLayout layout,BalnearioLayout.Pool runout,int variant)
+        {
+            var data = Load(variant);
+            if (data == null || !data.valid || data.prefab == null || runout == null || runout.outline.Count < 8) return null;
             float scale = Mathf.Clamp(layout.slideScale,.85f,1.15f);
-            if (!ChooseEdge(layout,runout,data,scale,out Vector3 edgePoint,out Vector2 inward,out edgeIndex))
+            if (!ChooseEdge(layout,runout,data,scale,out Vector3 edgePoint,out Vector2 inward,out int edgeIndex))
             {
                 // Last resort: the pool edge opposite the ladder, never the
                 // middle of the water.
@@ -64,29 +90,49 @@ namespace Ermo
             Vector3 facePlan = new Vector3(data.face.x,0f,data.face.z)*scale;
             Vector3 position = new Vector3(edgePoint.x,BalnearioLayout.LowerDeck,edgePoint.z)-rotation*facePlan;
             position.y = BalnearioLayout.LowerDeck;
-            instance.transform.localPosition = position;
-            instance.transform.localRotation = rotation;
-            instance.transform.localScale = Vector3.one*scale;
 
+            var plan = new BalnearioLayout.SlidePlan
+            {
+                edgeIndex = edgeIndex, position = position, rotation = rotation, scale = scale
+            };
             var trs = Matrix4x4.TRS(position,rotation,Vector3.one*scale);
-            path = new List<Vector3>(data.centres.Count);
             for (int i = 0; i < data.centres.Count; i++)
-                path.Add(trs.MultiplyPoint3x4(data.centres[i]));
-            start = path[0];
-            exit = path[path.Count-1];
+                plan.path.Add(trs.MultiplyPoint3x4(data.centres[i]));
+            Vector3 mouth = plan.path[plan.path.Count-1];
+            plan.mouth = new Vector2(mouth.x,mouth.z);
+            // The flume itself is excluded from the body footprint so its tip
+            // may overhang water; the low stretch still blocks furniture and
+            // umbrellas underneath it.
+            for (int i = 0; i < plan.path.Count; i++)
+                if (plan.path[i].y-BalnearioLayout.LowerDeck < 4.2f)
+                    plan.lowPath.Add(new Vector2(plan.path[i].x,plan.path[i].z));
+            foreach (Vector2 p in data.footprint)
+            {
+                Vector3 world = trs.MultiplyPoint3x4(new Vector3(p.x,0f,p.y));
+                plan.footprint.Add(new Vector2(world.x,world.z));
+            }
 
             // Standing spot at the top of the model's own stairs, a little
             // behind the tube mouth and facing the descent.
-            Vector3 flow = path[1]-path[0]; flow.y = 0f;
+            Vector3 flow = plan.path[1]-plan.path[0]; flow.y = 0f;
             if (flow.sqrMagnitude < .0001f) flow = Vector3.forward;
             flow.Normalize();
-            approach = path[0]-flow*1.6f;
-            approach.y = BalnearioLayout.LowerDeck+data.topStep*scale+.06f;
-            approachYaw = Mathf.Atan2(flow.x,flow.z)*Mathf.Rad2Deg;
+            plan.approach = plan.path[0]-flow*1.6f;
+            plan.approach.y = BalnearioLayout.LowerDeck+data.topStep*scale+.06f;
+            plan.approachYaw = Mathf.Atan2(flow.x,flow.z)*Mathf.Rad2Deg;
 
-            Prepare(instance,FindSlider(instance));
-            model = instance;
-            return true;
+            if (layout.slideSpecial)
+            {
+                // The clue table keeps out from under the model: it sits on
+                // the coping opposite the edge the flume chose.
+                int opposite = (edgeIndex+runout.outline.Count/2)%runout.outline.Count;
+                Vector2 tableEdge = BalnearioLayout.EdgeMidpoint(runout,opposite);
+                Vector2 tableOutward = BalnearioLayout.OutwardNormal(runout,opposite);
+                plan.specialTable = tableEdge+tableOutward*3.2f;
+                plan.specialTableYaw = Mathf.Atan2(-tableOutward.x,-tableOutward.y)*Mathf.Rad2Deg;
+                plan.hasSpecialTable = true;
+            }
+            return plan;
         }
 
         static Model Load(int variant)

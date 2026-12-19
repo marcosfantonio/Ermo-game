@@ -37,7 +37,7 @@ namespace Ermo
             ride.Initialize(path,runout.Surface,runout.Floor,false,FlowClip(),true);
             BuildSlideWater(path,runout.Surface);
 
-            if (layout.slideSpecial)
+            if (layout.slideSpecial && layout.slidePlan != null && layout.slidePlan.hasSpecialTable)
             {
                 // The whole authored tower is the clue: it casts no shadow.
                 shadowless.Add(authored.transform);
@@ -45,14 +45,9 @@ namespace Ermo
                 sequence.Initialize(ride);
                 sequence.SetApproach(approach,approachYaw);
                 ride.SetSpecialExit(sequence);
-                // The radio table keeps out from under the model: it sits on
-                // the coping opposite the edge the flume chose.
-                int opposite = (edgeIndex+runout.outline.Count/2)%runout.outline.Count;
-                Vector2 tableEdge = BalnearioLayout.EdgeMidpoint(runout,opposite);
-                Vector2 tableOutward = BalnearioLayout.OutwardNormal(runout,opposite);
-                Vector2 tableSpot = tableEdge+tableOutward*3.2f;
-                float tableYaw = Mathf.Atan2(-tableOutward.x,-tableOutward.y)*Mathf.Rad2Deg;
-                BuildSpecialClues(runout,tableSpot,tableYaw);
+                // The radio table keeps out from under the model: the layout
+                // planned its coping spot and reserved it from furniture.
+                BuildSpecialClues(runout,layout.slidePlan.specialTable,layout.slidePlan.specialTableYaw);
             }
         }
 

@@ -48,6 +48,28 @@ namespace Ermo
             }
         }
         public struct Site { public Vector2 position; public float radius, yaw, scale; public int kind; }
+        // Deterministic placement of the authored tobogã inside the sector. The
+        // geometry consumes this exact plan, so furniture never has to guess
+        // where the tower body, stairs and tube mouth sit.
+        public sealed class SlidePlan
+        {
+            public int edgeIndex;
+            public Vector3 position;
+            public Quaternion rotation;
+            public float scale;
+            public readonly List<Vector3> path = new List<Vector3>();
+            public readonly List<Vector2> footprint = new List<Vector2>();
+            public readonly List<Vector2> lowPath = new List<Vector2>();
+            public Vector2 mouth;
+            public Vector3 approach;
+            public float approachYaw;
+            public Vector2 specialTable;
+            public float specialTableYaw;
+            public bool hasSpecialTable;
+        }
+        public const float SlideFootprintGap = 1f, SlideFlumeGap = 1.6f,
+            SlideMouthGap = 1.6f, SlideApproachGap = 2f, SlideClueGap = 2.2f;
+        public SlidePlan slidePlan;
         public readonly List<Pool> pools = new List<Pool>();
         public readonly List<Site> sites = new List<Site>();
         public readonly List<List<Vector2>> paths = new List<List<Vector2>>();
@@ -139,13 +161,20 @@ namespace Ermo
                 }
                 if (slideSpecial) slideOpenAt = 1f;
             }
-            int desired = IsArrival ? 3 : random.Next(2,5);
-            for (int attempt = 0; attempt < 150 && pools.Count < desired; attempt++)
+            // Plan the authored tobogã before the remaining pools so every
+            // later placement can avoid its real body footprint instead of a
+            // sector-sized rectangle.
+            if (slidePool >= 0)
+                slidePlan = TobogaModel.TryPlan(this,pools[slidePool],slideVariant);
+            // Dense pool courtyards: four to five basins per sector, with the
+            // paving bands close enough to read as one continuous pool deck.
+            int desired = IsArrival ? 4 : random.Next(4,6);
+            for (int attempt = 0; attempt < 500 && pools.Count < desired; attempt++)
             {
-                Vector2 center = new Vector2(Range(-43,42),Range(-39,30));
-                Vector2 size = theme == 3 ? new Vector2(Range(9,15),Range(7,11)) : new Vector2(Range(12,22),Range(9,15));
+                Vector2 center = new Vector2(Range(-46,46),Range(-42,32));
+                Vector2 size = theme == 3 ? new Vector2(Range(8,13),Range(6,9)) : new Vector2(Range(10,19),Range(8,13));
                 float radius = Mathf.Max(size.x,size.y)*1.16f;
-                if (Mathf.Abs(center.x)+radius > 57 || center.y-radius < -65 || center.y+radius > 47) continue;
+                if (Mathf.Abs(center.x)+radius > 62 || center.y-radius < -68 || center.y+radius > 46) continue;
                 if (InAttraction(center,radius+4)) continue;
                 int shape = theme == 1 ? random.Next(1,3) : (random.Next(5) == 0 ? 2 : 0);
                 Pool candidate = MakePool(center,size,shape);
@@ -155,9 +184,9 @@ namespace Ermo
                     float other = Mathf.Max(pool.size.x,pool.size.y)*1.16f;
                     Vector2 poolExit = EdgeMidpoint(pool,pool.exitEdge);
                     Vector2 candidateExit = EdgeMidpoint(candidate,candidate.exitEdge);
-                    if (!PoolsClear(candidate,pool,8) ||
-                        SegmentDistance(center,poolExit,new Vector2(poolExit.x,66)) < radius+3 ||
-                        SegmentDistance(pool.center,candidateExit,new Vector2(candidateExit.x,66)) < other+3) valid = false;
+                    if (!PoolsClear(candidate,pool,4.5f) ||
+                        SegmentDistance(center,poolExit,new Vector2(poolExit.x,66)) < radius+1.5f ||
+                        SegmentDistance(pool.center,candidateExit,new Vector2(candidateExit.x,66)) < other+1.5f) valid = false;
                 }
                 if (valid) pools.Add(candidate);
             }
@@ -186,18 +215,25 @@ namespace Ermo
                 }
                 paths.Add(servicePath);
             }
-            foreach (Pool pool in pools)
-                for (int i = 0; i < 16; i++)
+            // Poolside furniture: the same density as before, but the slide
+            // pool is sampled twice as often so tables and loungers also wrap
+            // the coping faces the authored tower leaves free.
+            for (int p = 0; p < pools.Count; p++)
+            {
+                Pool pool = pools[p];
+                int step = p == slidePool ? 2 : 4;
+                for (int i = 0; i < pool.outline.Count; i += step)
                 {
-                    Vector2 edge = pool.outline[i*4]; Vector2 outward = (edge-pool.center).normalized;
+                    Vector2 edge = pool.outline[i]; Vector2 outward = (edge-pool.center).normalized;
                     TrySite(edge+outward*Range(3.3f,4.5f),i%3 == 0 ? 1 : 0,1.9f,
                         Mathf.Atan2(-outward.x,-outward.y)*Mathf.Rad2Deg,1);
                 }
-            for (int cluster = 0; cluster < 90; cluster++)
+            }
+            for (int cluster = 0; cluster < 150; cluster++)
             {
                 Vector2 anchor = new Vector2(Range(-74,74),Range(-74,74));
                 for (int member = 0; member < 3; member++)
-                    TrySite(anchor+new Vector2(Range(-4,4),Range(-4,4)),member == 0 ? 2 : 3,
+                    TrySite(anchor+new Vector2(Range(-3.2f,3.2f),Range(-3.2f,3.2f)),member == 0 ? 2 : 3,
                         member == 0 ? 1.7f : 1.05f,Range(0,360),Range(.8f,1.35f));
             }
         }
@@ -338,13 +374,35 @@ namespace Ermo
         {
             foreach (var path in paths) for (int i = 1; i < path.Count; i++)
                 // Keep the whole footprint (including table/chair/canopy overhang) away from routes.
-                if (SegmentDistance(p,path[i-1],path[i]) < radius+4.5f) return true;
+                if (SegmentDistance(p,path[i-1],path[i]) < radius+2.4f) return true;
+            return false;
+        }
+        // True when a disc at p with the given radius would touch the authored
+        // tobogã body, its stair landing, the tube mouth or the special clue.
+        public bool BlockedBySlide(Vector2 p, float radius)
+        {
+            if (slidePlan == null) return false;
+            foreach (Vector2 point in slidePlan.footprint)
+            {
+                float gap = radius+SlideFootprintGap;
+                if ((p-point).sqrMagnitude < gap*gap) return true;
+            }
+            float flume = radius+SlideFlumeGap;
+            for (int i = 0; i < slidePlan.lowPath.Count; i++)
+            {
+                if ((p-slidePlan.lowPath[i]).sqrMagnitude < flume*flume) return true;
+                if (i > 0 && SegmentDistance(p,slidePlan.lowPath[i-1],slidePlan.lowPath[i]) < flume) return true;
+            }
+            Vector2 approach = new Vector2(slidePlan.approach.x,slidePlan.approach.z);
+            if (Vector2.Distance(p,approach) < radius+SlideApproachGap) return true;
+            if (Vector2.Distance(p,slidePlan.mouth) < radius+SlideMouthGap) return true;
+            if (slidePlan.hasSpecialTable && Vector2.Distance(p,slidePlan.specialTable) < radius+SlideClueGap) return true;
             return false;
         }
         public bool InAttraction(Vector2 p, float radius)
         {
             if (raisedGarden && p.x > -42-radius && p.x < 12+radius && p.y > -70-radius && p.y < -48+radius) return true;
-            if (slidePool >= 0 && p.x > 10-radius && p.x < 80+radius && p.y > -55-radius && p.y < 35+radius) return true;
+            if (BlockedBySlide(p,radius)) return true;
             foreach (Vector2 kiosk in kiosks) if (Vector2.Distance(p,kiosk) < radius+7.5f) return true;
             return false;
         }
@@ -352,9 +410,9 @@ namespace Ermo
         {
             if (Mathf.Abs(p.x)+radius > 76 || Mathf.Abs(p.y)+radius > 76 || InCirculation(p,radius) || InAttraction(p,radius)) return;
             foreach (Pool pool in pools)
-                if (pool.Contains(p) || pool.EdgeDistance(p) < radius+.8f ||
+                if (pool.Contains(p) || pool.EdgeDistance(p) < radius+.6f ||
                     (kind >= 2 && pool.EdgeDistance(p) < radius+6)) return;
-            foreach (Site site in sites) if (Vector2.Distance(p,site.position) < radius+site.radius+.65f) return;
+            foreach (Site site in sites) if (Vector2.Distance(p,site.position) < radius+site.radius+.5f) return;
             sites.Add(new Site { position = p, kind = kind, radius = radius, yaw = yaw, scale = scale });
         }
         public bool IsWater(Vector3 feet)
@@ -371,13 +429,26 @@ namespace Ermo
                 if (Mathf.Abs(p.x) > 70 || Mathf.Abs(p.y) > 70) throw new InvalidOperationException("Pool crosses sector ownership.");
             for (int i = 0; i < pools.Count; i++) for (int j = i+1; j < pools.Count; j++)
                 if (!PoolsClear(pools[i],pools[j],.5f)) throw new InvalidOperationException("Pool basins overlap.");
+            if (slidePlan != null)
+            {
+                foreach (Vector2 p in slidePlan.footprint)
+                {
+                    if (Mathf.Abs(p.x) > 78 || Mathf.Abs(p.y) > 78) throw new InvalidOperationException("Slide body crosses sector ownership.");
+                    for (int i = 0; i < pools.Count; i++)
+                    {
+                        if (i == slidePool) continue;
+                        Pool pool = pools[i];
+                        if (pool.Contains(p) || pool.EdgeDistance(p) < .5f) throw new InvalidOperationException("Slide body overlaps another pool.");
+                    }
+                }
+            }
             for (int i = 0; i < sites.Count; i++)
             {
                 Site a = sites[i];
                 if (InCirculation(a.position,a.radius) || InAttraction(a.position,a.radius)) throw new InvalidOperationException("Blocked route/attraction.");
-                foreach (Pool pool in pools) if (pool.Contains(a.position) || pool.EdgeDistance(a.position) < a.radius+.79f)
+                foreach (Pool pool in pools) if (pool.Contains(a.position) || pool.EdgeDistance(a.position) < a.radius+.59f)
                     throw new InvalidOperationException("Blocked pool coping.");
-                for (int j = i+1; j < sites.Count; j++) if (Vector2.Distance(a.position,sites[j].position) < a.radius+sites[j].radius+.64f)
+                for (int j = i+1; j < sites.Count; j++) if (Vector2.Distance(a.position,sites[j].position) < a.radius+sites[j].radius+.49f)
                     throw new InvalidOperationException("Overlapping decoration.");
             }
         }

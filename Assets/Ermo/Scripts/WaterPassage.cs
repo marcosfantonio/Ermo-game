@@ -199,6 +199,18 @@ namespace Ermo
             StartCoroutine(JumpToWaterWorldRoutine());
         }
 
+        // Used when Balneário itself is the phase loaded from "Carregar": there
+        // is no additive crossing to move the rig into the water world state.
+        public void BeginInWaterWorld()
+        {
+            if (walker == null) return;
+            State = PassageState.WaterWorld;
+            Immersion = 0f;
+            previousWaterPosition = walker.transform.position;
+            waterCadence.Reset();
+            if (Effects != null) Effects.StopWaterWalking();
+        }
+
         private System.Collections.IEnumerator JumpToWaterWorldRoutine()
         {
             jumpingToWaterWorld = true;

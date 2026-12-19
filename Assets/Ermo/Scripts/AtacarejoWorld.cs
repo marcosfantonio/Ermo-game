@@ -113,7 +113,8 @@ namespace Ermo
             arrivalYaw = yaw;
             nextPhase = next;
             this.freezerArrival = freezerArrival;
-            Generate(settings != null ? settings.seed : "ermo-001");
+            Generate(GameSession.ResolveSeed(settings != null ? settings.seed : "ermo-001"));
+            GameSession.Remember(Seed, ScenePath);
             this.player = player.transform;
             ApplyAtmosphere(player.View);
             player.SetSlidePose(Arrival, arrivalYaw, 30f, 1.12f);

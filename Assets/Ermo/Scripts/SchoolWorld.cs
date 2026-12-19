@@ -184,7 +184,7 @@ namespace Ermo
             arrivalLayout = arrival;
             arrivalYaw = yaw;
             nextPhase = next ?? new PhaseDestination();
-            Seed = settings != null ? settings.seed : "ermo-001";
+            Seed = GameSession.ResolveSeed(settings != null ? settings.seed : "ermo-001");
             ring = 0;
             visits = 0;
             specialActive = false;
@@ -205,6 +205,7 @@ namespace Ermo
             LastRebuildMilliseconds = 0f;
             nextRingAt = Time.time + SchoolLayout.BellInterval(Seed, 0);
             Generate(Seed, arrivalLayout);
+            GameSession.Remember(Seed, ScenePath);
             this.player = player.transform;
             var footsteps = player.GetComponent<SchoolFootsteps>();
             if (footsteps == null) footsteps = player.gameObject.AddComponent<SchoolFootsteps>();

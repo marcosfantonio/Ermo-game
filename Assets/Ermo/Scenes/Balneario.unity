@@ -39,6 +39,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2a73001abcaa461092bb36a5c0e90002, type: 3}
   m_Name:
   m_EditorClassIdentifier:
+  settings: {fileID: 11400000, guid: 1838eb76331b4522b7d5c68fdf0d8206, type: 2}
+  lensShader: {fileID: 4800000, guid: 1838eb76331b4522b7d5c68fdf0d8205, type: 3}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

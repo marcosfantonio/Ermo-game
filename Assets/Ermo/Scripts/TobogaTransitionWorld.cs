@@ -706,6 +706,7 @@ namespace Ermo
         public void Activate()
         {
             active = true;
+            GameSession.RememberPhase(TobogaTransitionFlow.ScenePath);
             if (environment != null) environment.gameObject.SetActive(true);
             RenderSettings.skybox = skyMaterial;
             RenderSettings.fog = true;
@@ -794,8 +795,8 @@ namespace Ermo
             runtimeSettings = Instantiate(settings);
             runtimeProfile = CyberShotProfile.CreateGameplayProfile();
             runtimeProfile.ApplyTo(runtimeSettings);
+            runtimeSettings.seed = GameSession.ResolveSeed(settings.seed);
             GraphicsPresets.Apply(runtimeSettings);
-            GameSession.Remember(runtimeSettings.seed);
 
             directRig = new GameObject("Player and digital capture rig — giant slide preview");
             var body = new GameObject("Walker");
@@ -809,6 +810,7 @@ namespace Ermo
             directRig.AddComponent<PixelDisplay>().Initialize(player.View, runtimeSettings, lensShader);
             PauseMenu.Attach(body, player, "T O B O G Ã");
             ownsDirectPlayer = true;
+            GameSession.Remember(runtimeSettings.seed, TobogaTransitionFlow.ScenePath);
             Vector3 direction = new Vector3(0f,
                 Mathf.Sin(-38f * Mathf.Deg2Rad), Mathf.Cos(-38f * Mathf.Deg2Rad));
             BeginRide(player, 12f, direction, Vector3.zero, -30f);

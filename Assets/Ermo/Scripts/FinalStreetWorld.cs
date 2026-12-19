@@ -29,7 +29,7 @@ namespace Ermo
         private Material doorWood, windowDark, poleMetal, wood, leaf, trunk, lampCool, lampWarm;
         private Material glowCool, glowWarm;
 
-        public void Build()
+        public void Build(string seed = null)
         {
             transform.position = Vector3.zero;
             street = new GameObject("Rua deserta").transform;
@@ -37,7 +37,7 @@ namespace Ermo
 
             BuildMaterials();
             BuildGround();
-            BuildHouses();
+            BuildHouses(seed);
             BuildRightWall();
             BuildLamps();
             BuildTrestle();
@@ -98,9 +98,11 @@ namespace Ermo
 
         // ---------------- left side: low houses ----------------
 
-        private void BuildHouses()
+        private void BuildHouses(string seed)
         {
-            var rng = new System.Random(9143);
+            int rngSeed = string.IsNullOrWhiteSpace(seed)
+                ? 9143 : unchecked((int)WorldHash.Of(seed));
+            var rng = new System.Random(rngSeed);
             float cursor = -10f;
             int index = 0;
             Material[] palette = { wallWhite, wallWhite, wallWarm, wallGrey, wallBlue };

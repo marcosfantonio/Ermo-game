@@ -63,7 +63,7 @@ namespace Ermo
             runtimeSettings = Instantiate(settings);
             runtimeCameraProfile = CyberShotProfile.CreateGameplayProfile();
             runtimeCameraProfile.ApplyTo(runtimeSettings);
-            runtimeSettings.seed = "rodoviaria-sem-destino";
+            runtimeSettings.seed = GameSession.ResolveSeed(settings.seed);
             runtimeSettings.fogStyle = FogStyle.ExponentialDistance;
             runtimeSettings.fogDensity = .0086f;
             runtimeSettings.hazeColor = new Color(.10f, .115f, .135f);
@@ -82,6 +82,7 @@ namespace Ermo
                 enabled = false;
                 return;
             }
+            GameSession.Remember(runtimeSettings.seed, ScenePath);
 
             playerObject = new GameObject("Walkers");
             playerObject.transform.SetParent(session.transform, false);

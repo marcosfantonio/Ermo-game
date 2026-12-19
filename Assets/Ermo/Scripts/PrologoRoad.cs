@@ -264,14 +264,14 @@ namespace Ermo
             // It starts where the corridor ground begins (z = 210) so no tree
             // ever lands inside the terminal lot.
             ScatterVegetation(transform, art, CorridorX, 1f, 18f, fieldWidth * .5f,
-                fieldStart, roadEnd, 320, 10f, 17, .05f);
+                fieldStart, roadEnd, 320, 10f, VegetationSeed(art, 17), .05f);
             ScatterVegetation(transform, art, CorridorX, -1f, 18f, fieldWidth * .5f,
-                fieldStart, roadEnd, 320, 10f, 29, .05f);
+                fieldStart, roadEnd, 320, 10f, VegetationSeed(art, 29), .05f);
             // Mandacarus line the road itself in a loose band.
             ScatterVegetation(transform, art, CorridorX, 1f, 18f, 110f,
-                fieldStart, roadEnd, 55, 13f, 53, 1f);
+                fieldStart, roadEnd, 55, 13f, VegetationSeed(art, 53), 1f);
             ScatterVegetation(transform, art, CorridorX, -1f, 18f, 110f,
-                fieldStart, roadEnd, 55, 13f, 61, 1f);
+                fieldStart, roadEnd, 55, 13f, VegetationSeed(art, 61), 1f);
 
             // Concrete poles alternate sides along the straight.
             int poleCount = Mathf.CeilToInt((roadEnd - 100f) / 39f);
@@ -335,6 +335,13 @@ namespace Ermo
         // Deterministic organic scatter. Trees cluster toward `nearOffset`
         // from the road/building and thin out to `farOffset`, with a minimum
         // spacing so nothing overlaps and a sparse share of mandacaru.
+        public static int VegetationSeed(EstacaoAssets art, int salt)
+        {
+            string runSeed = art != null && art.Settings != null ? art.Settings.seed : null;
+            if (string.IsNullOrWhiteSpace(runSeed)) return salt;
+            return (int)(WorldHash.Of(runSeed + "/prologo-vegetacao/" + salt) % 100003u);
+        }
+
         public static void ScatterVegetation(Transform parent, EstacaoAssets art, float centerX, float side,
             float nearOffset, float farOffset, float zStart, float zEnd, int count, float minSpacing, int seed,
             float cactusChance = .12f)

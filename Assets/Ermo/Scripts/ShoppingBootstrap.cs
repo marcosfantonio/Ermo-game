@@ -60,6 +60,7 @@ namespace Ermo
 
             ConfigureAtmosphere();
             world.Validate();
+            GameSession.Remember(runtimeSettings.seed, ShoppingWorld.ScenePath);
             BuildPlayer();
             started = true;
             startedAt = Time.unscaledTime;

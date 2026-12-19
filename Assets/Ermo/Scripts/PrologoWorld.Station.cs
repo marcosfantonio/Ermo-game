@@ -575,10 +575,10 @@ namespace Ermo
             // Vegetation outside the open sides, matching the bus ride and
             // thinning out toward the fogged edges. Kept clear of the terminal
             // footprint so no canopy reaches inside.
-            PrologoRoad.ScatterVegetation(props, Art, 0f, 1f, 50f, 380f, 26f, 200f, 140, 10f, 43, .06f);
-            PrologoRoad.ScatterVegetation(props, Art, 0f, -1f, 50f, 380f, 26f, 200f, 140, 10f, 71, .06f);
-            PrologoRoad.ScatterVegetation(props, Art, 0f, 1f, 50f, 260f, 26f, 200f, 24, 13f, 83, 1f);
-            PrologoRoad.ScatterVegetation(props, Art, 0f, -1f, 50f, 260f, 26f, 200f, 24, 13f, 97, 1f);
+            PrologoRoad.ScatterVegetation(props, Art, 0f, 1f, 50f, 380f, 26f, 200f, 140, 10f, PrologoRoad.VegetationSeed(Art, 43), .06f);
+            PrologoRoad.ScatterVegetation(props, Art, 0f, -1f, 50f, 380f, 26f, 200f, 140, 10f, PrologoRoad.VegetationSeed(Art, 71), .06f);
+            PrologoRoad.ScatterVegetation(props, Art, 0f, 1f, 50f, 260f, 26f, 200f, 24, 13f, PrologoRoad.VegetationSeed(Art, 83), 1f);
+            PrologoRoad.ScatterVegetation(props, Art, 0f, -1f, 50f, 260f, 26f, 200f, 24, 13f, PrologoRoad.VegetationSeed(Art, 97), 1f);
             PrologoRoad.CreateHill(structure, Art, new Vector3(-232f, -6f, 46f), new Vector3(120f, 15f, 70f));
             PrologoRoad.CreateHill(structure, Art, new Vector3(232f, -6f, 42f), new Vector3(120f, 16f, 72f));
             PrologoRoad.CreateHill(structure, Art, new Vector3(-238f, -5f, 130f), new Vector3(110f, 12f, 78f));

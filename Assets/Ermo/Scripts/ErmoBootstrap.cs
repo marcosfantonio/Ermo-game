@@ -37,7 +37,7 @@ namespace Ermo
                 Debug.LogError("Ermo: scene references are missing. Open Assets/Ermo/Scenes/Sitios.unity.");
                 enabled = false; return;
             }
-            seedInput = string.IsNullOrEmpty(GameSession.RequestedSeed) ? settings.seed : GameSession.RequestedSeed;
+            seedInput = GameSession.ResolveSeed(settings.seed);
             StartWorld(seedInput);
             GraphicsPresets.Changed -= OnGraphicsChanged;
             GraphicsPresets.Changed += OnGraphicsChanged;
@@ -59,7 +59,7 @@ namespace Ermo
             runtimeSettings.fogStyle = FogStyle.ExponentialDistance;
             runtimeSettings.seed = seed.Trim(); seedInput = runtimeSettings.seed;
             GraphicsPresets.Apply(runtimeSettings);
-            GameSession.Remember(runtimeSettings.seed);
+            GameSession.Remember(runtimeSettings.seed, PhaseDestination.SitioScene);
             session = new GameObject("Ermo — " + seedInput); session.transform.SetParent(transform, false);
             playerRig = new GameObject("Player and digital capture rig"); playerRig.transform.SetParent(session.transform,false);
             var player = new GameObject("Walker"); player.transform.SetParent(playerRig.transform, false);
