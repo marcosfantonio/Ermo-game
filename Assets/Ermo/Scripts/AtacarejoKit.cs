@@ -9,6 +9,32 @@ namespace Ermo
         public GameObject gondola, testeira, portaPalete, atendimento, ilha, freezer;
         public GameObject bandeja, palete, caixa, fardo, cartucho, garrafao, pacote;
         public GameObject luminariaMorta, placaSaida, seta, placa13, evaporador;
+        public GameObject carrinho;
+        // Cargas de palete já empilhadas (ver AtacarejoLayout.Cargo).
+        public GameObject cargaCaixas, cargaCaixasG, cargaFardosPapel, cargaFardosLimpeza, cargaFardosAgua;
+        public GameObject cargaLatasCola, cargaLatasLimao, cargaSacosArroz, cargaSacosAcucar, cargaGarrafoes;
+        public GameObject fileiraLimpeza, fileiraHigiene, fileiraBebidas, fileiraMercearia;
+
+        GameObject Cargo(int variant)
+        {
+            switch ((AtacarejoLayout.Cargo)variant)
+            {
+                case AtacarejoLayout.Cargo.CaixasGrandes: return cargaCaixasG;
+                case AtacarejoLayout.Cargo.FardosPapel: return cargaFardosPapel;
+                case AtacarejoLayout.Cargo.FardosLimpeza: return cargaFardosLimpeza;
+                case AtacarejoLayout.Cargo.FardosAgua: return cargaFardosAgua;
+                case AtacarejoLayout.Cargo.LatasCola: return cargaLatasCola;
+                case AtacarejoLayout.Cargo.LatasLimao: return cargaLatasLimao;
+                case AtacarejoLayout.Cargo.SacosArroz: return cargaSacosArroz;
+                case AtacarejoLayout.Cargo.SacosAcucar: return cargaSacosAcucar;
+                case AtacarejoLayout.Cargo.Garrafoes: return cargaGarrafoes;
+                case AtacarejoLayout.Cargo.FileiraLimpeza: return fileiraLimpeza;
+                case AtacarejoLayout.Cargo.FileiraHigiene: return fileiraHigiene;
+                case AtacarejoLayout.Cargo.FileiraBebidas: return fileiraBebidas;
+                case AtacarejoLayout.Cargo.FileiraMercearia: return fileiraMercearia;
+                default: return cargaCaixas;
+            }
+        }
 
         public GameObject Prefab(AtacarejoLayout.Kind kind, int variant)
         {
@@ -41,6 +67,7 @@ namespace Ermo
                 case AtacarejoLayout.Kind.Seta: return seta;
                 case AtacarejoLayout.Kind.Placa13: return placa13;
                 case AtacarejoLayout.Kind.Evaporador: return evaporador;
+                case AtacarejoLayout.Kind.Carga: return Cargo(variant);
                 default:
                     switch (variant & 3)
                     {

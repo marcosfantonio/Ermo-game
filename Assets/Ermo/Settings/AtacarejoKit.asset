@@ -40,3 +40,18 @@ MonoBehaviour:
   seta: {fileID: 3280976053796911231, guid: df931f025935ae74bb7c9b7171749101, type: 3}
   placa13: {fileID: 2748410827919476440, guid: b662e1a04b705b3419e125da795a05e0, type: 3}
   evaporador: {fileID: 4338258936241461959, guid: f99aba9f43e8e1b45a6370267ca7d570, type: 3}
+  carrinho: {fileID: 100000, guid: 5fd9dd6bb6399032e49abd5370512284, type: 3}
+  cargaCaixas: {fileID: 100000, guid: 91abd801eec05967d948739236bf64a0, type: 3}
+  cargaCaixasG: {fileID: 100000, guid: 319ef07bd00bda6bf29745c7cc71705d, type: 3}
+  cargaFardosPapel: {fileID: 100000, guid: 4e1a477e97782cc50512e253f74b1f41, type: 3}
+  cargaFardosLimpeza: {fileID: 100000, guid: 32f7d75afe64bd9673b86ed9de7e0eb2, type: 3}
+  cargaFardosAgua: {fileID: 100000, guid: c58204f4a2519a713031a59a2bc33120, type: 3}
+  cargaLatasCola: {fileID: 100000, guid: 9744c2383d575032752a1f3db7485da1, type: 3}
+  cargaLatasLimao: {fileID: 100000, guid: 91214a547af6d5a67b38f6f87329e341, type: 3}
+  cargaSacosArroz: {fileID: 100000, guid: 5f3adde3b98af8b15e5bb030d59d2309, type: 3}
+  cargaSacosAcucar: {fileID: 100000, guid: d8a8592e66161bb6d0c6c877662941f9, type: 3}
+  cargaGarrafoes: {fileID: 100000, guid: 0dfbed09e2957874dbee049118d9e00e, type: 3}
+  fileiraLimpeza: {fileID: 100000, guid: 8cdd78d03634849bbd5a186e73ae4c3a, type: 3}
+  fileiraHigiene: {fileID: 100000, guid: 1a0856ca22168510f90d10404c5303ff, type: 3}
+  fileiraBebidas: {fileID: 100000, guid: 7415452c27fe859a6571beff68c29ce1, type: 3}
+  fileiraMercearia: {fileID: 100000, guid: 83cb36d2956d1dcffcda626afd172f47, type: 3}

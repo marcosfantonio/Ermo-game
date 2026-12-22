@@ -178,7 +178,7 @@
           ]
         }
       ],
-      "triangles": 72,
+      "triangles": 168,
       "min": [
         -0.6,
         0.0,
@@ -209,7 +209,7 @@
         0
       ],
       "colliders": [],
-      "triangles": 24,
+      "triangles": 36,
       "min": [
         -0.55,
         0.0,
@@ -298,7 +298,7 @@
           ]
         }
       ],
-      "triangles": 96,
+      "triangles": 132,
       "min": [
         -0.6,
         0.0,
@@ -321,8 +321,7 @@
       "prefab": "CaixaPapelao",
       "folder": "Props",
       "materials": [
-        "Papelao",
-        "PapelaoTampa"
+        "Produtos"
       ],
       "pivot": [
         0,
@@ -343,7 +342,7 @@
           ]
         }
       ],
-      "triangles": 24,
+      "triangles": 12,
       "min": [
         -0.3,
         0.0,
@@ -366,7 +365,10 @@
       "prefab": "PortaPalete",
       "folder": "Estacoes",
       "materials": [
-        "Metal"
+        "RackBranco",
+        "Bandeja",
+        "Madeira",
+        "Produtos"
       ],
       "pivot": [
         0,
@@ -387,7 +389,7 @@
           ]
         }
       ],
-      "triangles": 192,
+      "triangles": 912,
       "min": [
         -0.55,
         0.0,
@@ -410,8 +412,7 @@
       "prefab": "Fardo",
       "folder": "Props",
       "materials": [
-        "Fardo",
-        "Faixa"
+        "Produtos"
       ],
       "pivot": [
         0,
@@ -432,7 +433,7 @@
           ]
         }
       ],
-      "triangles": 36,
+      "triangles": 20,
       "min": [
         -0.25,
         0.0,
@@ -455,8 +456,7 @@
       "prefab": "Cartucho",
       "folder": "Props",
       "materials": [
-        "Cartucho",
-        "CartuchoTopo"
+        "Produtos"
       ],
       "pivot": [
         0,
@@ -477,7 +477,7 @@
           ]
         }
       ],
-      "triangles": 24,
+      "triangles": 12,
       "min": [
         -0.125,
         0.0,
@@ -500,8 +500,7 @@
       "prefab": "Garrafao",
       "folder": "Props",
       "materials": [
-        "Garrafao",
-        "Tampa"
+        "Produtos"
       ],
       "pivot": [
         0,
@@ -522,7 +521,7 @@
           ]
         }
       ],
-      "triangles": 124,
+      "triangles": 76,
       "min": [
         -0.125,
         0.0,
@@ -545,8 +544,7 @@
       "prefab": "Pacote",
       "folder": "Props",
       "materials": [
-        "Pacote",
-        "PacoteFaixa"
+        "Produtos"
       ],
       "pivot": [
         0,
@@ -567,7 +565,7 @@
           ]
         }
       ],
-      "triangles": 24,
+      "triangles": 20,
       "min": [
         -0.2,
         0.0,
@@ -1136,34 +1134,635 @@
         1.6
       ],
       "unit_scale_factor": 1.0
+    },
+    {
+      "file": "carga_caixas",
+      "prefab": "CargaCaixas",
+      "folder": "Props",
+      "materials": [
+        "Produtos"
+      ],
+      "pivot": [
+        0,
+        0.0,
+        0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            0.725,
+            0
+          ],
+          "size": [
+            0.87,
+            1.45,
+            0.65
+          ]
+        }
+      ],
+      "triangles": 96,
+      "min": [
+        -0.43331,
+        0.0,
+        -0.32344
+      ],
+      "max": [
+        0.4367,
+        1.45,
+        0.32523
+      ],
+      "size": [
+        0.87002,
+        1.45,
+        0.64867
+      ],
+      "unit_scale_factor": 1.0
+    },
+    {
+      "file": "carga_caixas_g",
+      "prefab": "CargaCaixasG",
+      "folder": "Props",
+      "materials": [
+        "Produtos"
+      ],
+      "pivot": [
+        0,
+        0.0,
+        0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            0.725,
+            0
+          ],
+          "size": [
+            0.88,
+            1.45,
+            1.0
+          ]
+        }
+      ],
+      "triangles": 72,
+      "min": [
+        -0.44326,
+        0.0,
+        -0.48474
+      ],
+      "max": [
+        0.44541,
+        1.25,
+        0.48693
+      ],
+      "size": [
+        0.88867,
+        1.25,
+        0.97166
+      ],
+      "unit_scale_factor": 1.0
+    },
+    {
+      "file": "carga_fardos_papel",
+      "prefab": "CargaFardosPapel",
+      "folder": "Props",
+      "materials": [
+        "Produtos"
+      ],
+      "pivot": [
+        0,
+        0.0,
+        0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            0.735,
+            0
+          ],
+          "size": [
+            0.73,
+            1.47,
+            0.64
+          ]
+        }
+      ],
+      "triangles": 80,
+      "min": [
+        -0.36676,
+        0.0,
+        -0.315
+      ],
+      "max": [
+        0.36782,
+        1.32,
+        0.315
+      ],
+      "size": [
+        0.73458,
+        1.32,
+        0.63
+      ],
+      "unit_scale_factor": 1.0
+    },
+    {
+      "file": "carga_fardos_limpeza",
+      "prefab": "CargaFardosLimpeza",
+      "folder": "Props",
+      "materials": [
+        "Produtos"
+      ],
+      "pivot": [
+        0,
+        0.0,
+        0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            0.735,
+            0
+          ],
+          "size": [
+            0.73,
+            1.47,
+            0.64
+          ]
+        }
+      ],
+      "triangles": 80,
+      "min": [
+        -0.36676,
+        0.0,
+        -0.315
+      ],
+      "max": [
+        0.36782,
+        1.32,
+        0.315
+      ],
+      "size": [
+        0.73458,
+        1.32,
+        0.63
+      ],
+      "unit_scale_factor": 1.0
+    },
+    {
+      "file": "carga_fardos_agua",
+      "prefab": "CargaFardosAgua",
+      "folder": "Props",
+      "materials": [
+        "Produtos"
+      ],
+      "pivot": [
+        0,
+        0.0,
+        0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            0.735,
+            0
+          ],
+          "size": [
+            0.73,
+            1.47,
+            0.64
+          ]
+        }
+      ],
+      "triangles": 80,
+      "min": [
+        -0.36676,
+        0.0,
+        -0.315
+      ],
+      "max": [
+        0.36782,
+        1.32,
+        0.315
+      ],
+      "size": [
+        0.73458,
+        1.32,
+        0.63
+      ],
+      "unit_scale_factor": 1.0
+    },
+    {
+      "file": "carga_latas_cola",
+      "prefab": "CargaLatasCola",
+      "folder": "Props",
+      "materials": [
+        "Produtos"
+      ],
+      "pivot": [
+        0,
+        0.0,
+        0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            0.675,
+            0
+          ],
+          "size": [
+            0.66,
+            1.35,
+            0.51
+          ]
+        }
+      ],
+      "triangles": 80,
+      "min": [
+        -0.33176,
+        0.0,
+        -0.25
+      ],
+      "max": [
+        0.33282,
+        1.25,
+        0.25
+      ],
+      "size": [
+        0.66458,
+        1.25,
+        0.5
+      ],
+      "unit_scale_factor": 1.0
+    },
+    {
+      "file": "carga_latas_limao",
+      "prefab": "CargaLatasLimao",
+      "folder": "Props",
+      "materials": [
+        "Produtos"
+      ],
+      "pivot": [
+        0,
+        0.0,
+        0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            0.675,
+            0
+          ],
+          "size": [
+            0.66,
+            1.35,
+            0.51
+          ]
+        }
+      ],
+      "triangles": 80,
+      "min": [
+        -0.33176,
+        0.0,
+        -0.25
+      ],
+      "max": [
+        0.33282,
+        1.25,
+        0.25
+      ],
+      "size": [
+        0.66458,
+        1.25,
+        0.5
+      ],
+      "unit_scale_factor": 1.0
+    },
+    {
+      "file": "carga_sacos_arroz",
+      "prefab": "CargaSacosArroz",
+      "folder": "Props",
+      "materials": [
+        "Produtos"
+      ],
+      "pivot": [
+        0,
+        0.0,
+        0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            0.675,
+            0
+          ],
+          "size": [
+            0.6900000000000001,
+            1.35,
+            0.61
+          ]
+        }
+      ],
+      "triangles": 80,
+      "min": [
+        -0.34676,
+        0.0,
+        -0.3
+      ],
+      "max": [
+        0.34782,
+        1.25,
+        0.3
+      ],
+      "size": [
+        0.69458,
+        1.25,
+        0.6
+      ],
+      "unit_scale_factor": 1.0
+    },
+    {
+      "file": "carga_sacos_acucar",
+      "prefab": "CargaSacosAcucar",
+      "folder": "Props",
+      "materials": [
+        "Produtos"
+      ],
+      "pivot": [
+        0,
+        0.0,
+        0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            0.675,
+            0
+          ],
+          "size": [
+            0.6900000000000001,
+            1.35,
+            0.61
+          ]
+        }
+      ],
+      "triangles": 80,
+      "min": [
+        -0.34676,
+        0.0,
+        -0.3
+      ],
+      "max": [
+        0.34782,
+        1.25,
+        0.3
+      ],
+      "size": [
+        0.69458,
+        1.25,
+        0.6
+      ],
+      "unit_scale_factor": 1.0
+    },
+    {
+      "file": "carga_garrafoes",
+      "prefab": "CargaGarrafoes",
+      "folder": "Props",
+      "materials": [
+        "Produtos"
+      ],
+      "pivot": [
+        0,
+        0.0,
+        0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            0.69,
+            0
+          ],
+          "size": [
+            0.55,
+            1.38,
+            0.55
+          ]
+        }
+      ],
+      "triangles": 480,
+      "min": [
+        -0.27,
+        0.0,
+        -0.25191
+      ],
+      "max": [
+        0.27,
+        1.38,
+        0.25191
+      ],
+      "size": [
+        0.54,
+        1.38,
+        0.50383
+      ],
+      "unit_scale_factor": 1.0
+    },
+    {
+      "file": "fileira_limpeza",
+      "prefab": "FileiraLimpeza",
+      "folder": "Props",
+      "materials": [
+        "Produtos"
+      ],
+      "pivot": [
+        0,
+        0.0,
+        0
+      ],
+      "colliders": [],
+      "triangles": 120,
+      "min": [
+        -0.34,
+        0.0,
+        -0.302
+      ],
+      "max": [
+        0.36,
+        0.367,
+        0.302
+      ],
+      "size": [
+        0.7,
+        0.367,
+        0.604
+      ],
+      "unit_scale_factor": 1.0
+    },
+    {
+      "file": "fileira_higiene",
+      "prefab": "FileiraHigiene",
+      "folder": "Props",
+      "materials": [
+        "Produtos"
+      ],
+      "pivot": [
+        0,
+        0.0,
+        0
+      ],
+      "colliders": [],
+      "triangles": 120,
+      "min": [
+        -0.34,
+        0.0,
+        -0.302
+      ],
+      "max": [
+        0.36,
+        0.3545,
+        0.302
+      ],
+      "size": [
+        0.7,
+        0.3545,
+        0.604
+      ],
+      "unit_scale_factor": 1.0
+    },
+    {
+      "file": "fileira_bebidas",
+      "prefab": "FileiraBebidas",
+      "folder": "Props",
+      "materials": [
+        "Produtos"
+      ],
+      "pivot": [
+        0,
+        0.0,
+        0
+      ],
+      "colliders": [],
+      "triangles": 120,
+      "min": [
+        -0.34,
+        0.0,
+        -0.302
+      ],
+      "max": [
+        0.36,
+        0.3645,
+        0.302
+      ],
+      "size": [
+        0.7,
+        0.3645,
+        0.604
+      ],
+      "unit_scale_factor": 1.0
+    },
+    {
+      "file": "fileira_mercearia",
+      "prefab": "FileiraMercearia",
+      "folder": "Props",
+      "materials": [
+        "Produtos"
+      ],
+      "pivot": [
+        0,
+        0.0,
+        0
+      ],
+      "colliders": [],
+      "triangles": 120,
+      "min": [
+        -0.34,
+        0.0,
+        -0.302
+      ],
+      "max": [
+        0.36,
+        0.331,
+        0.302
+      ],
+      "size": [
+        0.7,
+        0.331,
+        0.604
+      ],
+      "unit_scale_factor": 1.0
+    },
+    {
+      "file": "carrinho",
+      "prefab": "Carrinho",
+      "folder": "Props",
+      "materials": [
+        "Carrinho",
+        "CarrinhoAlca",
+        "Rodinha"
+      ],
+      "pivot": [
+        0,
+        0.0,
+        0
+      ],
+      "colliders": [
+        {
+          "center": [
+            0,
+            0.505,
+            0.01
+          ],
+          "size": [
+            0.6,
+            1.01,
+            0.86
+          ]
+        }
+      ],
+      "triangles": 520,
+      "min": [
+        -0.3,
+        0.0,
+        -0.434
+      ],
+      "max": [
+        0.3,
+        1.01,
+        0.44
+      ],
+      "size": [
+        0.6,
+        1.01,
+        0.874
+      ],
+      "unit_scale_factor": 1.0
     }
   ],
   "colors": {
-    "Concreto": "8A8478",
-    "Forro": "B7B2A6",
+    "Concreto": "FFFFFF",
+    "Forro": "FFFFFF",
     "Luz": "C8CBCF",
     "Tubo": "E8F6D4",
-    "Gondola": "C4622D",
-    "Bandeja": "E6DECF",
-    "Madeira": "8C6B3E",
-    "Papelao": "B58962",
-    "PapelaoTampa": "8D6948",
-    "Metal": "5C636A",
-    "Fardo": "E7E1D6",
-    "Faixa": "2C4C86",
-    "Cartucho": "D4A24C",
-    "CartuchoTopo": "8C3A32",
-    "Garrafao": "2C6E9C",
-    "Tampa": "E6E4DE",
-    "Pacote": "C24E44",
-    "PacoteFaixa": "F2E6C4",
+    "Gondola": "FFFFFF",
+    "Bandeja": "FFFFFF",
+    "Madeira": "FFFFFF",
+    "Produtos": "FFFFFF",
+    "RackBranco": "FFFFFF",
     "Atendimento": "4A5560",
     "Registro": "2A2E32",
     "Portal": "2A2F34",
-    "Freezer": "E8E6E0",
+    "Freezer": "FFFFFF",
     "Vidro": "8EA0AA",
-    "Parede": "C8C2B4",
-    "Rodape": "6F6B64",
+    "Parede": "FFFFFF",
+    "Rodape": "FFFFFF",
     "Porta": "3C4450",
     "PlacaSetor": "E0B33A",
     "Digito": "16181A",
@@ -1171,7 +1770,11 @@
     "TuboMorto": "5E615A",
     "VerdeSaida": "1F7A45",
     "LetraSaida": "F2F5EE",
-    "Placa13Azul": "2C5E8C"
+    "Metal": "FFFFFF",
+    "Placa13Azul": "2C5E8C",
+    "Carrinho": "FFFFFF",
+    "CarrinhoAlca": "8C1A18",
+    "Rodinha": "1C1C1E"
   },
   "palette": [
     {
@@ -1180,47 +1783,35 @@
     },
     {
       "name": "Bandeja",
-      "hex": "E6DECF"
+      "hex": "FFFFFF"
     },
     {
-      "name": "Cartucho",
-      "hex": "D4A24C"
+      "name": "Carrinho",
+      "hex": "FFFFFF"
     },
     {
-      "name": "CartuchoTopo",
-      "hex": "8C3A32"
+      "name": "CarrinhoAlca",
+      "hex": "8C1A18"
     },
     {
       "name": "Concreto",
-      "hex": "8A8478"
+      "hex": "FFFFFF"
     },
     {
       "name": "Digito",
       "hex": "16181A"
     },
     {
-      "name": "Faixa",
-      "hex": "2C4C86"
-    },
-    {
-      "name": "Fardo",
-      "hex": "E7E1D6"
-    },
-    {
       "name": "Forro",
-      "hex": "B7B2A6"
+      "hex": "FFFFFF"
     },
     {
       "name": "Freezer",
-      "hex": "E8E6E0"
-    },
-    {
-      "name": "Garrafao",
-      "hex": "2C6E9C"
+      "hex": "FFFFFF"
     },
     {
       "name": "Gondola",
-      "hex": "C4622D"
+      "hex": "FFFFFF"
     },
     {
       "name": "LetraSaida",
@@ -1232,31 +1823,15 @@
     },
     {
       "name": "Madeira",
-      "hex": "8C6B3E"
+      "hex": "FFFFFF"
     },
     {
       "name": "Metal",
-      "hex": "5C636A"
-    },
-    {
-      "name": "Pacote",
-      "hex": "C24E44"
-    },
-    {
-      "name": "PacoteFaixa",
-      "hex": "F2E6C4"
-    },
-    {
-      "name": "Papelao",
-      "hex": "B58962"
-    },
-    {
-      "name": "PapelaoTampa",
-      "hex": "8D6948"
+      "hex": "FFFFFF"
     },
     {
       "name": "Parede",
-      "hex": "C8C2B4"
+      "hex": "FFFFFF"
     },
     {
       "name": "Placa13Azul",
@@ -1279,16 +1854,24 @@
       "hex": "2A2F34"
     },
     {
+      "name": "Produtos",
+      "hex": "FFFFFF"
+    },
+    {
+      "name": "RackBranco",
+      "hex": "FFFFFF"
+    },
+    {
       "name": "Registro",
       "hex": "2A2E32"
     },
     {
       "name": "Rodape",
-      "hex": "6F6B64"
+      "hex": "FFFFFF"
     },
     {
-      "name": "Tampa",
-      "hex": "E6E4DE"
+      "name": "Rodinha",
+      "hex": "1C1C1E"
     },
     {
       "name": "Tubo",
@@ -1323,6 +1906,90 @@
     {
       "name": "Placa13Azul",
       "strength": 0.4
+    }
+  ],
+  "smoothness": [
+    {
+      "name": "Bandeja",
+      "value": 0.3
+    },
+    {
+      "name": "Carrinho",
+      "value": 0.45
+    },
+    {
+      "name": "Concreto",
+      "value": 0.82
+    },
+    {
+      "name": "Freezer",
+      "value": 0.45
+    },
+    {
+      "name": "Gondola",
+      "value": 0.3
+    },
+    {
+      "name": "Metal",
+      "value": 0.4
+    },
+    {
+      "name": "RackBranco",
+      "value": 0.35
+    },
+    {
+      "name": "Vidro",
+      "value": 0.85
+    }
+  ],
+  "textures": [
+    {
+      "name": "Bandeja",
+      "file": "bandeja.png"
+    },
+    {
+      "name": "Carrinho",
+      "file": "carrinho.png"
+    },
+    {
+      "name": "Concreto",
+      "file": "concreto.png"
+    },
+    {
+      "name": "Forro",
+      "file": "forro.png"
+    },
+    {
+      "name": "Freezer",
+      "file": "freezer.png"
+    },
+    {
+      "name": "Gondola",
+      "file": "gondola.png"
+    },
+    {
+      "name": "Madeira",
+      "file": "madeira.png"
+    },
+    {
+      "name": "Metal",
+      "file": "metal.png"
+    },
+    {
+      "name": "Parede",
+      "file": "parede.png"
+    },
+    {
+      "name": "Produtos",
+      "file": "produtos.png"
+    },
+    {
+      "name": "RackBranco",
+      "file": "rack_branco.png"
+    },
+    {
+      "name": "Rodape",
+      "file": "rodape.png"
     }
   ],
   "flip": true

@@ -16,6 +16,7 @@ namespace Ermo.Editor
         const string ModelDir = "Assets/Ermo/Modelos/Atacarejo/";
         const string KitJson = ModelDir + "kit.json";
         const string MaterialDir = "Assets/Ermo/Materials/Atacarejo/";
+        const string TextureDir = "Assets/Ermo/Textures/Atacarejo/";
         const string PrefabDir = "Assets/Ermo/Prefabs/Atacarejo/";
         const string KitAssetPath = "Assets/Ermo/Settings/AtacarejoKit.asset";
 
@@ -29,7 +30,14 @@ namespace Ermo.Editor
             { "Bandeja", "bandeja" }, { "Palete", "palete" }, { "CaixaPapelao", "caixa" }, { "Fardo", "fardo" },
             { "Cartucho", "cartucho" }, { "Garrafao", "garrafao" }, { "Pacote", "pacote" },
             { "LuminariaMorta", "luminariaMorta" }, { "PlacaSaida", "placaSaida" }, { "SetaCorredor", "seta" },
-            { "Placa13", "placa13" }, { "Evaporador", "evaporador" }
+            { "Placa13", "placa13" }, { "Evaporador", "evaporador" },
+            { "Carrinho", "carrinho" }, { "CargaCaixas", "cargaCaixas" }, { "CargaCaixasG", "cargaCaixasG" },
+            { "CargaFardosPapel", "cargaFardosPapel" }, { "CargaFardosLimpeza", "cargaFardosLimpeza" },
+            { "CargaFardosAgua", "cargaFardosAgua" }, { "CargaLatasCola", "cargaLatasCola" },
+            { "CargaLatasLimao", "cargaLatasLimao" }, { "CargaSacosArroz", "cargaSacosArroz" },
+            { "CargaSacosAcucar", "cargaSacosAcucar" }, { "CargaGarrafoes", "cargaGarrafoes" },
+            { "FileiraLimpeza", "fileiraLimpeza" }, { "FileiraHigiene", "fileiraHigiene" },
+            { "FileiraBebidas", "fileiraBebidas" }, { "FileiraMercearia", "fileiraMercearia" }
         };
 
         [MenuItem("Ermo/Rebuild Atacarejo Prefabs")]
@@ -50,6 +58,7 @@ namespace Ermo.Editor
             var kit = JsonUtility.FromJson<KitFile>(File.ReadAllText(KitJson));
             if (kit?.assets == null || kit.assets.Length == 0) throw new InvalidOperationException("kit.json sem modelos.");
 
+            foreach (var texture in kit.textures ?? Array.Empty<TexRef>()) ConfigureTexture(TextureDir + texture.file);
             foreach (var asset in kit.assets) ConfigureImporter(ModelDir + asset.file + ".fbx");
             AssetDatabase.Refresh();
             int materials = SyncMaterials(kit);
@@ -70,6 +79,24 @@ namespace Ermo.Editor
             AssetDatabase.SaveAssets();
             if (problems.Count > 0) throw new InvalidOperationException(string.Join("\n", problems));
             Debug.Log($"ERMO ATACAREJO PREFABS PASSED: {kit.assets.Length} modelos, {created} prefabs novos, {materials} materiais, {linked} campos do kit.");
+        }
+
+        // Pixel art: point filter, no mips, no compression, repeating.
+        static void ConfigureTexture(string path)
+        {
+            var importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (importer == null) { AssetDatabase.ImportAsset(path); importer = AssetImporter.GetAtPath(path) as TextureImporter; }
+            if (importer == null) return;
+            bool dirty = importer.filterMode != FilterMode.Point || importer.mipmapEnabled ||
+                         importer.textureCompression != TextureImporterCompression.Uncompressed ||
+                         importer.wrapMode != TextureWrapMode.Repeat || !importer.sRGBTexture;
+            if (!dirty) return;
+            importer.filterMode = FilterMode.Point;
+            importer.mipmapEnabled = false;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            importer.wrapMode = TextureWrapMode.Repeat;
+            importer.sRGBTexture = true;
+            importer.SaveAndReimport();
         }
 
         static void ConfigureImporter(string path)
@@ -100,6 +127,10 @@ namespace Ermo.Editor
             if (shader == null) throw new InvalidOperationException("URP/Lit não encontrado.");
             var glow = new Dictionary<string, float>();
             if (kit.emissive != null) foreach (var e in kit.emissive) glow[e.name] = e.strength;
+            var smooth = new Dictionary<string, float>();
+            if (kit.smoothness != null) foreach (var sm in kit.smoothness) smooth[sm.name] = sm.value;
+            var textureOf = new Dictionary<string, string>();
+            if (kit.textures != null) foreach (var t in kit.textures) textureOf[t.name] = t.file;
             int count = 0;
             Directory.CreateDirectory(MaterialDir);
             foreach (var entry in kit.palette ?? Array.Empty<Swatch>())
@@ -115,9 +146,14 @@ namespace Ermo.Editor
                 if (material.shader != shader) material.shader = shader;
                 material.SetColor("_BaseColor", color);
                 material.SetColor("_Color", color);
+                Texture2D albedo = textureOf.TryGetValue(entry.name, out string texFile)
+                    ? AssetDatabase.LoadAssetAtPath<Texture2D>(TextureDir + texFile) : null;
+                material.SetTexture("_BaseMap", albedo);
+                material.SetTexture("_MainTex", albedo);
                 material.SetFloat("_Metallic", 0f);
-                material.SetFloat("_Smoothness", .1f);
-                material.SetFloat("_Glossiness", .1f);
+                float sVal = smooth.TryGetValue(entry.name, out float sv) ? sv : .1f;
+                material.SetFloat("_Smoothness", sVal);
+                material.SetFloat("_Glossiness", sVal);
                 // Prateleiras, produtos e peças de arquitetura repetem a mesma
                 // malha e o mesmo material centenas de vezes por setor.
                 material.enableInstancing = true;
@@ -254,7 +290,9 @@ namespace Ermo.Editor
         static Vector3 ToVector(float[] value) =>
             value == null || value.Length < 3 ? Vector3.zero : new Vector3(value[0], value[1], value[2]);
 
-        [Serializable] class KitFile { public KitAsset[] assets; public Swatch[] palette; public Glow[] emissive; }
+        [Serializable] class KitFile { public KitAsset[] assets; public Swatch[] palette; public Glow[] emissive; public TexRef[] textures; public SmoothRef[] smoothness; }
+        [Serializable] class TexRef { public string name, file; }
+        [Serializable] class SmoothRef { public string name; public float value; }
         [Serializable] class KitAsset
         {
             public string file, prefab, folder;

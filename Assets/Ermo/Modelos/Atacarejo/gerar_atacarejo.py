@@ -21,10 +21,14 @@ import bmesh
 import bpy
 from mathutils import Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from atlas_produtos import SMOOTHNESS, TEXTURES, cell_rect  # noqa: E402
+
 ERMO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 MODEL_DIR = os.path.join(ERMO, "Modelos", "Atacarejo")
 FBX_DIR = os.path.join(ERMO, "Modelos", "Atacarejo")
 KIT_PATH = os.path.join(MODEL_DIR, "kit.json")
+TEX_DIR = os.path.join(ERMO, "Textures", "Atacarejo")
 
 TOL = 5e-4
 FLIP = True
@@ -46,7 +50,8 @@ def hex_rgb(value):
 def make_material(name, hex_color):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
-    color = (*hex_rgb(hex_color), 1.0)
+    textured = name in TEXTURES
+    color = (1.0, 1.0, 1.0, 1.0) if textured else (*hex_rgb(hex_color), 1.0)
     mat.diffuse_color = color
     nodes = mat.node_tree.nodes
     principled = nodes.get("Principled BSDF")
@@ -54,6 +59,17 @@ def make_material(name, hex_color):
         principled.inputs["Base Color"].default_value = color
         principled.inputs["Metallic"].default_value = 0.0
         principled.inputs["Roughness"].default_value = 0.9
+        if textured:
+            path = os.path.join(TEX_DIR, TEXTURES[name][0])
+            if not os.path.exists(path):
+                raise RuntimeError("textura ausente: %s (rode gerar_texturas.py)" % path)
+            image = bpy.data.images.load(path, check_existing=True)
+            image.colorspace_settings.name = "sRGB"
+            node = nodes.new("ShaderNodeTexImage")
+            node.image = image
+            node.interpolation = "Closest"  # pixel art
+            node.location = (-320, 300)
+            mat.node_tree.links.new(node.outputs["Color"], principled.inputs["Base Color"])
     return mat
 
 
@@ -76,10 +92,76 @@ def purge():
         bpy.data.meshes.remove(mesh)
     for mat in list(bpy.data.materials):
         bpy.data.materials.remove(mat)
+    for image in list(bpy.data.images):
+        bpy.data.images.remove(image)
 
 
-def box(bm, x0, x1, y0, y1, z0, z1, material):
-    """Caixa em coordenadas da Unity: X largura, Y altura, Z profundidade."""
+CTX = {"materials": []}
+UVSPEC = {}
+
+
+def uv_axis(normal):
+    axis = max(range(3), key=lambda i: abs(normal[i]))
+    return axis, (1 if normal[axis] >= 0 else -1)
+
+
+def raw_uv(axis, sign, p):
+    """Projeção em metros, lida de fora da face (texto nunca espelhado).
+    +X: u cresce com +Z. -X: -Z. +Z: u cresce com -X. -Z: com +X. Topo: (x, z)."""
+    x, y, z = p
+    if axis == 0:
+        return (z * sign, y)
+    if axis == 2:
+        return (-x * sign, y)
+    return (x, z * sign)
+
+
+def unity_of(vertex):
+    return (bx(vertex.co.x), vertex.co.z, bz(vertex.co.y))
+
+
+def apply_uvs(bm):
+    """Preenche as UVs de todas as faces: tile em metros, célula do atlas ou
+    UV por vértice (sólidos de revolução)."""
+    layer = bm.loops.layers.uv.verify()
+    bm.normal_update()
+    for face in bm.faces:
+        name = CTX["materials"][face.material_index]
+        spec = UVSPEC.get(face)
+        n = face.normal
+        normal = (bx(n.x), n.z, bz(n.y))
+        if spec is not None and spec["kind"] == "verts":
+            for loop in face.loops:
+                loop[layer].uv = spec["uv"][loop.vert]
+            continue
+        axis, sign = spec.get("axis") if spec and spec.get("axis") else uv_axis(normal)
+        if spec is not None and spec["kind"] == "cell":
+            x0, x1, y0, y1, z0, z1 = spec["bounds"]
+            corners = [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+            raws = [raw_uv(axis, sign, c) for c in corners]
+            umin, umax = min(r[0] for r in raws), max(r[0] for r in raws)
+            vmin, vmax = min(r[1] for r in raws), max(r[1] for r in raws)
+            ru0, rv0, ru1, rv1 = spec["rect"]
+            for loop in face.loops:
+                u, v = raw_uv(axis, sign, unity_of(loop.vert))
+                tu = (u - umin) / max(umax - umin, 1e-9)
+                tv = (v - vmin) / max(vmax - vmin, 1e-9)
+                loop[layer].uv = (ru0 + tu * (ru1 - ru0), rv0 + tv * (rv1 - rv0))
+            continue
+        if name == "Produtos":
+            ru0, rv0, ru1, rv1 = cell_rect("sombra", 8.0)
+            for loop in face.loops:
+                loop[layer].uv = ((ru0 + ru1) * 0.5, (rv0 + rv1) * 0.5)
+            continue
+        tile = TEXTURES.get(name, (None, 1.0))[1] or 1.0
+        for loop in face.loops:
+            u, v = raw_uv(axis, sign, unity_of(loop.vert))
+            loop[layer].uv = (u / tile, v / tile)
+
+
+def box(bm, x0, x1, y0, y1, z0, z1, material, cell=None, top=None):
+    """Caixa em coordenadas da Unity: X largura, Y altura, Z profundidade.
+    cell/top: nomes de células do atlas Produtos (lados / topo)."""
     if x1 < x0 or y1 < y0 or z1 < z0:
         raise RuntimeError("caixa invertida")
     if (x1 - x0) <= 0 or (y1 - y0) <= 0 or (z1 - z0) <= 0:
@@ -92,41 +174,153 @@ def box(bm, x0, x1, y0, y1, z0, z1, material):
         verts=geom["verts"],
         vec=(bx((x0 + x1) * 0.5), bz((z0 + z1) * 0.5), (y0 + y1) * 0.5),
     )
+    bounds = (x0, x1, y0, y1, z0, z1)
     for face in bm.faces:
-        if face not in before:
-            face.material_index = material
-            face.smooth = False
+        if face in before:
+            continue
+        face.material_index = material
+        face.smooth = False
+        face.normal_update()
+        if cell is not None:
+            n = face.normal
+            on_top = abs(n.z) > 0.5
+            name = (top or cell) if on_top else cell
+            UVSPEC[face] = {"kind": "cell", "rect": cell_rect(name), "bounds": bounds}
 
 
-def lathe(bm, rings, segments, material_of_band):
-    """Sólido de revolução. rings = [(y, raio)]. Eixo Y da Unity."""
+def lathe(bm, rings, segments, material_of_band, cx=0.0, cz=0.0, y0=0.0, cells=None, cap_cell=None, bottom=True):
+    """Sólido de revolução, eixo Y da Unity, centrado em (cx, cz). rings = [(y, raio)].
+    cells[band] = nome da célula do atlas Produtos (u pelo ângulo, v pela altura);
+    cap_cell = célula da tampa de cima. Costura duplicada: coluna extra por anel."""
+    uv = {}
     columns = []
     for y, radius in rings:
         column = []
-        for index in range(segments):
-            angle = math.tau * index / segments
-            column.append(bm.verts.new((bx(radius * math.cos(angle)), bz(radius * math.sin(angle)), y)))
+        for index in range(segments + 1):
+            angle = math.pi + math.tau * (index % segments) / segments
+            vert = bm.verts.new(
+                (bx(cx + radius * math.cos(angle)), bz(cz + radius * math.sin(angle)), y0 + y)
+            )
+            column.append(vert)
         columns.append(column)
+    y_lo, y_hi = rings[0][0], rings[-1][0]
     for band in range(len(rings) - 1):
-        material = material_of_band[band]
+        rect = cell_rect(cells[band]) if cells else None
         for index in range(segments):
-            nxt = (index + 1) % segments
-            face = bm.faces.new(
+            nxt = index + 1
+            quad = (
+                columns[band][index],
+                columns[band][nxt],
+                columns[band + 1][nxt],
+                columns[band + 1][index],
+            )
+            face = bm.faces.new(quad)
+            face.material_index = material_of_band[band]
+            face.smooth = False
+            if rect is not None:
+                ru0, rv0, ru1, rv1 = rect
+                values = {}
+                for vert, col, ring in (
+                    (quad[0], index, band),
+                    (quad[1], nxt, band),
+                    (quad[2], nxt, band + 1),
+                    (quad[3], index, band + 1),
+                ):
+                    t = (rings[ring][0] - y_lo) / max(y_hi - y_lo, 1e-9)
+                    values[vert] = (ru0 + (col / segments) * (ru1 - ru0), rv0 + t * (rv1 - rv0))
+                UVSPEC[face] = {"kind": "verts", "uv": values}
+    for cap_ring, is_top in ((0, False), (len(rings) - 1, True)):
+        if not is_top and not bottom:
+            continue
+        y, radius = rings[cap_ring]
+        ring = [
+            bm.verts.new(
                 (
-                    columns[band][index],
-                    columns[band][nxt],
-                    columns[band + 1][nxt],
-                    columns[band + 1][index],
+                    bx(cx + radius * math.cos(math.tau * i / segments)),
+                    bz(cz + radius * math.sin(math.tau * i / segments)),
+                    y0 + y,
                 )
             )
-            face.material_index = material
-            face.smooth = False
-    bottom = bm.faces.new(list(reversed(columns[0])))
-    bottom.material_index = material_of_band[0]
-    bottom.smooth = False
-    top = bm.faces.new(list(columns[-1]))
-    top.material_index = material_of_band[-1]
-    top.smooth = False
+            for i in range(segments)
+        ]
+        face = bm.faces.new(list(reversed(ring)) if not is_top else ring)
+        face.material_index = material_of_band[0 if not is_top else -1]
+        face.smooth = False
+        name = cap_cell if (is_top and cap_cell) else (cells[-1] if cells else None)
+        if name:
+            ru0, rv0, ru1, rv1 = cell_rect(name, 8.0)
+            mid = ((ru0 + ru1) * 0.5, (rv0 + rv1) * 0.5)
+            UVSPEC[face] = {"kind": "verts", "uv": {vert: mid for vert in ring}}
+
+
+def pillow(bm, x0, x1, y0, y1, z0, z1, bevel, material, cell, top=None):
+    """Pacote/fardo/saco: caixa com o topo chanfrado (volume fechado, 10 faces)."""
+    top = top or cell
+    yb = y1 - bevel
+    xa, xb, za, zb = x0 + bevel, x1 - bevel, z0 + bevel, z1 - bevel
+
+    def v(x, y, z):
+        return bm.verts.new((bx(x), bz(z), y))
+
+    b = [v(x0, y0, z0), v(x1, y0, z0), v(x1, y0, z1), v(x0, y0, z1)]
+    m = [v(x0, yb, z0), v(x1, yb, z0), v(x1, yb, z1), v(x0, yb, z1)]
+    t = [v(xa, y1, za), v(xb, y1, za), v(xb, y1, zb), v(xa, y1, zb)]
+    ru0, rv0, ru1, rv1 = cell_rect(cell)
+    dv = (rv1 - rv0) * 0.12
+    side_rect = (ru0, rv0, ru1, rv1 - dv)
+    slope_rect = (ru0, rv1 - dv, ru1, rv1)
+    # (aresta i -> i+1) e o eixo/sinal da face que ela forma.
+    sides = ((0, 1, 2, -1), (1, 2, 0, 1), (2, 3, 2, 1), (3, 0, 0, -1))
+    for i, j, axis, sign in sides:
+        face = bm.faces.new((b[i], b[j], m[j], m[i]))
+        face.material_index = material
+        face.smooth = False
+        UVSPEC[face] = {
+            "kind": "cell",
+            "rect": side_rect,
+            "bounds": (x0, x1, y0, yb, z0, z1),
+            "axis": (axis, sign),
+        }
+        face = bm.faces.new((m[i], m[j], t[j], t[i]))
+        face.material_index = material
+        face.smooth = False
+        UVSPEC[face] = {
+            "kind": "cell",
+            "rect": slope_rect,
+            "bounds": (x0, x1, yb, y1, z0, z1),
+            "axis": (axis, sign),
+        }
+    face = bm.faces.new(t)
+    face.material_index = material
+    face.smooth = False
+    UVSPEC[face] = {"kind": "cell", "rect": cell_rect(top), "bounds": (xa, xb, y1, y1, za, zb), "axis": (1, 1)}
+    face = bm.faces.new(list(reversed(b)))
+    face.material_index = material
+    face.smooth = False
+    UVSPEC[face] = {"kind": "cell", "rect": cell_rect("sombra", 8.0), "bounds": (x0, x1, y0, y0, z0, z1), "axis": (1, -1)}
+
+
+def prism_z(bm, points, z0, z1, material):
+    """Prisma convexo. points = [(x, y)] em coordenadas da Unity, extrudado de z0 a z1."""
+    near = [bm.verts.new((bx(x), bz(z0), y)) for x, y in points]
+    far = [bm.verts.new((bx(x), bz(z1), y)) for x, y in points]
+    faces = [bm.faces.new(near), bm.faces.new(list(reversed(far)))]
+    count = len(points)
+    for index in range(count):
+        nxt = (index + 1) % count
+        faces.append(bm.faces.new((near[index], near[nxt], far[nxt], far[index])))
+    for face in faces:
+        face.material_index = material
+        face.smooth = False
+
+
+def wheel(bm, cx, cy, cz, radius, width, material, segs=8):
+    """Roda de eixo X (prisma de `segs` lados)."""
+    points = [
+        (cz + radius * math.cos(math.tau * i / segs), cy + radius * math.sin(math.tau * i / segs))
+        for i in range(segs)
+    ]
+    prism(bm, points, cx - width * 0.5, cx + width * 0.5, material)
 
 
 def segment(bm, center_z, center_y, width_z, height_y, x0, x1, material):
@@ -178,19 +372,6 @@ def build_pilar(bm):
     box(bm, -0.2, 0.2, 0.0, 5.5, -0.2, 0.2, 0)
 
 
-def build_gondola(bm):
-    box(bm, -0.6, 0.6, 0.0, 0.16, -1.0, 1.0, 0)
-    box(bm, -0.6, -0.54, 0.16, 2.2, -1.0, 1.0, 0)
-    box(bm, 0.50, 0.6, 2.04, 2.2, -1.0, 1.0, 0)
-    for height in (0.42, 1.02, 1.62):
-        box(bm, -0.52, 0.46, height, height + 0.03, -0.98, 0.98, 1)
-
-
-def build_bandeja(bm):
-    box(bm, -0.55, 0.55, 0.0, 0.025, -1.0, 1.0, 0)
-    box(bm, 0.50, 0.55, 0.025, 0.04, -1.0, 1.0, 0)
-
-
 def build_testeira(bm):
     box(bm, -0.6, 0.6, 0.0, 2.2, -0.075, 0.03, 0)
     box(bm, -0.6, 0.6, 0.0, 0.18, 0.03, 0.075, 0)
@@ -198,67 +379,6 @@ def build_testeira(bm):
     box(bm, -0.6, -0.48, 0.18, 2.02, 0.03, 0.075, 0)
     box(bm, 0.48, 0.6, 0.18, 2.02, 0.03, 0.075, 0)
     box(bm, -0.48, 0.48, 0.18, 2.02, 0.03, 0.055, 1)
-
-
-def build_palete(bm):
-    for center_z in (-0.38, 0.0, 0.38):
-        box(bm, -0.6, 0.6, 0.0, 0.095, center_z - 0.045, center_z + 0.045, 0)
-    gap = 0.125
-    width = 0.14
-    start = -0.6
-    for index in range(5):
-        x0 = start + index * (width + gap)
-        box(bm, x0, x0 + width, 0.095, 0.14, -0.5, 0.5, 0)
-
-
-def build_caixa_papelao(bm):
-    box(bm, -0.3, 0.3, 0.0, 0.34, -0.225, 0.225, 0)
-    box(bm, -0.3, 0.3, 0.34, 0.4, -0.225, 0.225, 1)
-
-
-def build_porta_palete(bm):
-    post_x = ((-0.55, -0.47), (0.47, 0.55))
-    post_z = ((-1.1, -1.02), (1.02, 1.1))
-    for x0, x1 in post_x:
-        for z0, z1 in post_z:
-            box(bm, x0, x1, 0.0, 4.2, z0, z1, 0)
-    for y0, y1 in ((0.20, 0.28), (1.40, 1.48), (2.60, 2.68), (3.80, 3.88)):
-        for x0, x1 in post_x:
-            box(bm, x0, x1, y0, y1, -1.02, 1.02, 0)
-    for y0, y1 in ((1.40, 1.48), (3.80, 3.88)):
-        for z0, z1 in ((-1.02, -0.94), (0.94, 1.02)):
-            box(bm, -0.47, 0.47, y0, y1, z0, z1, 0)
-
-
-def build_fardo(bm):
-    box(bm, -0.25, 0.25, 0.0, 0.12, -0.15, 0.15, 0)
-    box(bm, -0.25, 0.25, 0.12, 0.23, -0.15, 0.15, 1)
-    box(bm, -0.25, 0.25, 0.23, 0.35, -0.15, 0.15, 0)
-
-
-def build_cartucho(bm):
-    box(bm, -0.125, 0.125, 0.0, 0.24, -0.06, 0.06, 0)
-    box(bm, -0.125, 0.125, 0.24, 0.30, -0.06, 0.06, 1)
-
-
-def build_garrafao(bm):
-    rings = (
-        (0.00, 0.10),
-        (0.02, 0.125),
-        (0.27, 0.125),
-        (0.325, 0.04),
-        (0.35, 0.036),
-        (0.365, 0.036),
-        (0.365, 0.052),
-        (0.40, 0.052),
-    )
-    bands = (0, 0, 0, 0, 0, 1, 1)
-    lathe(bm, rings, 8, bands)
-
-
-def build_pacote(bm):
-    box(bm, -0.2, 0.2, 0.0, 0.11, -0.175, 0.175, 0)
-    box(bm, -0.2, 0.2, 0.11, 0.15, -0.175, 0.175, 1)
 
 
 def build_caixa_atendimento(bm):
@@ -460,6 +580,263 @@ def build_evaporador(bm):
         box(bm, 0.41, 0.45, -0.19, 0.19, zc + 0.19, zc + 0.23, 1)
         box(bm, 0.41, 0.44, -0.02, 0.02, zc - 0.19, zc + 0.19, 1)
         box(bm, 0.41, 0.44, -0.19, 0.19, zc - 0.02, zc + 0.02, 1)
+
+
+def jit(seed, k, amp):
+    """Deslocamento determinístico em [-amp, amp]."""
+    return (((seed * 7919 + k * 104729) % 1000) / 1000.0 - 0.5) * 2.0 * amp
+
+
+# ----------------------------------------------------------- prateleiras
+
+
+def build_porta_palete(bm):
+    # Estilo Atacadão: estrutura branca/cinza claro; metade inferior tipo
+    # gôndola (4 prateleiras + etiquetas amarelas); metade superior com
+    # 2 níveis de paletes aéreos.
+    # Materiais: 0 RackBranco, 1 Bandeja, 2 Madeira, 3 Produtos (etiqueta).
+    post_x = ((-0.55, -0.47), (0.47, 0.55))
+    post_z = ((-1.1, -1.02), (1.02, 1.1))
+    for x0, x1 in post_x:
+        for z0, z1 in post_z:
+            box(bm, x0, x1, 0.0, 4.2, z0, z1, 0)
+    # Quadros laterais (horizontais e diagonais em zigue-zague).
+    for z0, z1 in post_z:
+        for y in (0.5, 2.05, 3.12, 4.05):
+            box(bm, -0.47, 0.47, y, y + 0.055, z0 + 0.02, z1 - 0.02, 0)
+        prism_z(bm, ((-0.47, 0.555), (0.47, 2.05), (0.47, 2.105), (-0.47, 0.61)), z0 + 0.025, z1 - 0.025, 0)
+        prism_z(bm, ((0.47, 2.105), (-0.47, 3.12), (-0.47, 3.175), (0.47, 2.16)), z0 + 0.025, z1 - 0.025, 0)
+        prism_z(bm, ((-0.47, 3.175), (0.47, 4.05), (0.47, 4.105), (-0.47, 3.23)), z0 + 0.025, z1 - 0.025, 0)
+
+    # Rodapé e fundo da seção inferior de gôndola (y = 0 .. 2.04).
+    box(bm, -0.52, 0.52, 0.0, 0.12, -1.02, 1.02, 0)
+    box(bm, -0.52, -0.48, 0.12, 2.04, -1.02, 1.02, 0)
+
+    # 4 prateleiras inferiores de varejo/atacado + etiquetas amarelas.
+    for y in (0.12, 0.58, 1.04, 1.50):
+        box(bm, -0.48, 0.51, y, y + 0.035, -1.02, 1.02, 1)
+        box(bm, 0.50, 0.525, y - 0.01, y + 0.045, -1.02, 1.02, 0)
+        for ez in (-0.72, -0.18, 0.36, 0.82):
+            box(bm, 0.525, 0.538, y - 0.03, y + 0.03, ez - 0.055, ez + 0.055, 3, "etiqueta_amarela")
+
+    # 2 níveis superiores de estoque aéreo (longarinas + 2 paletes por nível).
+    for y_beam in (2.05, 3.12):
+        for x0, x1 in post_x:
+            box(bm, x0, x1, y_beam, y_beam + 0.12, -1.02, 1.02, 0)
+        yp = y_beam + 0.12
+        for pz0, pz1 in ((-1.00, -0.04), (0.04, 1.00)):
+            for tz in (pz0 + 0.06, (pz0 + pz1) * 0.5, pz1 - 0.06):
+                box(bm, -0.49, 0.49, yp, yp + 0.06, tz - 0.04, tz + 0.04, 2)
+            for ix in range(4):
+                rx0 = -0.49 + ix * 0.27
+                box(bm, rx0, rx0 + 0.16, yp + 0.06, yp + 0.10, pz0, pz1, 2)
+
+
+def build_gondola(bm):
+    # Materiais: 0 Gondola (chapa pintada/perfurada), 1 Bandeja (prateleiras).
+    box(bm, -0.6, 0.6, 0.0, 0.16, -1.0, 1.0, 0)  # rodapé
+    box(bm, -0.6, -0.54, 0.16, 2.04, -1.0, 1.0, 0)  # painel perfurado
+    box(bm, -0.54, 0.5, 0.16, 2.04, -1.0, -0.97, 0)  # laterais
+    box(bm, -0.54, 0.5, 0.16, 2.04, 0.97, 1.0, 0)
+    box(bm, -0.6, 0.6, 2.04, 2.2, -1.0, 1.0, 0)  # cabeceira
+    for height in (0.42, 1.02, 1.62):
+        box(bm, -0.54, 0.46, height, height + 0.03, -0.97, 0.97, 1)
+        box(bm, 0.46, 0.5, height - 0.02, height + 0.07, -0.97, 0.97, 1)  # aba da frente
+        box(bm, 0.5, 0.52, height - 0.01, height + 0.05, -0.9, 0.9, 0)  # régua de preço
+
+
+def build_bandeja(bm):
+    box(bm, -0.55, 0.55, 0.0, 0.025, -1.0, 1.0, 0)
+    box(bm, 0.50, 0.55, 0.025, 0.04, -1.0, 1.0, 0)
+    box(bm, -0.55, -0.50, 0.025, 0.04, -1.0, 1.0, 0)
+
+
+def build_palete(bm):
+    for x0, x1 in ((-0.6, -0.46), (-0.07, 0.07), (0.46, 0.6)):
+        box(bm, x0, x1, 0.0, 0.02, -0.5, 0.5, 0)
+    for center_z in (-0.38, 0.0, 0.38):
+        box(bm, -0.6, 0.6, 0.02, 0.095, center_z - 0.045, center_z + 0.045, 0)
+    gap = 0.125
+    width = 0.14
+    start = -0.6
+    for index in range(5):
+        x0 = start + index * (width + gap)
+        box(bm, x0, x0 + width, 0.095, 0.14, -0.5, 0.5, 0)
+
+
+def build_caixa_papelao(bm):
+    box(bm, -0.3, 0.3, 0.0, 0.4, -0.225, 0.225, 0, "caixa_lado", "caixa_topo")
+
+
+# -------------------------------------------------------------- produtos
+
+
+def build_fardo(bm):
+    pillow(bm, -0.25, 0.25, 0.0, 0.35, -0.15, 0.15, 0.03, 0, "fardo_papel")
+
+
+def build_cartucho(bm):
+    box(bm, -0.125, 0.125, 0.0, 0.30, -0.06, 0.06, 0, "fardo_oleo", "tampa_branca")
+
+
+def build_garrafao(bm):
+    rings = ((0.0, 0.10), (0.03, 0.125), (0.27, 0.125), (0.325, 0.04), (0.4, 0.04))
+    lathe(
+        bm, rings, 8, (0, 0, 0, 0), cells=("garrafao", "garrafao", "garrafao", "tampa_branca"),
+        cap_cell="tampa_branca",
+    )
+
+
+def build_pacote(bm):
+    pillow(bm, -0.2, 0.2, 0.0, 0.15, -0.175, 0.175, 0.03, 0, "saco_arroz")
+
+
+# Cargas de palete: já empilhadas no tamanho final, no lugar do produto
+# unitário esticado pelo layout (a textura não distorce).
+
+
+def carga_caixas(bm, width, depth, height, layers, cell, seed):
+    h = height / layers
+    gap = 0.012
+    for layer in range(layers):
+        y0 = layer * h
+        y1 = height if layer == layers - 1 else y0 + h - 0.004
+        if layer % 2 == 0:
+            parts = ((-width / 2, width / 2, -depth / 2, -gap), (-width / 2, width / 2, gap, depth / 2))
+        else:
+            parts = ((-width / 2, -gap, -depth / 2, depth / 2), (gap, width / 2, -depth / 2, depth / 2))
+        for k, (xa, xb, za, zb) in enumerate(parts):
+            dx = jit(seed, layer * 2 + k, 0.008)
+            dz = jit(seed, layer * 2 + k + 50, 0.008)
+            box(bm, xa + dx, xb + dx, y0, y1, za + dz, zb + dz, 0, cell, "caixa_topo")
+
+
+def build_carga_caixas(bm):
+    carga_caixas(bm, 0.86, 0.64, 1.45, 4, "caixa_lado", 1)
+
+
+def build_carga_caixas_g(bm):
+    # Metade caixas marrons grandes, metade caixas verdes de estoque (como na foto).
+    carga_caixas(bm, 0.88, 0.96, 1.25, 3, "caixa_verde", 2)
+
+
+def fileira_produtos(bm, cells, seed, height_range=(0.24, 0.34)):
+    """Duas fileiras de profundidade (trás e frente) com 5 frascos/itens lado a lado."""
+    cols = 5
+    z_step = 0.62 / cols
+    for row, (x0, x1) in enumerate(((-0.34, -0.04), (0.02, 0.36))):
+        for c in range(cols):
+            cell = cells[(c + row * 2 + seed) % len(cells)]
+            z0 = -0.31 + c * z_step + 0.008
+            z1 = z0 + z_step - 0.016
+            h = height_range[0] + (((c * 37 + row * 19 + seed * 13) % 100) / 100.0) * (height_range[1] - height_range[0])
+            box(bm, x0, x1, 0.0, h, z0, z1, 0, cell, "tampa_branca")
+
+
+def build_fileira_limpeza(bm):
+    fileira_produtos(bm, ("frasco_azul", "frasco_rosa", "frasco_verde", "frasco_amarelo"), 1, (0.28, 0.38))
+
+
+def build_fileira_higiene(bm):
+    fileira_produtos(bm, ("frasco_branco", "frasco_vermelho", "pote_creme", "frasco_rosa", "frasco_azul"), 3, (0.25, 0.36))
+
+
+def build_fileira_bebidas(bm):
+    fileira_produtos(bm, ("pet_refri", "latas_cola", "latas_limao", "plastico_agua"), 5, (0.26, 0.37))
+
+
+def build_fileira_mercearia(bm):
+    fileira_produtos(bm, ("caixa_leite", "pacote_biscoito", "saco_arroz", "saco_feijao"), 7, (0.24, 0.34))
+
+
+def carga_pillows(bm, width, depth, height, cells, bevel, top):
+    layers = len(cells)
+    h = height / layers
+    for layer, cell in enumerate(cells):
+        y1 = height if layer == layers - 1 else (layer + 1) * h - 0.004
+        shift = jit(7, layer, 0.01)
+        pillow(
+            bm,
+            -width / 2 + shift, width / 2 + shift, layer * h, y1, -depth / 2, depth / 2,
+            bevel, 0, cell, top or cell,
+        )
+
+
+def build_carga_fardos_papel(bm):
+    carga_pillows(bm, 0.72, 0.63, 1.32, ("fardo_papel",) * 4, 0.035, "tampa_branca")
+
+
+def build_carga_fardos_limpeza(bm):
+    carga_pillows(
+        bm, 0.72, 0.63, 1.32,
+        ("fardo_detergente", "fardo_oleo", "fardo_detergente", "fardo_oleo"),
+        0.035, "tampa_branca",
+    )
+
+
+def build_carga_fardos_agua(bm):
+    carga_pillows(bm, 0.72, 0.63, 1.32, ("plastico_agua",) * 4, 0.035, "tampa_branca")
+
+
+def build_carga_latas_cola(bm):
+    carga_pillows(bm, 0.65, 0.50, 1.25, ("latas_cola",) * 4, 0.03, "tampa_branca")
+
+
+def build_carga_latas_limao(bm):
+    carga_pillows(bm, 0.65, 0.50, 1.25, ("latas_limao", "latas_cola", "latas_limao", "latas_cola"), 0.03, "tampa_branca")
+
+
+def build_carga_sacos_arroz(bm):
+    carga_pillows(bm, 0.68, 0.60, 1.25, ("saco_arroz", "saco_feijao", "saco_arroz", "saco_feijao"), 0.05, None)
+
+
+def build_carga_sacos_acucar(bm):
+    carga_pillows(bm, 0.68, 0.60, 1.25, ("saco_acucar", "saco_farinha", "saco_acucar", "saco_farinha"), 0.05, None)
+
+
+def build_carga_garrafoes(bm):
+    rings = ((0.0, 0.12), (0.30, 0.135), (0.40, 0.05), (0.46, 0.05))
+    for layer in range(3):
+        for sx in (-1, 1):
+            for sz in (-1, 1):
+                lathe(
+                    bm, rings, 6, (0, 0, 0), cx=sx * 0.135, cz=sz * 0.135, y0=layer * 0.46,
+                    cells=("garrafao", "garrafao", "tampa_branca"), cap_cell="tampa_branca",
+                    bottom=False,
+                )
+
+
+def build_carrinho(bm):
+    # Materiais: 0 Carrinho (arame), 1 CarrinhoAlca (vermelho), 2 Rodinha.
+    t = 0.014
+    # Chassi
+    for x in (-0.2, 0.2):
+        box(bm, x - 0.018, x + 0.018, 0.12, 0.15, -0.36, 0.32, 0)
+    for z in (-0.34, 0.30):
+        box(bm, -0.2, 0.2, 0.12, 0.15, z - 0.018, z + 0.018, 0)
+    for x in (-0.2, 0.2):
+        for z in (-0.34, 0.30):
+            box(bm, x - 0.016, x + 0.016, 0.15, 0.38, z - 0.016, z + 0.016, 0)
+            wheel(bm, x + (0.03 if x > 0 else -0.03), 0.055, z, 0.055, 0.04, 2)
+    # Cesto: fundo em grade, aros e barras verticais.
+    x0, x1, z0, z1, yb, yt = -0.28, 0.28, -0.42, 0.34, 0.38, 0.82
+    for z in (z0, z1):
+        for y in (yb, 0.60, yt - t * 2):
+            box(bm, x0, x1, y, y + t * 2, z - t, z + t, 0)
+    for x in (x0, x1):
+        for y in (yb, 0.60, yt - t * 2):
+            box(bm, x - t, x + t, y, y + t * 2, z0, z1, 0)
+    for x in (x0, x1):
+        for z in (z0, z1, (z0 + z1) / 2):
+            box(bm, x - t, x + t, yb, yt, z - t, z + t, 0)
+    for z in (z0 + 0.19, z1 - 0.19):
+        box(bm, x0, x1, yb - 0.01, yb + 0.012, z - t, z + t, 0)
+    for x in (-0.14, 0.0, 0.14):
+        box(bm, x - t, x + t, yb - 0.01, yb + 0.012, z0, z1, 0)
+    # Alça
+    for x in (-0.27, 0.27):
+        box(bm, x - 0.016, x + 0.016, 0.82, 1.0, 0.36, 0.40, 1)
+    box(bm, -0.30, 0.30, 0.97, 1.01, 0.34, 0.44, 1)
 
 
 def unity_bounds(obj):
@@ -693,7 +1070,7 @@ ASSETS = (
         "file": "caixa_papelao",
         "prefab": "CaixaPapelao",
         "folder": "Props",
-        "materials": (("Papelao", "B58962"), ("PapelaoTampa", "8D6948")),
+        "materials": (("Produtos", "FFFFFF"),),
         "pivot_y": 0.0,
         "build": build_caixa_papelao,
         "bounds": ((-0.3, 0, -0.225), (0.3, 0.4, 0.225)),
@@ -703,7 +1080,7 @@ ASSETS = (
         "file": "porta_palete",
         "prefab": "PortaPalete",
         "folder": "Estacoes",
-        "materials": (("Metal", "5C636A"),),
+        "materials": (("RackBranco", "E4E2DC"), ("Bandeja", "DEDAD0"), ("Madeira", "8C6B3E"), ("Produtos", "FFFFFF")),
         "pivot_y": 0.0,
         "build": build_porta_palete,
         "bounds": ((-0.55, 0, -1.1), (0.55, 4.2, 1.1)),
@@ -713,7 +1090,7 @@ ASSETS = (
         "file": "fardo",
         "prefab": "Fardo",
         "folder": "Props",
-        "materials": (("Fardo", "E7E1D6"), ("Faixa", "2C4C86")),
+        "materials": (("Produtos", "FFFFFF"),),
         "pivot_y": 0.0,
         "build": build_fardo,
         "bounds": ((-0.25, 0, -0.15), (0.25, 0.35, 0.15)),
@@ -723,7 +1100,7 @@ ASSETS = (
         "file": "cartucho",
         "prefab": "Cartucho",
         "folder": "Props",
-        "materials": (("Cartucho", "D4A24C"), ("CartuchoTopo", "8C3A32")),
+        "materials": (("Produtos", "FFFFFF"),),
         "pivot_y": 0.0,
         "build": build_cartucho,
         "bounds": ((-0.125, 0, -0.06), (0.125, 0.3, 0.06)),
@@ -733,7 +1110,7 @@ ASSETS = (
         "file": "garrafao",
         "prefab": "Garrafao",
         "folder": "Props",
-        "materials": (("Garrafao", "2C6E9C"), ("Tampa", "E6E4DE")),
+        "materials": (("Produtos", "FFFFFF"),),
         "pivot_y": 0.0,
         "build": build_garrafao,
         "bounds": ((-0.125, 0, -0.125), (0.125, 0.4, 0.125)),
@@ -743,7 +1120,7 @@ ASSETS = (
         "file": "pacote",
         "prefab": "Pacote",
         "folder": "Props",
-        "materials": (("Pacote", "C24E44"), ("PacoteFaixa", "F2E6C4")),
+        "materials": (("Produtos", "FFFFFF"),),
         "pivot_y": 0.0,
         "build": build_pacote,
         "bounds": ((-0.2, 0, -0.175), (0.2, 0.15, 0.175)),
@@ -892,6 +1269,156 @@ ASSETS = (
         "bounds": ((0.0, -0.3, -0.8), (0.45, 0.3, 0.8)),
         "colliders": [],
     },
+    {
+        "file": "carga_caixas",
+        "prefab": "CargaCaixas",
+        "folder": "Props",
+        "materials": (("Produtos", "FFFFFF"),),
+        "pivot_y": 0.0,
+        "build": build_carga_caixas,
+        "bounds": None,
+        "colliders": [{"center": [0, 0.725, 0], "size": [0.87, 1.45, 0.65]}],
+    },
+    {
+        "file": "carga_caixas_g",
+        "prefab": "CargaCaixasG",
+        "folder": "Props",
+        "materials": (("Produtos", "FFFFFF"),),
+        "pivot_y": 0.0,
+        "build": build_carga_caixas_g,
+        "bounds": None,
+        "colliders": [{"center": [0, 0.725, 0], "size": [0.88, 1.45, 1.0]}],
+    },
+    {
+        "file": "carga_fardos_papel",
+        "prefab": "CargaFardosPapel",
+        "folder": "Props",
+        "materials": (("Produtos", "FFFFFF"),),
+        "pivot_y": 0.0,
+        "build": build_carga_fardos_papel,
+        "bounds": None,
+        "colliders": [{"center": [0, 0.735, 0], "size": [0.73, 1.47, 0.64]}],
+    },
+    {
+        "file": "carga_fardos_limpeza",
+        "prefab": "CargaFardosLimpeza",
+        "folder": "Props",
+        "materials": (("Produtos", "FFFFFF"),),
+        "pivot_y": 0.0,
+        "build": build_carga_fardos_limpeza,
+        "bounds": None,
+        "colliders": [{"center": [0, 0.735, 0], "size": [0.73, 1.47, 0.64]}],
+    },
+    {
+        "file": "carga_fardos_agua",
+        "prefab": "CargaFardosAgua",
+        "folder": "Props",
+        "materials": (("Produtos", "FFFFFF"),),
+        "pivot_y": 0.0,
+        "build": build_carga_fardos_agua,
+        "bounds": None,
+        "colliders": [{"center": [0, 0.735, 0], "size": [0.73, 1.47, 0.64]}],
+    },
+    {
+        "file": "carga_latas_cola",
+        "prefab": "CargaLatasCola",
+        "folder": "Props",
+        "materials": (("Produtos", "FFFFFF"),),
+        "pivot_y": 0.0,
+        "build": build_carga_latas_cola,
+        "bounds": None,
+        "colliders": [{"center": [0, 0.675, 0], "size": [0.66, 1.35, 0.51]}],
+    },
+    {
+        "file": "carga_latas_limao",
+        "prefab": "CargaLatasLimao",
+        "folder": "Props",
+        "materials": (("Produtos", "FFFFFF"),),
+        "pivot_y": 0.0,
+        "build": build_carga_latas_limao,
+        "bounds": None,
+        "colliders": [{"center": [0, 0.675, 0], "size": [0.66, 1.35, 0.51]}],
+    },
+    {
+        "file": "carga_sacos_arroz",
+        "prefab": "CargaSacosArroz",
+        "folder": "Props",
+        "materials": (("Produtos", "FFFFFF"),),
+        "pivot_y": 0.0,
+        "build": build_carga_sacos_arroz,
+        "bounds": None,
+        "colliders": [{"center": [0, 0.675, 0], "size": [0.6900000000000001, 1.35, 0.61]}],
+    },
+    {
+        "file": "carga_sacos_acucar",
+        "prefab": "CargaSacosAcucar",
+        "folder": "Props",
+        "materials": (("Produtos", "FFFFFF"),),
+        "pivot_y": 0.0,
+        "build": build_carga_sacos_acucar,
+        "bounds": None,
+        "colliders": [{"center": [0, 0.675, 0], "size": [0.6900000000000001, 1.35, 0.61]}],
+    },
+    {
+        "file": "carga_garrafoes",
+        "prefab": "CargaGarrafoes",
+        "folder": "Props",
+        "materials": (("Produtos", "FFFFFF"),),
+        "pivot_y": 0.0,
+        "build": build_carga_garrafoes,
+        "bounds": None,
+        "colliders": [{"center": [0, 0.69, 0], "size": [0.55, 1.38, 0.55]}],
+    },
+    {
+        "file": "fileira_limpeza",
+        "prefab": "FileiraLimpeza",
+        "folder": "Props",
+        "materials": (("Produtos", "FFFFFF"),),
+        "pivot_y": 0.0,
+        "build": build_fileira_limpeza,
+        "bounds": None,
+        "colliders": [],
+    },
+    {
+        "file": "fileira_higiene",
+        "prefab": "FileiraHigiene",
+        "folder": "Props",
+        "materials": (("Produtos", "FFFFFF"),),
+        "pivot_y": 0.0,
+        "build": build_fileira_higiene,
+        "bounds": None,
+        "colliders": [],
+    },
+    {
+        "file": "fileira_bebidas",
+        "prefab": "FileiraBebidas",
+        "folder": "Props",
+        "materials": (("Produtos", "FFFFFF"),),
+        "pivot_y": 0.0,
+        "build": build_fileira_bebidas,
+        "bounds": None,
+        "colliders": [],
+    },
+    {
+        "file": "fileira_mercearia",
+        "prefab": "FileiraMercearia",
+        "folder": "Props",
+        "materials": (("Produtos", "FFFFFF"),),
+        "pivot_y": 0.0,
+        "build": build_fileira_mercearia,
+        "bounds": None,
+        "colliders": [],
+    },
+    {
+        "file": "carrinho",
+        "prefab": "Carrinho",
+        "folder": "Props",
+        "materials": (("Carrinho", "A9AEB3"), ("CarrinhoAlca", "8C1A18"), ("Rodinha", "1C1C1E")),
+        "pivot_y": 0.0,
+        "build": build_carrinho,
+        "bounds": None,
+        "colliders": [{"center": [0, 0.505, 0.01], "size": [0.6, 1.01, 0.86]}],
+    },
 )
 
 # Materiais que brilham na Unity (emissão = cor x força).
@@ -909,6 +1436,8 @@ def nearly(a, b):
 
 def build_one(collection, spec):
     purge()
+    UVSPEC.clear()
+    CTX["materials"] = [name for name, _color in spec["materials"]]
     materials = [make_material(name, color) for name, color in spec["materials"]]
     mesh = bpy.data.meshes.new(spec["file"])
     obj = bpy.data.objects.new(spec["file"], mesh)
@@ -918,6 +1447,7 @@ def build_one(collection, spec):
     bm = bmesh.new()
     spec["build"](bm)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    apply_uvs(bm)
     bm.to_mesh(mesh)
     bm.free()
     mesh.update()
@@ -931,7 +1461,10 @@ def build_one(collection, spec):
     obj.scale = (1.0, 1.0, 1.0)
     bpy.context.view_layer.update()
     lower, upper, size = unity_bounds(obj)
-    expect_min, expect_max = spec["bounds"]
+    if spec["bounds"] is None:
+        expect_min, expect_max = lower, upper
+    else:
+        expect_min, expect_max = spec["bounds"]
     if not nearly(lower, expect_min) or not nearly(upper, expect_max):
         raise RuntimeError(
             "%s fora da medida. min=%s max=%s esperado min=%s max=%s"
@@ -1006,12 +1539,24 @@ def main():
         colors = {}
         for spec in ASSETS:
             for name, color in spec["materials"]:
-                colors[name] = color
+                colors[name] = "FFFFFF" if name in TEXTURES else color
         palette = [{"name": name, "hex": color} for name, color in sorted(colors.items())]
         emissive = [{"name": name, "strength": strength} for name, strength in EMISSIVE]
         with open(KIT_PATH, "w", encoding="utf-8", newline="\n") as handle:
             json.dump(
-                {"assets": records, "colors": colors, "palette": palette, "emissive": emissive, "flip": FLIP},
+                {
+                    "assets": records,
+                    "colors": colors,
+                    "palette": palette,
+                    "emissive": emissive,
+                    "smoothness": [{"name": name, "value": val} for name, val in sorted(SMOOTHNESS.items()) if name in colors],
+                    "textures": [
+                        {"name": name, "file": TEXTURES[name][0]}
+                        for name in sorted(colors)
+                        if name in TEXTURES
+                    ],
+                    "flip": FLIP,
+                },
                 handle,
                 indent=2,
             )

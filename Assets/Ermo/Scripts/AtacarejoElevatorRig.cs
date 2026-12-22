@@ -359,6 +359,8 @@ namespace Ermo
         {
             var shader = Shader.Find("Universal Render Pipeline/Lit");
             var material = template != null ? new Material(template) : new Material(shader);
+            material.SetTexture("_BaseMap", null);
+            material.SetTexture("_MainTex", null);
             material.SetColor("_BaseColor", color);
             material.SetColor("_Color", color);
             material.SetFloat("_Smoothness", smoothness);

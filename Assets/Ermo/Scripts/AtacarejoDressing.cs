@@ -240,7 +240,7 @@ namespace Ermo
         {
             if (cube == null) cube = Primitive(PrimitiveType.Cube);
             metal = Paint(metal, new Color(.42f, .45f, .48f), .35f);
-            paper = Paint(paper, new Color(.92f, .90f, .84f), .1f);
+            paper = Paint(paper, new Color(.96f, .82f, .10f), .1f);
             display = Paint(display, new Color(.10f, .35f, .14f), .3f, new Color(.06f, .9f, .18f));
             for (int i = -1; i <= 1; i++)
             {
@@ -250,6 +250,16 @@ namespace Ermo
                 Piece("Esteira", cube, metal, new Vector3(x, .93f, -5.05f), Vector3.zero, new Vector3(.5f, .06f, 1.3f));
                 Piece("Caixa registradora", cube, metal, new Vector3(x + .45f, 1.06f, -4.55f), Vector3.zero, new Vector3(.26f, .3f, .24f));
                 Piece("Visor", cube, display, new Vector3(x + .45f, 1.16f, -4.68f), Vector3.zero, new Vector3(.16f, .07f, .02f));
+                GameObject product = kit == null ? null : (i < 0 ? kit.pacote : (i == 0 ? kit.cartucho : kit.fardo));
+                if (product != null)
+                {
+                    var item = Object.Instantiate(product, root);
+                    item.name = "Produto na esteira";
+                    item.transform.localPosition = new Vector3(x - .05f, .96f, -5.1f) - origin;
+                    item.transform.localRotation = Quaternion.Euler(0f, 18f + i * 25f, 0f);
+                    item.transform.localScale = Vector3.one * .75f;
+                }
+                else
                 Piece("Produto na esteira", cube, paper, new Vector3(x - .05f, 1.03f, -5.1f), new Vector3(0f, 18f, 0f), new Vector3(.26f, .14f, .18f));
             }
             var register = new GameObject("Caixa sem operador");
@@ -280,6 +290,14 @@ namespace Ermo
 
         void BuildCart(float x, float z, float yaw)
         {
+            if (kit != null && kit.carrinho != null)
+            {
+                var model = Object.Instantiate(kit.carrinho, root);
+                model.name = "Carrinho abandonado";
+                model.transform.localPosition = new Vector3(x, 0f, z) - origin;
+                model.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                return;
+            }
             var cart = new GameObject("Carrinho abandonado");
             cart.transform.SetParent(root, false);
             cart.transform.localPosition = new Vector3(x, 0f, z) - origin;
@@ -381,7 +399,7 @@ namespace Ermo
                 if (!rack && item.Kind != AtacarejoLayout.Kind.Gondola) continue;
                 if (random.NextDouble() > .26) continue;
                 float localX = rack ? .57f : .62f;
-                float y = rack ? .35f + random.Next(4) * 1.2f : .47f + random.Next(3) * .6f;
+                float y = rack ? (random.Next(2) == 0 ? 2.98f : 4.50f) : .47f + random.Next(3) * .6f;
                 Vector3 front = Rotate(item.World.x, item.World.z, item.Yaw, localX, (float)random.NextDouble() * 1.2f - .6f);
                 Piece("Etiqueta", cube, paper, new Vector3(front.x, y, front.z),
                     new Vector3(0f, item.Yaw + (float)(random.NextDouble() - .5) * 8f, (float)(random.NextDouble() - .5) * 6f),
@@ -393,6 +411,15 @@ namespace Ermo
         {
             if (random.NextDouble() > .32) return;
             if (!FindPropSpot(layout, random, 1.1f, out float x, out float z)) return;
+            if (kit != null && kit.caixa != null)
+            {
+                var fallen = Object.Instantiate(kit.caixa, root);
+                fallen.name = "Caixa caída";
+                fallen.transform.localPosition = new Vector3(x, 0f, z) - origin;
+                fallen.transform.localRotation = Quaternion.Euler(0f, (float)random.NextDouble() * 180f, 0f);
+                fallen.transform.localScale = Vector3.one * .72f;
+                return;
+            }
             if (cube == null) cube = Primitive(PrimitiveType.Cube);
             cardboard = Paint(cardboard, new Color(.68f, .52f, .36f), .1f);
             Piece("Caixa caída", cube, cardboard, new Vector3(x, .12f, z),
@@ -450,6 +477,8 @@ namespace Ermo
             if (cached != null) return cached;
             var template = kit != null && kit.parede != null ? kit.parede.GetComponentInChildren<Renderer>().sharedMaterial : null;
             var material = template != null ? new Material(template) : new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            material.SetTexture("_BaseMap", null);
+            material.SetTexture("_MainTex", null);
             material.SetColor("_BaseColor", color);
             material.SetColor("_Color", color);
             material.SetFloat("_Smoothness", smoothness);

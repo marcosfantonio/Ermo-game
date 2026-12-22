@@ -14,7 +14,6 @@ namespace Ermo
         public const float CeilingHeight = 10f;
         public const float RackHeight = 6f;
         public const float RackScale = RackHeight / 4.2f;
-        public const float RackStackScale = 1.45f;
         public const float AislePitch = 8f;
         public const float GondolaDepth = 1.2f;
         public const float GondolaStep = 2f;
@@ -131,7 +130,18 @@ namespace Ermo
             PortaFrigorifico, PortaFundo,
             // Ordinary store lighting, outside the route. Variant 0 = lit,
             // 1 = sick starter, 2 = tube lit but the ballast is dead.
-            LuminariaAcesa
+            LuminariaAcesa,
+            // Pallet-rack load modelled at its final size. Variant is a Cargo.
+            Carga
+        }
+
+        // Variants of Kind.Carga. Each one is a ready-made stack that sits on a
+        // rack level (about 0.65 m wide, 1.4 m tall), so it is never stretched.
+        public enum Cargo
+        {
+            Caixas, CaixasGrandes, FardosPapel, FardosLimpeza, FardosAgua,
+            LatasCola, LatasLimao, SacosArroz, SacosAcucar, Garrafoes,
+            FileiraLimpeza, FileiraHigiene, FileiraBebidas, FileiraMercearia
         }
 
         public readonly struct Item
@@ -393,73 +403,64 @@ namespace Ermo
             return true;
         }
 
-        static readonly float[] RackLevels = { .28f, 1.48f, 2.68f, 3.88f };
+        // 4 prateleiras inferiores (gôndola) + 2 níveis superiores (paletes aéreos).
+        static readonly float[] LowerShelfLevels = { .155f, .615f, 1.075f, 1.535f };
+        static readonly float[] UpperPalletLevels = { 2.27f, 3.34f };
 
-        // Fills the four rack levels with tall stacks, leaving only the
-        // occasional booked hole so it still reads as a working store.
         void AddRackStock(string seed, int n, int r, int side, float x, float z, float yaw)
         {
-            bool bulk = Theme == 1;
-            int columns = bulk ? 2 : 3;
-            for (int level = 0; level < RackLevels.Length; level++)
-            for (int column = 0; column < columns; column++)
+            // Metade inferior: 3 colunas de fileiras densas de produtos coloridos.
+            for (int level = 0; level < LowerShelfLevels.Length; level++)
+            for (int column = 0; column < 3; column++)
+            {
+                uint hash = WorldHash.Of(seed + ":gondola:" + n + ":" + r + ":" + side + ":" + level + ":" + column);
+                if (hash % 37u == 0u) continue;
+                float localZ = -.66f + column * .66f;
+                Vector3 point = Rotate(x, z, yaw, 0f, localZ);
+                Cargo cargo;
+                if (Theme == 2) cargo = (hash & 1u) == 0u ? Cargo.FileiraBebidas : Cargo.FileiraMercearia;
+                else if (Theme == 3) cargo = (hash & 1u) == 0u ? Cargo.FileiraMercearia : Cargo.FileiraHigiene;
+                else if (Theme == 1) cargo = (hash & 1u) == 0u ? Cargo.FileiraLimpeza : Cargo.FileiraHigiene;
+                else
+                {
+                    switch ((int)((hash + (uint)level) % 4u))
+                    {
+                        case 0: cargo = Cargo.FileiraLimpeza; break;
+                        case 1: cargo = Cargo.FileiraHigiene; break;
+                        case 2: cargo = Cargo.FileiraBebidas; break;
+                        default: cargo = Cargo.FileiraMercearia; break;
+                    }
+                }
+                Add(Kind.Carga, point.x, LowerShelfLevels[level] * RackScale, point.z, yaw, (int)cargo, Vector3.one);
+            }
+
+            // Metade superior: 2 paletes por nível com caixas de papelão e fardos aéreos.
+            for (int level = 0; level < UpperPalletLevels.Length; level++)
+            for (int column = 0; column < 2; column++)
             {
                 uint hash = WorldHash.Of(seed + ":estoque:" + n + ":" + r + ":" + side + ":" + level + ":" + column);
                 if (hash % 29u == 0u) continue;
-                float localZ = bulk
-                    ? (column == 0 ? -.52f : .52f)
-                    : -.66f + column * .66f;
+                float localZ = column == 0 ? -.52f : .52f;
                 Vector3 point = Rotate(x, z, yaw, 0f, localZ);
-
-                Kind kind;
-                int variant;
-                Vector3 scale;
-                if (bulk)
-                {
-                    kind = Kind.Caixa;
-                    variant = 0;
-                    scale = new Vector3(1.45f, 2.5f, 2.2f);
-                }
+                int pick = (int)(hash % 3u);
+                int sub = (int)((hash >> 8) & 1u);
+                Cargo cargo;
+                if (Theme == 1) cargo = sub == 0 ? Cargo.CaixasGrandes : Cargo.Caixas;
+                else if (Theme == 2) cargo = pick == 0 ? Cargo.Garrafoes : (sub == 0 ? Cargo.LatasCola : Cargo.FardosAgua);
+                else if (Theme == 3) cargo = pick == 0 ? (sub == 0 ? Cargo.SacosArroz : Cargo.SacosAcucar)
+                                                      : (sub == 0 ? Cargo.FardosPapel : Cargo.FardosLimpeza);
                 else
                 {
-                    int pick = (int)(hash % 3u);
-                    if (Theme == 2)
+                    switch ((int)((hash >> 4) % 5u))
                     {
-                        // Beverage aisle: jugs and can packs.
-                        kind = Kind.Produto;
-                        variant = pick == 0 ? 2 : 1;
-                        scale = variant == 2
-                            ? new Vector3(2.2f, 2.4f, 2.6f)
-                            : new Vector3(2.4f, 3.0f, 4.5f);
-                    }
-                    else if (Theme == 3)
-                    {
-                        // Dry goods and household packs.
-                        kind = Kind.Produto;
-                        variant = pick == 0 ? 3 : 0;
-                        scale = variant == 3
-                            ? new Vector3(1.75f, 6.4f, 1.9f)
-                            : new Vector3(1.45f, 2.9f, 2.1f);
-                    }
-                    else if (pick == 2)
-                    {
-                        // Mixed aisle with some cartons and retail packs.
-                        kind = Kind.Produto;
-                        variant = (int)((hash >> 4) % 4u);
-                        scale = variant == 0 ? new Vector3(1.55f, 2.7f, 1.7f)
-                            : variant == 1 ? new Vector3(2.6f, 3.1f, 3.4f)
-                            : variant == 2 ? new Vector3(2f, 2.4f, 2f)
-                            : new Vector3(1.7f, 6.2f, 1.7f);
-                    }
-                    else
-                    {
-                        kind = Kind.Caixa;
-                        variant = 0;
-                        scale = new Vector3(1.45f, 2.5f, 1.45f);
+                        case 0: cargo = Cargo.CaixasGrandes; break;
+                        case 1: cargo = sub == 0 ? Cargo.FardosPapel : Cargo.FardosLimpeza; break;
+                        case 2: cargo = Cargo.FardosAgua; break;
+                        case 3: cargo = sub == 0 ? Cargo.SacosArroz : Cargo.SacosAcucar; break;
+                        default: cargo = Cargo.Caixas; break;
                     }
                 }
-                scale.y *= RackStackScale;
-                Add(kind, point.x, RackLevels[level] * RackScale, point.z, yaw, variant, scale);
+                Add(Kind.Carga, point.x, UpperPalletLevels[level] * RackScale, point.z, yaw, (int)cargo, Vector3.one);
             }
         }
 
@@ -789,6 +790,7 @@ namespace Ermo
                 case Kind.Produto: hx = 0.25f; hz = 0.2f; break;
                 case Kind.Palete: hx = 0.6f; hz = 0.5f; break;
                 case Kind.Caixa: hx = 0.3f; hz = 0.225f; break;
+                case Kind.Carga: hx = 0.35f; hz = 0.3f; break;
                 case Kind.PortaPalete: hx = 0.55f; hz = 1.1f; break;
                 case Kind.Ilha: hx = 0.5f; hz = 1f; break;
                 case Kind.Freezer: hx = 0.375f; hz = 0.6f; break;
