@@ -25,4 +25,20 @@ Observe o lugar. Explore as casas e os caminhos. Preste atenção ao que parece 
 | **Esc** ou **F1** | Abrir opções |
 | **H** | Mostrar ou ocultar as dicas |
 
-Nas piscinas fundas, **Ctrl/C** afunda o jogador abaixo da superfície e **Espaço** traz de volta à tona. Nas escadas das caixas-d'água, use **W/S** para subir ou descer. **E** solta da escada; **Espaço** também permite sair pulando.
+### Controle
+
+| Botão | Ação |
+| --- | --- |
+| **Analógico esquerdo** | Andar; em escadas, subir ou descer |
+| **Analógico direito** | Olhar ao redor |
+| **LB** | Correr |
+| **A** | Pular; confirmar nos menus; dentro d'água, subir |
+| **R3** (clicar o analógico direito) | Agachar; dentro d'água, mergulhar |
+| **X** | Interagir com portas, janelas, escadas, rádios e objetos |
+| **B** | Voltar nos menus |
+| **Start** | Abrir ou fechar as opções |
+| **Y** | Mostrar ou ocultar as dicas |
+| **Direcional** ou **analógico esquerdo** (menus) | Navegar pelas opções |
+| **LB / RB** (menus) | Trocar de aba |
+
+Nas piscinas fundas, **Ctrl/C** (ou **R3**) afunda o jogador abaixo da superfície e **Espaço** (ou **A**) traz de volta à tona. Nas escadas das caixas-d'água, use **W/S** (ou o analógico esquerdo) para subir ou descer. **E** (ou **X**) solta da escada; **Espaço** (ou **A**) também permite sair pulando.

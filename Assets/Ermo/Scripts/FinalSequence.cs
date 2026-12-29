@@ -32,7 +32,7 @@ namespace Ermo
         private Vector3 collapseFrom, collapseTo;
         private float collapseYaw;
 
-        private const float SeatForwardOffset = .44f;
+        private const float SeatedEyeHeight = 1.28f;
 
         private float seatedYaw, seatedPitch = -5f, seatedRoll;
         private float busAge;
@@ -319,10 +319,14 @@ namespace Ermo
             float yaw, pitch;
             EvaluateBusCamera(out yaw, out pitch);
             float time = Time.time;
+            float zoom = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(10.25f, 12.25f, busAge));
             float wakeSway = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(2.2f, 4f, busAge));
-            float swayYaw = Mathf.Sin(time * 1.17f) * Mathf.Lerp(.5f, 2.2f, wakeSway);
-            float swayRoll = Mathf.Sin(time * 1.63f + .7f) * Mathf.Lerp(.35f, 2.4f, wakeSway);
-            float breathPitch = keepsakeMoment ? Mathf.Sin((busAge - 11f) * 1.7f) * .75f : 0f;
+            // O balanço da cabeça some durante o zoom para as fotos ficarem
+            // sempre centralizadas na mira.
+            float settle = 1f - zoom;
+            float swayYaw = Mathf.Sin(time * 1.17f) * Mathf.Lerp(.5f, 2.2f, wakeSway) * settle;
+            float swayRoll = Mathf.Sin(time * 1.63f + .7f) * Mathf.Lerp(.35f, 2.4f, wakeSway) * settle;
+            float breathPitch = keepsakeMoment ? Mathf.Sin((busAge - 11f) * 1.7f) * .75f * settle : 0f;
             seatedYaw = yaw + swayYaw;
             seatedPitch = pitch + breathPitch;
             seatedRoll = swayRoll;
@@ -333,7 +337,6 @@ namespace Ermo
             black = 1f - fade;
 
             // Aproxima as lembranças no banco ao lado.
-            float zoom = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(10.25f, 12.25f, busAge));
             if (walker.View != null) walker.View.fieldOfView = Mathf.Lerp(busBaseFov, 27f, zoom);
 
             if (!keepsakeMoment && busAge >= 11f) BeginKeepsakeMoment();
@@ -404,14 +407,10 @@ namespace Ermo
         private void PhotoLookAngles(out float yaw, out float pitch)
         {
             Vector3 eye = new Vector3(PrologoBusInterior.WindowSeatLocalX,
-                PrologoBusInterior.FloorY, PrologoBusInterior.SeatLocalZ + SeatForwardOffset) +
-                Vector3.up * 1.28f;
-            Vector3 photos = new Vector3(-.71f, 1.734f, -.19f);
-            Vector3 delta = photos - eye;
+                PrologoBusInterior.FloorY + SeatedEyeHeight, PrologoBusInterior.SeatLocalZ);
+            Vector3 delta = PrologoBusInterior.KeepsakesCenterLocal - eye;
             float flat = Mathf.Sqrt(delta.x * delta.x + delta.z * delta.z);
-            // As fotos ficam mais à esquerda do que o centro geométrico do
-            // conjunto pede; compensa o olhar para a esquerda.
-            yaw = Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg - 40f;
+            yaw = Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg;
             pitch = -Mathf.Atan2(delta.y, Mathf.Max(.001f, flat)) * Mathf.Rad2Deg;
         }
 
@@ -604,11 +603,6 @@ namespace Ermo
             if (busWorld == null || busWorld.Bus == null || walker == null) return;
             Vector3 feet = busWorld.Bus.SeatFeet;
             Transform root = busWorld.Bus.Root;
-            if (root != null)
-            {
-                Vector3 forward = Vector3.ProjectOnPlane(root.forward, Vector3.up).normalized;
-                feet += forward * SeatForwardOffset;
-            }
             if (vibrate)
             {
                 float time = Time.time;
@@ -616,7 +610,7 @@ namespace Ermo
                 feet += Vector3.right * (Mathf.Sin(time * 17f) * .004f);
             }
             float heading = root != null ? root.eulerAngles.y : 0f;
-            walker.SetSlidePose(feet, heading + seatedYaw, seatedPitch, 1.28f);
+            walker.SetSlidePose(feet, heading + seatedYaw, seatedPitch, SeatedEyeHeight);
             if (walker.ViewOrientation != null)
                 walker.ViewOrientation.localRotation = Quaternion.Euler(seatedPitch, 0f, seatedRoll);
         }

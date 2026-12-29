@@ -25,7 +25,8 @@ namespace Ermo
         public Transform Hinge => hinge;
         // "a câmara" for room 13, "o frigorífico" for the locker behind it.
         public string Noun { get; set; } = "a câmara";
-        public string Prompt => locked ? null : (open ? "Aperte E para fechar " : "Aperte E para abrir ") + Noun;
+        public string Prompt => locked ? null :
+            (open ? $"Aperte {GameInput.InteractPrompt} para fechar " : $"Aperte {GameInput.InteractPrompt} para abrir ") + Noun;
 
         void Awake()
         {

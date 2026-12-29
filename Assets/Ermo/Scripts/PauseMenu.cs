@@ -89,7 +89,7 @@ namespace Ermo
 
                 const float x = 56f, width = 888f, height = 56f;
 
-                if (MenuSkin.Nav(new Rect(x, 124f, width, height), "Continuar", true, "Esc",
+                if (MenuSkin.Nav(new Rect(x, 124f, width, height), "Continuar", true, GameInput.BackPrompt,
                         MenuSkin.Glyph.Play))
                     CloseMenu();
 

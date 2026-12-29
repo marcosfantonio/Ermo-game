@@ -7,8 +7,9 @@ namespace Ermo
     // Sony Cyber-shot: a deep blue LCD, a strip of icon tabs, a numbered pager,
     // plain bold type, a red selected row and a quiet bottom bar. Everything is
     // composed in a 4:3 canvas so a wide window only adds side bars, never
-    // stretches the UI. Rows follow the mouse and the arrow keys; Enter picks
-    // the focused row, and left/right changes the option values.
+    // stretches the UI. Rows follow the mouse, the arrow keys and the gamepad
+    // (d-pad or left stick); A/Enter picks the focused row, left/right changes
+    // the option values, LB/RB cycle tabs and B/Esc goes back.
     public static class MenuSkin
     {
         public enum Glyph { None, Camera, Gear, Wireless, Grid, Play, Case, Back, Battery, Cross }
@@ -32,7 +33,8 @@ namespace Ermo
         static Vector2 mouseCanvas, lastMouse;
         static bool mouseKnown, mouseMoved;
         static int focus, rowCursor, rowCount;
-        static bool enterPressed;
+        static bool enterPressed, backPressed, menuLeftPressed, menuRightPressed;
+        static int tabStep, inputFrame = int.MinValue;
 
         static GUIStyle title, rowLabel, rowValue, pagerOn, pagerOff, signature, metaRight, metaCenter, bottomOption;
         static GUIStyle hiddenSlider, hiddenThumb;
@@ -55,7 +57,6 @@ namespace Ermo
             GUI.color = Color.white;
 
             rowCursor = 0;
-            enterPressed = false;
             mouseMoved = false;
             canvasScale = 0f;
 
@@ -68,13 +69,18 @@ namespace Ermo
             GUI.matrix = Matrix4x4.TRS(canvasOffset, Quaternion.identity, Vector3.one * scale);
 
             ReadMouse();
-            ReadKeys();
+            ReadInput();
         }
 
         public static void End()
         {
             rowCount = rowCursor;
             focus = rowCount <= 0 ? 0 : Mathf.Clamp(focus, 0, rowCount - 1);
+            // The snapshot is shared by every OnGUI pass in a frame; clear it
+            // after the first pass so one press never activates twice.
+            enterPressed = backPressed = false;
+            menuLeftPressed = menuRightPressed = false;
+            tabStep = 0;
             GUI.matrix = previousMatrix;
             GUI.color = Color.white;
         }
@@ -85,6 +91,10 @@ namespace Ermo
             focus = 0;
             enterPressed = false;
         }
+
+        // True while Esc/F1/Start or B was pressed this frame. Read once per
+        // frame in Begin so the pages can share the same back action.
+        public static bool BackPressed => backPressed;
 
         // The cold blue camera screen: light from the top, grain and vignette.
         public static void Frame()
@@ -136,7 +146,7 @@ namespace Ermo
                 var tab = new Rect(strip.x + width * i, strip.y, width, strip.height);
                 bool interactive = enabled != null && i < enabled.Length && enabled[i];
                 bool on = i == active;
-                bool hover = interactive && tab.Contains(mouseCanvas);
+                bool hover = interactive && Hover(tab);
 
                 if (on)
                 {
@@ -165,10 +175,10 @@ namespace Ermo
                 if (interactive && GUI.Button(tab, GUIContent.none, GUIStyle.none)) clicked = i;
             }
 
-            if (enabled != null && clicked < 0 && Event.current != null &&
-                Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Tab)
+            if (enabled != null && clicked < 0 && tabStep != 0)
             {
-                int direction = Event.current.shift ? -1 : 1;
+                int direction = tabStep;
+                tabStep = 0;
                 for (int step = 1; step <= 6; step++)
                 {
                     int next = ((active + direction * step) % 6 + 6) % 6;
@@ -178,7 +188,6 @@ namespace Ermo
                         break;
                     }
                 }
-                Event.current.Use();
             }
 
             if (clicked >= 0 && clicked != active) PlayClick();
@@ -232,7 +241,7 @@ namespace Ermo
             if (quit)
             {
                 int index = rowCursor++;
-                hover = hit.Contains(mouseCanvas);
+                hover = Hover(hit);
                 if (hover && mouseMoved) SetFocus(index);
                 focused = index == focus;
                 if (GUI.Button(hit, GUIContent.none, GUIStyle.none)) activated = true;
@@ -268,7 +277,7 @@ namespace Ermo
             if (enabled)
             {
                 int index = rowCursor++;
-                hover = rect.Contains(mouseCanvas);
+                hover = Hover(rect);
                 if (hover && mouseMoved) SetFocus(index);
                 focused = index == focus;
                 if (GUI.Button(rect, GUIContent.none, GUIStyle.none)) activated = true;
@@ -322,7 +331,7 @@ namespace Ermo
         {
             EnsureStyles();
             int index = rowCursor++;
-            bool hover = enabled && rect.Contains(mouseCanvas);
+            bool hover = enabled && Hover(rect);
             if (hover && mouseMoved) SetFocus(index);
             bool focused = index == focus;
 
@@ -414,13 +423,12 @@ namespace Ermo
 
             bool back = false;
             if (showBack)
-                back = Nav(new Rect(x, y, width, height), "Voltar", true, "Esc", Glyph.Back);
+                back = Nav(new Rect(x, y, width, height), "Voltar", true, GameInput.BackPrompt, Glyph.Back);
 
-            if (Event.current != null && Event.current.type == EventType.KeyDown &&
-                Event.current.keyCode == KeyCode.Escape)
+            if (backPressed)
             {
+                backPressed = false;
                 back = true;
-                Event.current.Use();
             }
 
             return back;
@@ -431,7 +439,7 @@ namespace Ermo
         static int OptionRow(Rect rect, string label, string value, Glyph icon)
         {
             int index = rowCursor++;
-            bool hover = rect.Contains(mouseCanvas);
+            bool hover = Hover(rect);
             if (hover && mouseMoved) SetFocus(index);
             bool focused = index == focus;
 
@@ -447,18 +455,15 @@ namespace Ermo
                     step = 1;
                 }
 
-                if (Event.current != null && Event.current.type == EventType.KeyDown)
+                if (menuLeftPressed)
                 {
-                    if (Event.current.keyCode == KeyCode.LeftArrow)
-                    {
-                        step = -1;
-                        Event.current.Use();
-                    }
-                    else if (Event.current.keyCode == KeyCode.RightArrow)
-                    {
-                        step = 1;
-                        Event.current.Use();
-                    }
+                    menuLeftPressed = false;
+                    step = -1;
+                }
+                else if (menuRightPressed)
+                {
+                    menuRightPressed = false;
+                    step = 1;
                 }
             }
 
@@ -470,7 +475,7 @@ namespace Ermo
         static float VolumeRow(Rect rect, string label, float value)
         {
             int index = rowCursor++;
-            bool hover = rect.Contains(mouseCanvas);
+            bool hover = Hover(rect);
             if (hover && mouseMoved) SetFocus(index);
             bool focused = index == focus;
 
@@ -478,18 +483,15 @@ namespace Ermo
             if (focused)
             {
                 enterPressed = false;
-                if (Event.current != null && Event.current.type == EventType.KeyDown)
+                if (menuLeftPressed)
                 {
-                    if (Event.current.keyCode == KeyCode.LeftArrow)
-                    {
-                        updated = Mathf.Clamp01(updated - .05f);
-                        Event.current.Use();
-                    }
-                    else if (Event.current.keyCode == KeyCode.RightArrow)
-                    {
-                        updated = Mathf.Clamp01(updated + .05f);
-                        Event.current.Use();
-                    }
+                    menuLeftPressed = false;
+                    updated = Mathf.Clamp01(updated - .05f);
+                }
+                else if (menuRightPressed)
+                {
+                    menuRightPressed = false;
+                    updated = Mathf.Clamp01(updated + .05f);
                 }
             }
 
@@ -760,26 +762,30 @@ namespace Ermo
             if (mouseMoved) lastMouse = mouseCanvas;
         }
 
-        static void ReadKeys()
-        {
-            var current = Event.current;
-            if (current == null || current.type != EventType.KeyDown) return;
+        static bool Hover(Rect rect) =>
+            !GameInput.UsingGamepad && rect.Contains(mouseCanvas);
 
-            switch (current.keyCode)
+        // Snapshots the menu edges once per frame. OnGUI runs several passes
+        // (Layout, Repaint, input events) in the same frame; consuming the
+        // buttons in a shared snapshot avoids moving twice or activating twice.
+        static void ReadInput()
+        {
+            if (inputFrame == Time.frameCount) return;
+            inputFrame = Time.frameCount;
+
+            enterPressed = GameInput.SubmitPressed();
+            backPressed = GameInput.CancelPressed();
+            menuLeftPressed = GameInput.MenuLeftPressed();
+            menuRightPressed = GameInput.MenuRightPressed();
+            tabStep = GameInput.MenuTabPrevPressed() ? -1 : GameInput.MenuTabNextPressed() ? 1 : 0;
+
+            if (GameInput.MenuUpPressed())
             {
-                case KeyCode.UpArrow:
-                    if (rowCount > 0) SetFocus((focus - 1 + rowCount) % rowCount);
-                    current.Use();
-                    break;
-                case KeyCode.DownArrow:
-                    if (rowCount > 0) SetFocus((focus + 1) % rowCount);
-                    current.Use();
-                    break;
-                case KeyCode.Return:
-                case KeyCode.KeypadEnter:
-                    enterPressed = true;
-                    current.Use();
-                    break;
+                if (rowCount > 0) SetFocus((focus - 1 + rowCount) % rowCount);
+            }
+            else if (GameInput.MenuDownPressed())
+            {
+                if (rowCount > 0) SetFocus((focus + 1) % rowCount);
             }
         }
 

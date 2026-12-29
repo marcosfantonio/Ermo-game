@@ -155,8 +155,8 @@ namespace Ermo
         public bool IsOpen => open;
         public float Immersion { get; private set; } = 1f;
         public string Prompt => open
-            ? "Aperte E para fechar a porta do freezer"
-            : "Aperte E para abrir a porta do freezer";
+            ? $"Aperte {GameInput.InteractPrompt} para fechar a porta do freezer"
+            : $"Aperte {GameInput.InteractPrompt} para abrir a porta do freezer";
         public bool Armed => armed;
         public void Arm() => armed = true;
         // The arrival knocks the face against the glass.

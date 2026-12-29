@@ -21,7 +21,7 @@ namespace Ermo
         public bool IsOpen => opened;
         public Transform Hinge => hinge;
 
-        public string Prompt => opening || opened ? null : "Aperte E para sair";
+        public string Prompt => opening || opened ? null : $"Aperte {GameInput.InteractPrompt} para sair";
 
         public bool Use()
         {

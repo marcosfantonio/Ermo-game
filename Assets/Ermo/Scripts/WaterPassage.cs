@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 
 namespace Ermo
@@ -130,7 +129,7 @@ namespace Ermo
                 if (!walker.TraversalActive)
                 {
                     poolCandidate = NearPoolLadder(walker.transform.position);
-                    if (poolCandidate != null && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
+                    if (poolCandidate != null && GameInput.InteractPressed())
                     {
                         Effects.StopWaterWalking();
                         AttachPoolLadder(poolCandidate); return;
@@ -188,7 +187,7 @@ namespace Ermo
                     BeginDive(tower); return;
                 }
             }
-            if (candidate != null && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
+            if (candidate != null && GameInput.InteractPressed())
                 AttachLadder(candidate);
         }
 
@@ -399,23 +398,24 @@ namespace Ermo
         private void TickLadder()
         {
             if (!OnLadder) { walker.EndTraversal(); State = stateAfterClimb; return; }
-            var keyboard = Keyboard.current;
-            if (keyboard == null) return;
+            if (!GameInput.HasAnyDevice()) return;
+            Vector2 move = GameInput.Move();
             if (poolLadder != null)
             {
-                // E grips and climbs the treaded pool ladder; Space releases.
-                if (keyboard.spaceKey.wasPressedThisFrame) { ReleaseLadder(true); return; }
-                bool up = keyboard.eKey.isPressed || keyboard.wKey.isPressed;
-                float poolInput = (up ? 1 : 0)-(keyboard.sKey.isPressed ? 1 : 0);
+                // E/X grips and climbs the treaded pool ladder; Space/A releases.
+                if (GameInput.JumpPressed()) { ReleaseLadder(true); return; }
+                float poolInput = Mathf.Abs(move.y) > .1f ? move.y : (GameInput.InteractHeld() ? 1f : 0f);
                 AdvanceClimb(poolInput,Time.deltaTime);
                 return;
             }
-            if (keyboard.eKey.wasPressedThisFrame || keyboard.spaceKey.wasPressedThisFrame)
+            bool interact = GameInput.InteractPressed();
+            bool jump = GameInput.JumpPressed();
+            if (interact || jump)
             {
-                ReleaseLadder(keyboard.spaceKey.wasPressedThisFrame); return;
+                ReleaseLadder(jump);
+                return;
             }
-            float input = (keyboard.wKey.isPressed ? 1 : 0)-(keyboard.sKey.isPressed ? 1 : 0);
-            AdvanceClimb(input,Time.deltaTime);
+            AdvanceClimb(move.y,Time.deltaTime);
         }
 
         public void AdvanceClimb(float input, float dt)
@@ -731,7 +731,7 @@ namespace Ermo
                     walker.SetTraversalPose(soakDeep,28f,0);
                 }
                 Effects.KeepWet();
-                if (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
+                if (GameInput.InteractPressed())
                 {
                     soakLeaving = true; elapsed = 0;
                     soakExitStart = walker.transform.position;
@@ -804,7 +804,8 @@ namespace Ermo
             {
                 if (soakLeaving) return;
                 if (prompt == null) prompt = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 16 };
-                GUI.Box(new Rect((Screen.width-430)*.5f,Screen.height*.78f,430,36),"E — sair da cisterna",prompt);
+                GUI.Box(new Rect((Screen.width-430)*.5f,Screen.height*.78f,430,36),
+                    $"{GameInput.InteractPrompt} — sair da cisterna",prompt);
                 return;
             }
             if (cisternCandidate != null && !cisternCandidate.IsOpening && !cisternCandidate.IsClosing)
@@ -847,8 +848,12 @@ namespace Ermo
             if (candidate == null && poolCandidate == null && State != PassageState.Climbing) return;
             if (prompt == null) prompt = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 16 };
             string text = State == PassageState.Climbing
-                ? (poolLadder != null ? "E / W — subir degrau • S — descer • Espaço — soltar" : "W / S subir e descer • E soltar • Espaço saltar")
-                : poolCandidate != null ? "E — subir pela escada da piscina" : "E — usar escada";
+                ? (poolLadder != null
+                    ? $"{GameInput.InteractPrompt} / {GameInput.ClimbUpPrompt} — subir degrau • {GameInput.ClimbDownPrompt} — descer • {GameInput.JumpPrompt} — soltar"
+                    : $"{GameInput.ClimbUpPrompt} / {GameInput.ClimbDownPrompt} subir e descer • {GameInput.InteractPrompt} soltar • {GameInput.JumpPrompt} saltar")
+                : poolCandidate != null
+                    ? $"{GameInput.InteractPrompt} — subir pela escada da piscina"
+                    : $"{GameInput.InteractPrompt} — usar escada";
             GUI.Box(new Rect((Screen.width-430)*.5f,Screen.height*.78f,430,36),text,prompt);
         }
     }

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace Ermo
 {
@@ -131,7 +130,7 @@ namespace Ermo
                 NearBus = bus;
             }
             if (NearBus == null) return;
-            if (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
+            if (GameInput.InteractPressed())
                 Board(NearBus);
         }
 
@@ -261,7 +260,7 @@ namespace Ermo
                        $"partida {RodoviariaTimetable.Time(nextDeparture[index])}";
             }
             float departure = nextDeparture[NearBus.Index];
-            return $"E   embarcar para {RodoviariaTimetable.LowerDestination(NearBus.Index)}  •  " +
+            return $"{GameInput.InteractPrompt}   embarcar para {RodoviariaTimetable.LowerDestination(NearBus.Index)}  •  " +
                    $"portão {NearBus.Gate:00}  •  parte {RodoviariaTimetable.Time(departure)}";
         }
     }

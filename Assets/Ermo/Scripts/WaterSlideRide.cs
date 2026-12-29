@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace Ermo
 {
@@ -58,8 +57,8 @@ namespace Ermo
             }
             if (!riding)
             {
-                if (Keyboard.current == null || Cursor.lockState != CursorLockMode.Locked) return;
-                bool pressed = Keyboard.current.eKey.wasPressedThisFrame;
+                if (Cursor.lockState != CursorLockMode.Locked) return;
+                bool pressed = GameInput.InteractPressed();
                 float insideAlong = 0f;
                 bool walkedIn = autoSlide && InsideTube(walker,out insideAlong);
                 if (!pressed && !walkedIn) return;

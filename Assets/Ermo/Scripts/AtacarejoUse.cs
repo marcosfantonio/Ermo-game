@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace Ermo
 {
@@ -83,7 +82,7 @@ namespace Ermo
         void Update()
         {
             Probe();
-            if (Target != null && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame) Activate();
+            if (Target != null && GameInput.InteractPressed()) Activate();
         }
 
         void OnGUI()

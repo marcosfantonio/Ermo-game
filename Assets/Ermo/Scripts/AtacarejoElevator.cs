@@ -138,9 +138,11 @@ namespace Ermo
             var market = AtacarejoWorld.Instance;
             if (market == null || market.Looping || market.Departing || PhaseTransition.Busy) return null;
             if (!inside)
-                return state == State.Closed ? "Aperte E para chamar o elevador" : null;
+                return state == State.Closed ? $"Aperte {GameInput.InteractPrompt} para chamar o elevador" : null;
             if (!InternalPanelState || pendingTravel || !PlayerFullyInside()) return null;
-            return mode == Mode.SchoolDescent ? "Aperte E para descer" : "Aperte E para subir";
+            return mode == Mode.SchoolDescent
+                ? $"Aperte {GameInput.InteractPrompt} para descer"
+                : $"Aperte {GameInput.InteractPrompt} para subir";
         }
 
         public bool Use(bool inside)

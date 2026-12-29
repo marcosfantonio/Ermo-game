@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace Ermo
 {
@@ -159,10 +158,9 @@ namespace Ermo
                 ViewOrientation.localRotation = Quaternion.Euler(pitch, 0f, 0f);
             }
 
-            var keyboard = Keyboard.current; var mouse = Mouse.current;
-            if (keyboard == null || MenuOpen || InputLocked || Cursor.lockState != CursorLockMode.Locked) return;
+            if (!GameInput.HasAnyDevice() || MenuOpen || InputLocked || Cursor.lockState != CursorLockMode.Locked) return;
             if (TraversalActive && TraversalLocksLook) return;
-            Vector2 delta = mouse != null ? mouse.delta.ReadValue() * .075f : Vector2.zero;
+            Vector2 delta = GameInput.LookDelta(Time.deltaTime);
             LookDeltaDegrees = delta;
             yaw += delta.x; pitch = Mathf.Clamp(pitch - delta.y, -82, 82);
             transform.rotation = Quaternion.Euler(0, yaw, 0);
@@ -174,29 +172,28 @@ namespace Ermo
             }
             if (Noclip)
             {
-                TickNoclip(keyboard, Time.deltaTime);
+                TickNoclip(Time.deltaTime);
                 return;
             }
-            float x = (keyboard.dKey.isPressed ? 1 : 0) - (keyboard.aKey.isPressed ? 1 : 0);
-            float z = (keyboard.wKey.isPressed ? 1 : 0) - (keyboard.sKey.isPressed ? 1 : 0);
-            Vector2 input = Vector2.ClampMagnitude(new Vector2(x, z), 1);
-            // Crouching: hold Ctrl (or C). Inside a pool, Space releases the
+            Vector2 input = GameInput.Move();
+            // Crouching: hold Ctrl (or C). Inside a pool, Space/A releases the
             // crouch so the player rises back to the floating height.
             bool inWater = TryGetWater(out float waterSurface, out _);
+            bool rise = GameInput.JumpHeld();
             bool crouchHeld = GameInput.CrouchHeld();
-            if (inWater && keyboard.spaceKey.isPressed) crouchHeld = false;
+            if (inWater && rise) crouchHeld = false;
             TickCrouch(crouchHeld,Time.deltaTime);
-            riseHeld = inWater && keyboard.spaceKey.isPressed;
+            riseHeld = inWater && rise;
             ViewOrientation.localPosition = Vector3.up*Mathf.Lerp(StandEye,CrouchEye,crouchAmount);
             ViewOrientation.localRotation = Quaternion.Euler(pitch,0,0);
-            bool running = AllowRunning && keyboard.leftShiftKey.isPressed && input.y > 0 && !IsCrouching;
+            bool running = AllowRunning && GameInput.RunHeld() && input.y > 0 && !IsCrouching;
             IsRunning = running;
             float targetSpeed = input.magnitude * (running ? 6.2f : Mathf.Lerp(3.3f,1.7f,crouchAmount)) *
                                 Mathf.Max(0f, SpeedMultiplier);
             smoothedSpeed = Mathf.MoveTowards(smoothedSpeed, targetSpeed, Time.deltaTime * 12);
             Vector3 movement = (transform.right * input.x + transform.forward * input.y).normalized * smoothedSpeed
                 + PlatformVelocity;
-            if (keyboard.spaceKey.wasPressedThisFrame && Time.frameCount != suppressJumpFrame) TryJump();
+            if (GameInput.JumpPressed() && Time.frameCount != suppressJumpFrame) TryJump();
             MoveCharacter(movement,Time.deltaTime);
             HeadUnderwater = inWater && View.transform.position.y < waterSurface-.02f;
             View.fieldOfView = Mathf.Lerp(View.fieldOfView, settings.fieldOfView + (running && !ReducedMotion ? 5.5f : 0), 1 - Mathf.Exp(-Time.deltaTime * 2));
@@ -220,18 +217,17 @@ namespace Ermo
             Physics.SyncTransforms();
         }
 
-        // Flight cheat: moves in the look direction with WASD, Space/Ctrl (or C)
-        // go up/down and Shift boosts. The CharacterController stays disabled,
-        // so nothing blocks the player.
-        private void TickNoclip(Keyboard keyboard, float deltaTime)
+        // Flight cheat: moves in the look direction with WASD/left stick,
+        // Space/A and Ctrl/C (or R3) go up/down and Shift/LB boosts. The
+        // CharacterController stays disabled, so nothing blocks the player.
+        private void TickNoclip(float deltaTime)
         {
-            float x = (keyboard.dKey.isPressed ? 1 : 0) - (keyboard.aKey.isPressed ? 1 : 0);
-            float z = (keyboard.wKey.isPressed ? 1 : 0) - (keyboard.sKey.isPressed ? 1 : 0);
-            Vector3 move = ViewOrientation.right * x + ViewOrientation.forward * z;
-            if (keyboard.spaceKey.isPressed) move += Vector3.up;
+            Vector2 input = GameInput.Move();
+            Vector3 move = ViewOrientation.right * input.x + ViewOrientation.forward * input.y;
+            if (GameInput.JumpHeld()) move += Vector3.up;
             if (GameInput.CrouchHeld()) move -= Vector3.up;
             if (move.sqrMagnitude > 1f) move.Normalize();
-            float speed = keyboard.leftShiftKey.isPressed ? NoclipBoostSpeed : NoclipSpeed;
+            float speed = GameInput.RunHeld() ? NoclipBoostSpeed : NoclipSpeed;
             transform.position += move * speed * deltaTime;
             IsRunning = false;
             HeadUnderwater = false;

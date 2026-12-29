@@ -21,6 +21,8 @@ Esta é a **Etapa 3**: corredores, cruzamentos e os blocos de 8 × 8 m entre ele
 | **F3** | Mostrar ou ocultar o HUD de depuração |
 | **F5** | Tocar o sino na hora (depuração; só no miolo do corredor) |
 
+O jogo também aceita controle: **analógico esquerdo** anda, **analógico direito** olha, **LB** corre, **A** pula, **R3** agacha, **X** abre/fecha portas e **Start** pausa. Nos menus, use o **direcional** (ou o analógico esquerdo), **A** confirma, **B** volta e **LB/RB** trocam de aba.
+
 O jogador nasce no meio de um corredor, olhando para o fundo. A abertura tem o mesmo "acordar" de duas câmeras do resto do projeto: o olho sobe de 1,12 m para 1,65 m enquanto o olhar endireita. Quando chega pelo **elevador especial do Atacarejo**, o `SchoolBootstrap.RequestLyingArrival()` é chamado antes da troca de cena e ele acorda deitado no chão do corredor, com o olho baixo e a câmera inclinada, endireitando ao longo de alguns segundos.
 
 Em Play, as teclas **1–6** pulam para sítios, balneário, atacarejo, escola, rodoviária e shopping (atalho de desenvolvimento, disponível em todas as fases).

@@ -91,8 +91,7 @@ namespace Ermo
                 doorTarget = hit.collider.GetComponentInParent<RodoviariaSealedDoor>();
                 if (doorTarget != null && doorTarget.IsOpen) doorTarget = null;
             }
-            if (UnityEngine.InputSystem.Keyboard.current == null ||
-                !UnityEngine.InputSystem.Keyboard.current.eKey.wasPressedThisFrame) return;
+            if (!GameInput.InteractPressed()) return;
             if (target != null) target.Inspect();
             else if (clueTarget != null) clueTarget.Read();
             else if (doorTarget != null)
@@ -124,10 +123,11 @@ namespace Ermo
             if (target != null || clueTarget != null || doorTarget != null)
             {
                 string text;
-                if (target != null) text = "E   examinar o quadro";
-                else if (clueTarget != null) text = "E   ler o bilhete";
-                else if (world.CluesFound >= world.ClueCount) text = "E   abrir a sala";
-                else text = $"E   lacres  {world.CluesFound}/{world.ClueCount}";
+                string key = GameInput.InteractPrompt;
+                if (target != null) text = $"{key}   examinar o quadro";
+                else if (clueTarget != null) text = $"{key}   ler o bilhete";
+                else if (world.CluesFound >= world.ClueCount) text = $"{key}   abrir a sala";
+                else text = $"{key}   lacres  {world.CluesFound}/{world.ClueCount}";
                 GUI.Box(new Rect((Screen.width - promptWidth) * .5f, Screen.height * .58f, promptWidth, height),
                     text, prompt);
             }

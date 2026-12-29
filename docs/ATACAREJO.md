@@ -8,7 +8,7 @@ Fase independente: a cena `Assets/Ermo/Scenes/Atacarejo.unity` monta o próprio 
 ## Jogar
 
 - Menu **Ermo > Jogar o Atacarejo** (abre a cena e dá Play), ou abrir `Atacarejo.unity` e dar Play.
-- **WASD** andar, **Shift** correr, **Espaço** pular, **mouse** olhar, **E** usar, **Esc/F1** pausa.
+- **WASD** andar, **Shift** correr, **Espaço** pular, **mouse** olhar, **E** usar, **Esc/F1** pausa (controle: analógicos esq./dir., **LB** correr, **A** pular, **X** usar, **Start** pausa).
 
 1. O jogador acorda no vestíbulo, diante dos caixas. Dica: "As luzes acesas levam à saída."
 2. A fileira acesa (x = 4) leva à porta **SAÍDA** (z = 62). "Aperte E para sair" abre a porta para a

@@ -40,6 +40,8 @@ namespace Ermo
         public static string JumpPrompt => UsingGamepad ? "A" : "Espaço";
         public static string CrouchPrompt => UsingGamepad ? "R3" : "Ctrl";
         public static string InteractPrompt => UsingGamepad ? "X" : "E";
+        public static string ClimbUpPrompt => UsingGamepad ? "Analógico ↑" : "W";
+        public static string ClimbDownPrompt => UsingGamepad ? "Analógico ↓" : "S";
         public static string PausePrompt => UsingGamepad ? "Start" : "Esc";
         public static string InfoPrompt => UsingGamepad ? "Y" : "H";
         public static string ConfirmPrompt => UsingGamepad ? "A" : "Enter";
@@ -94,6 +96,13 @@ namespace Ermo
                    (Gamepad.current != null && Gamepad.current.buttonSouth.wasPressedThisFrame);
         }
 
+        public static bool JumpHeld()
+        {
+            TrackScheme();
+            return (Keyboard.current != null && Keyboard.current.spaceKey.isPressed) ||
+                   (Gamepad.current != null && Gamepad.current.buttonSouth.isPressed);
+        }
+
         public static bool CrouchHeld()
         {
             TrackScheme();
@@ -107,6 +116,13 @@ namespace Ermo
             TrackScheme();
             return (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame) ||
                    (Gamepad.current != null && Gamepad.current.buttonWest.wasPressedThisFrame);
+        }
+
+        public static bool InteractHeld()
+        {
+            TrackScheme();
+            return (Keyboard.current != null && Keyboard.current.eKey.isPressed) ||
+                   (Gamepad.current != null && Gamepad.current.buttonWest.isPressed);
         }
 
         public static bool PausePressed()
@@ -177,6 +193,22 @@ namespace Ermo
                      Gamepad.current.leftStick.right.wasPressedThisFrame));
         }
 
+        public static bool MenuUpHeld()
+        {
+            TrackScheme();
+            return (Keyboard.current != null && Keyboard.current.upArrowKey.isPressed) ||
+                   (Gamepad.current != null &&
+                    (Gamepad.current.dpad.up.isPressed || Gamepad.current.leftStick.up.isPressed));
+        }
+
+        public static bool MenuDownHeld()
+        {
+            TrackScheme();
+            return (Keyboard.current != null && Keyboard.current.downArrowKey.isPressed) ||
+                   (Gamepad.current != null &&
+                    (Gamepad.current.dpad.down.isPressed || Gamepad.current.leftStick.down.isPressed));
+        }
+
         public static bool MenuLeftHeld()
         {
             TrackScheme();
@@ -191,6 +223,22 @@ namespace Ermo
             return (Keyboard.current != null && Keyboard.current.rightArrowKey.isPressed) ||
                    (Gamepad.current != null &&
                     (Gamepad.current.dpad.right.isPressed || Gamepad.current.leftStick.right.isPressed));
+        }
+
+        public static bool MenuTabPrevPressed()
+        {
+            TrackScheme();
+            return (Keyboard.current != null && Keyboard.current.tabKey.wasPressedThisFrame &&
+                    (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed)) ||
+                   (Gamepad.current != null && Gamepad.current.leftShoulder.wasPressedThisFrame);
+        }
+
+        public static bool MenuTabNextPressed()
+        {
+            TrackScheme();
+            return (Keyboard.current != null && Keyboard.current.tabKey.wasPressedThisFrame &&
+                    !Keyboard.current.leftShiftKey.isPressed) ||
+                   (Gamepad.current != null && Gamepad.current.rightShoulder.wasPressedThisFrame);
         }
 
         // Remembers the device that produced input this frame. Keyboard keys,
@@ -210,6 +258,7 @@ namespace Ermo
                  pad.startButton.wasPressedThisFrame || pad.selectButton.wasPressedThisFrame ||
                  pad.leftShoulder.wasPressedThisFrame || pad.rightShoulder.wasPressedThisFrame ||
                  pad.leftTrigger.wasPressedThisFrame || pad.rightTrigger.wasPressedThisFrame ||
+                 pad.leftStickButton.wasPressedThisFrame || pad.rightStickButton.wasPressedThisFrame ||
                  pad.dpad.up.wasPressedThisFrame || pad.dpad.down.wasPressedThisFrame ||
                  pad.dpad.left.wasPressedThisFrame || pad.dpad.right.wasPressedThisFrame))
             {

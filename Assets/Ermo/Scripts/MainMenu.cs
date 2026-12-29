@@ -72,6 +72,7 @@ namespace Ermo
         private AudioSource music;
         private readonly bool[] tabs = new bool[6];
         private float creditsScroll;
+        private int creditsScrollFrame = -1;
         private GUIStyle creditName, creditRole, creditBody, creditFooter;
 
         private void Awake()
@@ -115,12 +116,10 @@ namespace Ermo
                 MenuSkin.ResetFocus();
             }
 
-            if (page == Page.Load && Event.current != null &&
-                Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape)
+            if (page == Page.Load && MenuSkin.BackPressed)
             {
                 page = Page.NewGame;
                 MenuSkin.ResetFocus();
-                Event.current.Use();
             }
 
             if (page == Page.NewGame) DrawNewGame();
@@ -196,11 +195,9 @@ namespace Ermo
 
         private bool DrawCredits()
         {
-            if (Event.current != null && Event.current.type == EventType.KeyDown &&
-                Event.current.keyCode == KeyCode.Escape)
+            if (MenuSkin.BackPressed)
             {
                 creditsScroll = 0f;
-                Event.current.Use();
                 return true;
             }
 
@@ -238,6 +235,12 @@ namespace Ermo
                     creditsScroll = maxScroll;
                     Event.current.Use();
                 }
+            }
+            if (creditsScrollFrame != Time.frameCount)
+            {
+                creditsScrollFrame = Time.frameCount;
+                float direction = (GameInput.MenuDownHeld() ? 1f : 0f) - (GameInput.MenuUpHeld() ? 1f : 0f);
+                creditsScroll += direction * viewHeight * 1.6f * Time.unscaledDeltaTime;
             }
             creditsScroll = Mathf.Clamp(creditsScroll, 0f, maxScroll);
 
@@ -282,7 +285,7 @@ namespace Ermo
                     new Color(1f, .80f, .27f, .85f));
             }
 
-            bool back = MenuSkin.Nav(new Rect(56f, 616f, 888f, 48f), "Voltar", true, "Esc",
+            bool back = MenuSkin.Nav(new Rect(56f, 616f, 888f, 48f), "Voltar", true, GameInput.BackPrompt,
                 MenuSkin.Glyph.Back);
             if (back) creditsScroll = 0f;
             return back;

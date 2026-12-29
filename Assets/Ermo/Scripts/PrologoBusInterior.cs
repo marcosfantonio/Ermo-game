@@ -17,6 +17,10 @@ namespace Ermo
         public const float FloorY = 1.284f;
         public const float SeatLocalZ = -.36f;
         public const float WindowSeatLocalX = -1.30f;
+        // Centro do conjunto das cinco fotos no banco ao lado (entre as duas
+        // fileiras de x = -.80 e x = -.62, na altura do acento). A passagem
+        // fica um pouco mais para a esquerda e não entra na mira do zoom.
+        public static readonly Vector3 KeepsakesCenterLocal = new Vector3(-.71f, 1.734f, -.19f);
 
         public Transform Root => busRoot;
         public Vector3 SeatFeet => LocalToWorld(new Vector3(WindowSeatLocalX, FloorY, SeatLocalZ));

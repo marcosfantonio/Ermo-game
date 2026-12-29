@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace Ermo
 {
@@ -27,7 +26,7 @@ namespace Ermo
         void Update()
         {
             RefreshTarget();
-            if (target != null && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
+            if (target != null && GameInput.InteractPressed())
                 target.Toggle(transform.position, target.LeafCenter);
         }
 
@@ -114,7 +113,7 @@ namespace Ermo
                 };
             }
             GUI.Box(new Rect((Screen.width - 280f) * .5f, Screen.height * .57f, 280f, 42f),
-                target.IsOpen ? "Aperte E para fechar" : "Aperte E para abrir", prompt);
+                target.IsOpen ? $"Aperte {GameInput.InteractPrompt} para fechar" : $"Aperte {GameInput.InteractPrompt} para abrir", prompt);
         }
     }
 }

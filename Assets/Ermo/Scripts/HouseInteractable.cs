@@ -12,7 +12,9 @@ namespace Ermo
         private bool isDoor;
         private bool isOpen;
 
-        public string Prompt => isOpen ? "Aperte E para fechar" : "Aperte E para abrir";
+        public string Prompt => isOpen
+            ? $"Aperte {GameInput.InteractPrompt} para fechar"
+            : $"Aperte {GameInput.InteractPrompt} para abrir";
 
         public float OpeningFraction
         {

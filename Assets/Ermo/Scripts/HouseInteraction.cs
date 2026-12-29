@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace Ermo
 {
@@ -22,7 +21,7 @@ namespace Ermo
                 target = hit.collider.GetComponentInParent<HouseInteractable>();
                 soundPosition = hit.point;
             }
-            if (target != null && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
+            if (target != null && GameInput.InteractPressed())
                 target.Toggle(transform.position, soundPosition);
         }
 
