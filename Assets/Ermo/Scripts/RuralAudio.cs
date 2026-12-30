@@ -83,11 +83,11 @@ namespace Ermo
                 Breeze.volume = Mathf.Clamp01(settings.audioVolume*settings.breezeVolume*1.3f*2.5f*gust);
             }
             Vector3 delta = transform.position-previousPosition; previousPosition = transform.position;
-            float distance = new Vector2(delta.x,delta.z).magnitude;
+            float distance = walker.Driving ? 0f : new Vector2(delta.x,delta.z).magnitude;
             if (walker.MenuOpen && Footsteps.isPlaying) Footsteps.Stop();
             Surface surface = CurrentSurface();
             bool canMove = walker.enabled && walker.Grounded && !walker.MenuOpen && !walker.WakingUp &&
-                !walker.TraversalActive && StepCadence.IsMoving(distance,Time.deltaTime);
+                !walker.TraversalActive && !walker.Driving && StepCadence.IsMoving(distance,Time.deltaTime);
             if (waterWorld && WaterWorld.Instance != null && WaterWorld.Instance.IsWater(transform.position))
             {
                 canMove = false;

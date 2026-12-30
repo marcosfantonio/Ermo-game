@@ -1,6 +1,7 @@
 # Gera materiais URP, metas de importação e prefabs a partir de kit.json.
-# O fileID da malha segue o importador da Unity 2019.3+: xxHash64 de "Type:Mesh-><nome>".
-# Se a Unity resolver outro id, Ermo/Rebuild Atacarejo Prefabs regrava o vínculo.
+# O fileID das malhas importadas pela Unity não é reproduzível aqui: prefabs
+# existentes mantêm o vínculo já resolvido, e prefabs novos ficam para
+# Ermo/Rebuild Atacarejo Prefabs criar e ligar à malha real.
 
 import hashlib
 import json
@@ -10,75 +11,6 @@ import re
 ERMO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ASSETS = os.path.abspath(os.path.join(ERMO, ".."))
 KIT = os.path.join(os.path.dirname(__file__), "kit.json")
-
-MASK64 = (1 << 64) - 1
-P1 = 0x9E3779B185EBCA87
-P2 = 0xC2B2AE3D27D4EB4F
-P3 = 0x165667B19E3779F9
-P4 = 0x85EBCA77C2B2AE63
-P5 = 0x27D4EB2F165667C5
-
-
-def rotl(value, count):
-    return ((value << count) | (value >> (64 - count))) & MASK64
-
-
-def xxh_round(acc, lane):
-    acc = (acc + lane * P2) & MASK64
-    acc = rotl(acc, 31)
-    acc = (acc * P1) & MASK64
-    return acc
-
-
-def xxh64(data, seed=0):
-    length = len(data)
-    index = 0
-    if length >= 32:
-        acc1 = (seed + P1 + P2) & MASK64
-        acc2 = (seed + P2) & MASK64
-        acc3 = seed & MASK64
-        acc4 = (seed - P1) & MASK64
-        while index + 32 <= length:
-            acc1 = xxh_round(acc1, int.from_bytes(data[index : index + 8], "little"))
-            acc2 = xxh_round(acc2, int.from_bytes(data[index + 8 : index + 16], "little"))
-            acc3 = xxh_round(acc3, int.from_bytes(data[index + 16 : index + 24], "little"))
-            acc4 = xxh_round(acc4, int.from_bytes(data[index + 24 : index + 32], "little"))
-            index += 32
-        digest = (
-            rotl(acc1, 1) + rotl(acc2, 7) + rotl(acc3, 12) + rotl(acc4, 18)
-        ) & MASK64
-        for acc in (acc1, acc2, acc3, acc4):
-            digest ^= xxh_round(0, acc)
-            digest = (digest * P1 + P4) & MASK64
-    else:
-        digest = (seed + P5) & MASK64
-    digest = (digest + length) & MASK64
-    while index + 8 <= length:
-        lane = int.from_bytes(data[index : index + 8], "little")
-        digest ^= xxh_round(0, lane)
-        digest = (rotl(digest, 27) * P1 + P4) & MASK64
-        index += 8
-    if index + 4 <= length:
-        lane = int.from_bytes(data[index : index + 4], "little")
-        digest ^= (lane * P1) & MASK64
-        digest = (rotl(digest, 23) * P2 + P3) & MASK64
-        index += 4
-    while index < length:
-        digest ^= (data[index] * P5) & MASK64
-        digest = (rotl(digest, 11) * P1) & MASK64
-        index += 1
-    digest ^= digest >> 33
-    digest = (digest * P2) & MASK64
-    digest ^= digest >> 29
-    digest = (digest * P3) & MASK64
-    digest ^= digest >> 32
-    return digest
-
-
-def mesh_file_id(mesh_name):
-    digest = xxh64(f"Type:Mesh->{mesh_name}".encode("utf-8"))
-    return digest - (1 << 64) if digest >= (1 << 63) else digest
-
 
 def guid(name):
     return hashlib.md5(f"ermo.atacarejo.{name}".encode("utf-8")).hexdigest()
@@ -93,13 +25,13 @@ def existing_guid(meta_path, fallback_key):
     return guid(fallback_key)
 
 
-def existing_mesh_file_id(prefab_path, fallback_id):
+def existing_mesh_file_id(prefab_path):
     if os.path.exists(prefab_path):
         with open(prefab_path, encoding="utf-8") as handle:
             match = re.search(r"m_Mesh:\s*\{fileID:\s*(-?\d+),", handle.read())
         if match:
             return int(match.group(1))
-    return fallback_id
+    return None
 
 
 def existing_root_file_id(prefab_path):
@@ -806,9 +738,6 @@ def update_kit_asset(prefab_refs):
 
 
 def main():
-    empty = xxh64(b"")
-    if empty != 0xEF46DB3751D8E999:
-        raise SystemExit("xxHash64 vazio deu %x" % empty)
     with open(KIT, encoding="utf-8") as handle:
         kit = json.load(handle)
     folders = [
@@ -859,7 +788,10 @@ def main():
         fguid = existing_guid(fmeta, "fbx." + file_name)
         write(fmeta, fbx_meta(file_name, fguid))
         prefab_path = os.path.join(ERMO, "Prefabs", "Atacarejo", asset["folder"], asset["prefab"] + ".prefab")
-        mesh_id = existing_mesh_file_id(prefab_path, mesh_file_id(file_name))
+        mesh_id = existing_mesh_file_id(prefab_path)
+        if mesh_id is None:
+            print("%s: prefab ausente, sera criado por Ermo/Rebuild Atacarejo Prefabs" % file_name)
+            continue
         pmeta = prefab_path + ".meta"
         pguid = existing_guid(pmeta, "prefab." + asset["prefab"])
         root_id = existing_root_file_id(prefab_path)

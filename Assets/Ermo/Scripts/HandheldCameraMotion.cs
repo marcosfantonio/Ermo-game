@@ -27,7 +27,7 @@ namespace Ermo
             Vector3 delta = walker.transform.position-previousPosition;
             previousPosition = walker.transform.position;
             float distance = new Vector2(delta.x,delta.z).magnitude;
-            if (distance > 2) distance = 0; // Teleports are not footsteps or camera impulses.
+            if (distance > 2 || walker.Driving) distance = 0; // Teleports and riding are not footsteps or camera impulses.
             Tick(Time.deltaTime,distance,walker.Grounded,walker.IsRunning,
                 walker.MenuOpen || walker.WakingUp || walker.TraversalActive || walker.InputLocked || !walker.enabled,walker.ReducedMotion,walker.LookDeltaDegrees);
             transform.localPosition = PositionOffset;

@@ -98,7 +98,7 @@ namespace Ermo
             float immersion = portal != null ? portal.Immersion : (inRoom ? 1f : 0f);
             if (effects != null) effects.Tick(immersion,walker.MenuOpen,Time.deltaTime);
             if (effects == null || portal == null || !inRoom) return;
-            bool walking = !walker.MenuOpen && !walker.WakingUp && !walker.TraversalActive && walker.Grounded;
+            bool walking = !walker.MenuOpen && !walker.WakingUp && !walker.TraversalActive && !walker.Driving && walker.Grounded;
             Vector3 delta = walker.transform.position-lastWalkPosition;
             delta.y = 0f;
             float moved = delta.magnitude;

@@ -26,6 +26,15 @@ namespace Ermo
 
         private static ControlScheme scheme = ControlScheme.KeyboardMouse;
         private static int trackedFrame = int.MinValue;
+        private static int interactConsumedFrame = int.MinValue;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            scheme = ControlScheme.KeyboardMouse;
+            trackedFrame = int.MinValue;
+            interactConsumedFrame = int.MinValue;
+        }
 
         public static ControlScheme Scheme
         {
@@ -114,8 +123,18 @@ namespace Ermo
         public static bool InteractPressed()
         {
             TrackScheme();
+            if (interactConsumedFrame == Time.frameCount) return false;
             return (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame) ||
                    (Gamepad.current != null && Gamepad.current.buttonWest.wasPressedThisFrame);
+        }
+
+        // The moto claims the interaction key on the frame it mounts or
+        // dismounts, so nearby house/water/market prompts don't also fire.
+        public static bool ConsumeInteract()
+        {
+            if (!InteractPressed()) return false;
+            interactConsumedFrame = Time.frameCount;
+            return true;
         }
 
         public static bool InteractHeld()

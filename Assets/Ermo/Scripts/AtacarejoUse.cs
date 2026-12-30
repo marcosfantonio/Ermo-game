@@ -62,7 +62,7 @@ namespace Ermo
 
         bool CanUse(bool requireCursor)
         {
-            if (walker == null || walker.View == null || walker.MenuOpen || walker.TraversalActive) return false;
+            if (walker == null || walker.View == null || walker.MenuOpen || walker.TraversalActive || walker.Driving) return false;
             var market = AtacarejoWorld.Instance;
             if (market == null || !market.Started || market.Looping || market.Departing || PhaseTransition.Busy) return false;
             return !requireCursor || Cursor.lockState == CursorLockMode.Locked;

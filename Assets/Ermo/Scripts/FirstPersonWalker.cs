@@ -30,6 +30,9 @@ namespace Ermo
         public bool TraversalActive { get; private set; }
         public bool TraversalLocksLook { get; private set; }
         public bool Seated { get; private set; }
+        public bool Driving { get; private set; }
+        public MotorbikeRide Motorbike { get; private set; }
+        public CollisionFlags LastMoveFlags { get; private set; }
         public float VerticalSpeed => fallSpeed;
         public float LookPitch => pitch;
         private float traversalRoll;
@@ -52,6 +55,8 @@ namespace Ermo
         private float worldViewRange;
         private Vector3 seatedReturnPosition;
         private float seatedReturnYaw, seatedReturnPitch;
+        private float driveLookYaw, drivingRoll;
+        private Vector3 drivingEyeLocal = new Vector3(0f, 1.42f, -.20f);
         public bool IsCrouching => crouchAmount > .5f;
         public bool HeadUnderwater { get; private set; }
         public void Initialize(WorldSettings worldSettings)
@@ -74,6 +79,10 @@ namespace Ermo
             cameraObject.AddComponent<LodSystem>().Initialize(View);
             var phaseHotkeys = gameObject.AddComponent<PhaseHotkeys>();
             phaseHotkeys.Initialize(this);
+            var motorbike = GetComponent<MotorbikeRide>();
+            if (motorbike == null) motorbike = gameObject.AddComponent<MotorbikeRide>();
+            motorbike.Initialize(this);
+            Motorbike = motorbike;
             yaw = 0; pitch = 30;
             InputLocked = false;
             lyingWake = false;
@@ -117,6 +126,96 @@ namespace Ermo
                 : CameraFarClip;
         }
 
+        private void TickDrivingView(float deltaTime)
+        {
+            if (GameInput.HasAnyDevice() && !MenuOpen && !InputLocked && Cursor.lockState == CursorLockMode.Locked)
+            {
+                Vector2 delta = GameInput.LookDelta(deltaTime);
+                LookDeltaDegrees = delta;
+                driveLookYaw = Mathf.Repeat(driveLookYaw + delta.x + 180f, 360f) - 180f;
+                pitch = Mathf.Clamp(pitch - delta.y, -82f, 82f);
+            }
+            if (ViewOrientation != null)
+            {
+                ViewOrientation.localPosition = drivingEyeLocal;
+                ViewOrientation.localRotation = Quaternion.Euler(pitch, driveLookYaw, drivingRoll);
+            }
+            bool inWater = TryGetWater(out float waterSurface, out _);
+            HeadUnderwater = inWater && View != null && View.transform.position.y < waterSurface - .02f;
+            if (View != null)
+                View.fieldOfView = Mathf.Lerp(View.fieldOfView, settings.fieldOfView, 1 - Mathf.Exp(-deltaTime * 2f));
+        }
+
+        // Steering the moto takes over the body heading; the camera keeps a
+        // free look offset relative to it.
+        public bool BeginDriving(float headingYaw, Vector3 eyeLocal)
+        {
+            if (!enabled || MenuOpen || WakingUp || TraversalActive || Noclip || controller == null) return false;
+            Driving = true;
+            ResetCrouch();
+            drivingEyeLocal = eyeLocal;
+            yaw = headingYaw; driveLookYaw = 0f; drivingRoll = 0f; pitch = -3f;
+            fallSpeed = 0f; smoothedSpeed = 0f; IsRunning = false;
+            transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            if (ViewOrientation != null)
+            {
+                ViewOrientation.localPosition = drivingEyeLocal;
+                ViewOrientation.localRotation = Quaternion.Euler(pitch, driveLookYaw, drivingRoll);
+            }
+            Physics.SyncTransforms();
+            return true;
+        }
+
+        public void SetDrivingPose(float headingYaw, float roll)
+        {
+            if (!Driving) return;
+            yaw = headingYaw;
+            drivingRoll = roll;
+            transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            if (ViewOrientation != null)
+            {
+                ViewOrientation.localPosition = drivingEyeLocal;
+                ViewOrientation.localRotation = Quaternion.Euler(pitch, driveLookYaw, drivingRoll);
+            }
+        }
+
+        public void EndDriving(Vector3 position, float yawDegrees)
+        {
+            if (!Driving) return;
+            Driving = false;
+            bool collision = controller != null && controller.enabled;
+            if (controller != null) controller.enabled = false;
+            ResetCrouch();
+            yaw = yawDegrees; driveLookYaw = 0f; drivingRoll = 0f; pitch = -3f;
+            transform.position = position;
+            transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            if (ViewOrientation != null)
+            {
+                ViewOrientation.localPosition = Vector3.up * StandEye;
+                ViewOrientation.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+            }
+            if (controller != null) controller.enabled = collision;
+            fallSpeed = -2f; smoothedSpeed = 0f; IsRunning = false;
+            Physics.SyncTransforms();
+        }
+
+        // Standing clearance at an arbitrary point, ignoring the walker itself.
+        // Used by the moto dismount search before moving the capsule there.
+        public bool CanFitAt(Vector3 feetPosition, float radius = .28f, float height = StandHeight)
+        {
+            radius = Mathf.Max(.05f, radius);
+            height = Mathf.Max(height, radius * 2f + .02f);
+            Vector3 bottom = feetPosition + Vector3.up * (radius + .02f);
+            Vector3 top = feetPosition + Vector3.up * (height - radius);
+            foreach (var hit in Physics.OverlapCapsule(bottom, top, radius * .95f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (hit == null) continue;
+                if (hit.transform == transform || hit.transform.IsChildOf(transform)) continue;
+                return false;
+            }
+            return true;
+        }
+
         public static void LockCursor(bool locked)
         {
             Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
@@ -156,6 +255,12 @@ namespace Ermo
                 yaw = transform.eulerAngles.y;
                 ViewOrientation.localPosition = Vector3.up * 1.65f;
                 ViewOrientation.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+            }
+
+            if (Driving)
+            {
+                TickDrivingView(Time.deltaTime);
+                return;
             }
 
             if (!GameInput.HasAnyDevice() || MenuOpen || InputLocked || Cursor.lockState != CursorLockMode.Locked) return;
@@ -204,6 +309,7 @@ namespace Ermo
         public void SetNoclip(bool active)
         {
             if (Noclip == active || controller == null) return;
+            if (active && Driving) return;
             Noclip = active;
             ResetCrouch();
             fallSpeed = 0f; smoothedSpeed = 0f; IsRunning = false;
@@ -280,7 +386,7 @@ namespace Ermo
 
         public bool TryJump()
         {
-            if (!enabled || MenuOpen || WakingUp || TraversalActive || controller == null || !controller.enabled || !controller.isGrounded || IsCrouching || fallSpeed > 0)
+            if (!enabled || MenuOpen || WakingUp || TraversalActive || Driving || controller == null || !controller.enabled || !controller.isGrounded || IsCrouching || fallSpeed > 0)
                 return false;
             fallSpeed = Mathf.Sqrt(2*Gravity*jumpHeight);
             return true;
@@ -290,6 +396,7 @@ namespace Ermo
         // gravity and collision handling still belong to this same controller.
         public void MoveCharacter(Vector3 planarVelocity, float deltaTime)
         {
+            LastMoveFlags = CollisionFlags.None;
             if (TraversalActive || deltaTime <= 0 || controller == null || !controller.enabled) return;
             if (controller.isGrounded && fallSpeed < 0) fallSpeed = -2;
             fallSpeed = Mathf.Max(fallSpeed-Gravity*deltaTime,-35);
@@ -313,12 +420,13 @@ namespace Ermo
                 fallSpeed = controller.isGrounded && buoyancy > 0 ? buoyancy : Mathf.MoveTowards(fallSpeed,buoyancy,deltaTime*45);
             }
             var flags = controller.Move((planarVelocity+Vector3.up*fallSpeed)*deltaTime);
+            LastMoveFlags = flags;
             if ((flags & CollisionFlags.Above) != 0 && fallSpeed > 0) fallSpeed = 0;
         }
 
         public bool BeginTraversal(bool lockLook)
         {
-            if (TraversalActive || MenuOpen || WakingUp || !enabled) return false;
+            if (TraversalActive || Driving || MenuOpen || WakingUp || !enabled) return false;
             ResetCrouch();
             TraversalActive = true; TraversalLocksLook = lockLook;
             fallSpeed = 0; smoothedSpeed = 0; IsRunning = false;
@@ -372,15 +480,19 @@ namespace Ermo
             if (controller != null) controller.enabled = false;
             ResetCrouch();
             yaw = yawDegrees; pitch = -3f;
+            if (Driving) { driveLookYaw = 0f; drivingRoll = 0f; }
             transform.position = position;
             transform.rotation = Quaternion.Euler(0, yaw, 0);
             if (ViewOrientation != null)
             {
-                ViewOrientation.localPosition = Vector3.up*1.65f;
-                ViewOrientation.localRotation = Quaternion.Euler(pitch,0,0);
+                ViewOrientation.localPosition = Driving ? drivingEyeLocal : Vector3.up*1.65f;
+                ViewOrientation.localRotation = Driving
+                    ? Quaternion.Euler(pitch, driveLookYaw, drivingRoll)
+                    : Quaternion.Euler(pitch,0,0);
             }
             if (controller != null) controller.enabled = collision;
             fallSpeed = 0; smoothedSpeed = 0; IsRunning = false;
+            if (Driving && Motorbike != null) Motorbike.SyncAfterWalkerTeleport(yawDegrees);
             Physics.SyncTransforms();
         }
 

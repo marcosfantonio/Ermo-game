@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 
 namespace Ermo
 {
@@ -13,6 +14,7 @@ namespace Ermo
         private const string MarlonCode = "marlon";
         private const string SinoCode = "sino";
         private const string NoclipCode = "noclip";
+        private const string MotocicletaCode = "motocicleta";
         // Only letters used by the typed shortcuts reach the buffer, so plain
         // WASD movement cannot fill it with unrelated characters.
         private static readonly Key[] CodeLetterKeys =
@@ -52,6 +54,7 @@ namespace Ermo
                 if (typed.EndsWith(SinoCode)) { typed = ""; SpawnFinalRoom(); return; }
                 if (typed.EndsWith(SkipCode)) { typed = ""; SkipFinalWalk(); return; }
                 if (typed.EndsWith(NoclipCode)) { typed = ""; ToggleNoclip(); return; }
+                if (typed.EndsWith(MotocicletaCode)) { typed = ""; SpawnMotorbike(); return; }
             }
         }
 
@@ -233,8 +236,55 @@ namespace Ermo
 
         private void ToggleNoclip()
         {
+            if (walker.Driving)
+            {
+                Debug.LogWarning("Atalho 'noclip': desmonte da moto antes de ativar o noclip.");
+                return;
+            }
             walker.ToggleNoclip();
             Debug.Log("Atalho 'noclip': " + (walker.Noclip ? "ativo (voo sem colisão)." : "desativado."));
+        }
+
+        private static bool AllowsMotorbike()
+        {
+            var scene = SceneManager.GetActiveScene();
+            if (!scene.IsValid()) return false;
+            string path = scene.path;
+            if (path == PhaseDestination.SitioScene || path == WaterWorld.ScenePath ||
+                path == AtacarejoWorld.ScenePath) return true;
+            return scene.name == "Sitios" || scene.name == "Balneario" || scene.name == "Atacarejo";
+        }
+
+        private void SpawnMotorbike()
+        {
+            if (walker == null) return;
+            if (walker.Driving)
+            {
+                Debug.LogWarning("Atalho 'motocicleta': você já está pilotando a moto.");
+                return;
+            }
+            if (!AllowsMotorbike())
+            {
+                Debug.LogWarning("Atalho 'motocicleta': a moto só aparece em Sítios, Balneário e Atacarejo.");
+                return;
+            }
+            if (PhaseTransition.Busy)
+            {
+                Debug.LogWarning("Atalho 'motocicleta': aguarde a transição de fase terminar.");
+                return;
+            }
+            if (walker.Noclip)
+            {
+                Debug.LogWarning("Atalho 'motocicleta': desative o noclip antes de chamar a moto.");
+                return;
+            }
+            if (walker.Motorbike == null || !walker.Motorbike.SpawnNearPlayer())
+            {
+                Debug.LogWarning("Atalho 'motocicleta': não encontrei um lugar livre perto do jogador.");
+                return;
+            }
+            Debug.Log("Atalho 'motocicleta': moto posicionada perto de você. Pressione " +
+                GameInput.InteractPrompt + " para montar.");
         }
 
     }

@@ -13,7 +13,9 @@ namespace Ermo
         private void Update()
         {
             target = null;
-            if (view == null || Cursor.lockState != CursorLockMode.Locked || GetComponent<FirstPersonWalker>().TraversalActive) return;
+            if (view == null || Cursor.lockState != CursorLockMode.Locked) return;
+            var walker = GetComponent<FirstPersonWalker>();
+            if (walker == null || walker.TraversalActive || walker.Driving) return;
             Ray ray = view.ViewportPointToRay(new Vector3(.5f, .5f));
             Vector3 soundPosition = transform.position;
             if (Physics.Raycast(ray, out var hit, 3.5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))

@@ -132,14 +132,14 @@ namespace Ermo
                 return;
             }
             Vector3 feet = walker.transform.position;
-            float distance = new Vector2(feet.x - previousFeet.x, feet.z - previousFeet.z).magnitude;
+            float distance = walker.Driving ? 0f : new Vector2(feet.x - previousFeet.x, feet.z - previousFeet.z).magnitude;
             previousFeet = feet;
             if (distance > 4f)
             {
                 if (concreteSteps != null) concreteSteps.Stop();
                 return; // teleport, not a stride
             }
-            bool paused = walker.MenuOpen || walker.TraversalActive || walker.WakingUp;
+            bool paused = walker.MenuOpen || walker.TraversalActive || walker.WakingUp || walker.Driving;
             bool moving = walker.enabled && walker.Grounded && !paused && StepCadence.IsMoving(distance,Time.deltaTime);
             if (concreteSteps != null)
                 concreteSteps.Tick(moving, walker.IsRunning,

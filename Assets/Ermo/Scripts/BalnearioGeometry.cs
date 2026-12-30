@@ -643,7 +643,9 @@ namespace Ermo
                 var model = Object.Instantiate(arbustoModel,parent,false);
                 model.name = "Authored caatinga shrub";
                 model.transform.localPosition = Vector3.zero;
-                model.transform.localRotation = Quaternion.identity;
+                // The imported FBX root carries the -90° X upright correction
+                // for Blender's Z-up mesh; keeping it stands the shrub upright.
+                model.transform.localRotation = arbustoModel.transform.localRotation;
                 model.transform.localScale = Vector3.one*scale;
                 foreach (var renderer in model.GetComponentsInChildren<MeshRenderer>(true))
                 {
@@ -654,9 +656,10 @@ namespace Ermo
                     if (filter == null || filter.sharedMesh == null || filter.GetComponent<Collider>() != null) continue;
                     var bounds = filter.sharedMesh.bounds;
                     var capsule = filter.gameObject.AddComponent<CapsuleCollider>();
+                    capsule.direction = 2;
                     capsule.center = bounds.center;
-                    capsule.height = bounds.size.y;
-                    capsule.radius = Mathf.Min(bounds.extents.x,bounds.extents.z);
+                    capsule.height = bounds.size.z;
+                    capsule.radius = Mathf.Min(bounds.extents.x,bounds.extents.y);
                 }
                 return;
             }

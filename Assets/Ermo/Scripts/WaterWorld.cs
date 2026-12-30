@@ -349,12 +349,15 @@ namespace Ermo
         private void Rebase(Vector2Int delta)
         {
             Vector3 shift = Offset(delta);
+            Vector3 worldShift = -transform.TransformVector(shift);
             var controller = player.GetComponent<CharacterController>();
             bool collision = controller != null && controller.enabled;
             if (collision) controller.enabled = false;
-            player.position -= transform.TransformVector(shift);
+            player.position += worldShift;
             foreach (var sector in sectors.Values) sector.root.transform.localPosition -= shift;
             originSector += delta;
+            var bikeWalker = walker != null ? walker : (player != null ? player.GetComponent<FirstPersonWalker>() : null);
+            if (bikeWalker != null && bikeWalker.Motorbike != null) bikeWalker.Motorbike.ShiftWorld(worldShift);
             if (collision) controller.enabled = true;
             Physics.SyncTransforms(); SetShaderOrigin();
         }

@@ -109,6 +109,15 @@ namespace Ermo
             foreach (var access in CisternAccess.Live) access.Tick(Time.deltaTime,walker);
             TickCisternAmbience();
             TickCisternLens();
+            if (walker.Driving)
+            {
+                poolCandidate = null; candidate = null; cisternCandidate = null;
+                seatCandidate = null; radioCandidate = null;
+                previousWaterPosition = walker.transform.position;
+                waterCadence.Reset();
+                Effects.StopWaterWalking();
+                return;
+            }
             if (State == PassageState.Climbing) { Effects.StopWaterWalking(); TickLadder(); return; }
             if (State == PassageState.Diving || State == PassageState.Emerging || State == PassageState.Soaking)
             { Effects.StopWaterWalking(); TickCrossing(); return; }
@@ -249,7 +258,7 @@ namespace Ermo
 
         private void TickWaterSteps()
         {
-            if (walker.TraversalActive)
+            if (walker.TraversalActive || walker.Driving)
             {
                 previousWaterPosition = walker.transform.position;
                 waterCadence.Reset(); Effects.StopWaterWalking(); return;
