@@ -50,11 +50,14 @@ namespace Ermo
             public bool crouch;
             public bool seated;
             public bool driving;
+            public bool passenger;
             public bool traversal;
             public bool moving;
             public bool running;
             public bool waking;
             public bool noclip;
+            public bool bikeActive;
+            public float bikeLean;
             public bool arrivingFromPrologue;
             public bool schoolLying;
             public bool freezerArrival;
@@ -69,9 +72,21 @@ namespace Ermo
             public Vector3 pos;
             public float yaw, pitch, roll;
             public float headPitch, headYaw, headRoll;
-            public bool crouch, seated, driving, traversal, moving, running, waking, noclip;
+            public bool crouch, seated, driving, passenger, traversal, moving, running, waking, noclip;
             public float receivedAt;
             public bool valid;
+        }
+
+        public struct BikeSnapshot
+        {
+            public bool active;
+            public string scene;
+            public int space;
+            public Vector3 pos;
+            public float yaw;
+            public float lean;
+            public bool riding;
+            public float receivedAt;
         }
 
         private enum Role { None, Host, Client }
@@ -89,6 +104,7 @@ namespace Ermo
         private static float prologueStageTime;
         private static float prologueReceivedAt = -10f;
         private static PlayerSnapshot remoteSnapshot;
+        private static BikeSnapshot remoteBike;
         private static string peerName = "";
 
         private static readonly object sendLock = new object();
@@ -123,6 +139,7 @@ namespace Ermo
         public static bool RemoteReady => remoteReadyGen == generation && generation > 0;
         public static bool BothReady => LocalReady && RemoteReady;
         public static PlayerSnapshot RemoteSnapshot => remoteSnapshot;
+        public static BikeSnapshot RemoteBike => remoteBike;
         public static Vector3 RemoteLogicalPosition => remoteSnapshot.pos;
         public static float RemoteYaw => remoteSnapshot.yaw;
         public static Dictionary<string, string> States => states;
@@ -143,6 +160,7 @@ namespace Ermo
             prologueStageTime = 0f;
             prologueReceivedAt = -10f;
             remoteSnapshot = default;
+            remoteBike = default;
             peerName = "";
             states.Clear();
             StateChanged = null;
@@ -215,6 +233,7 @@ namespace Ermo
             startRequested = 0;
             prologueStage = -1;
             remoteSnapshot = default;
+            remoteBike = default;
             peerName = "";
             states.Clear();
             disconnectDetected = false;
@@ -292,6 +311,7 @@ namespace Ermo
             message.freezerArrival = freezerArrival;
             TrySend(message);
             remoteSnapshot.valid = false;
+            remoteBike = default;
             ApplyTransitionContext(arrivingFromPrologue, schoolLying, freezerArrival);
             PhaseTransition.GoDirect(destination, fadeColor);
         }
@@ -305,6 +325,7 @@ namespace Ermo
             ResetReadyForTransition(message.seq);
             if (message.seq != generation) generation = message.seq;
             remoteSnapshot.valid = false;
+            remoteBike = default;
             ApplyTransitionContext(message.arrivingFromPrologue, message.schoolLying, message.freezerArrival);
             // The local preload (if any) is superseded by this authoritative
             // scene change.
@@ -380,7 +401,7 @@ namespace Ermo
 
         public static void SendSnapshot(string scene, int space, Vector3 logicalPosition, float yaw, float pitch,
             float roll, float headPitch, float headYaw, float headRoll,
-            bool crouch, bool seated, bool driving, bool traversal,
+            bool crouch, bool seated, bool driving, bool passenger, bool traversal,
             bool moving, bool running, bool waking, bool noclip)
         {
             if (!IsBlockedByActiveNetwork || !Connected) return;
@@ -399,11 +420,30 @@ namespace Ermo
                 crouch = crouch,
                 seated = seated,
                 driving = driving,
+                passenger = passenger,
                 traversal = traversal,
                 moving = moving,
                 running = running,
                 waking = waking,
                 noclip = noclip,
+                time = Time.unscaledTime
+            });
+        }
+
+        public static void SendBikeState(bool active, string scene, int space, Vector3 logicalPosition,
+            float yaw, float lean, bool riding)
+        {
+            if (!IsBlockedByActiveNetwork || !Connected) return;
+            TrySend(new NetMessage
+            {
+                type = "bike",
+                bikeActive = active,
+                scene = scene,
+                space = space,
+                pos = logicalPosition,
+                yaw = yaw,
+                bikeLean = lean,
+                driving = riding,
                 time = Time.unscaledTime
             });
         }
@@ -804,6 +844,7 @@ namespace Ermo
                         crouch = message.crouch,
                         seated = message.seated,
                         driving = message.driving,
+                        passenger = message.passenger,
                         traversal = message.traversal,
                         moving = message.moving,
                         running = message.running,
@@ -811,6 +852,19 @@ namespace Ermo
                         noclip = message.noclip,
                         receivedAt = Time.unscaledTime,
                         valid = true
+                    };
+                    break;
+                case "bike":
+                    remoteBike = new BikeSnapshot
+                    {
+                        active = message.bikeActive,
+                        scene = message.scene,
+                        space = message.space,
+                        pos = message.pos,
+                        yaw = message.yaw,
+                        lean = message.bikeLean,
+                        riding = message.driving,
+                        receivedAt = Time.unscaledTime
                     };
                     break;
                 case "prologue":

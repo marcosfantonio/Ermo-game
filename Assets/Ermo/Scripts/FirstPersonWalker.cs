@@ -31,6 +31,8 @@ namespace Ermo
         public bool TraversalLocksLook { get; private set; }
         public bool Seated { get; private set; }
         public bool Driving { get; private set; }
+        public bool Passenger { get; private set; }
+        public float DriveLookYaw => driveLookYaw;
         public MotorbikeRide Motorbike { get; private set; }
         public float AudioVolume => settings != null ? Mathf.Clamp01(settings.audioVolume) : 1f;
         public CollisionFlags LastMoveFlags { get; private set; }
@@ -180,9 +182,63 @@ namespace Ermo
             }
         }
 
+        public bool BeginPassenger(float headingYaw, Vector3 eyeLocal)
+        {
+            if (!enabled || MenuOpen || WakingUp || TraversalActive || Driving || Noclip || controller == null) return false;
+            Passenger = true;
+            Driving = true;
+            controller.enabled = false;
+            ResetCrouch();
+            drivingEyeLocal = eyeLocal;
+            yaw = headingYaw; driveLookYaw = 0f; drivingRoll = 0f; pitch = -3f;
+            fallSpeed = 0f; smoothedSpeed = 0f; IsRunning = false;
+            transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            if (ViewOrientation != null)
+            {
+                ViewOrientation.localPosition = drivingEyeLocal;
+                ViewOrientation.localRotation = Quaternion.Euler(pitch, driveLookYaw, drivingRoll);
+            }
+            Physics.SyncTransforms();
+            return true;
+        }
+
+        public void SetPassengerPose(Vector3 worldPosition, float headingYaw, float roll)
+        {
+            if (!Passenger) return;
+            yaw = headingYaw;
+            drivingRoll = roll;
+            transform.position = worldPosition;
+            transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            if (ViewOrientation != null)
+            {
+                ViewOrientation.localPosition = drivingEyeLocal;
+                ViewOrientation.localRotation = Quaternion.Euler(pitch, driveLookYaw, drivingRoll);
+            }
+        }
+
+        public void EndPassenger(Vector3 position, float yawDegrees)
+        {
+            if (!Passenger) return;
+            Passenger = false;
+            Driving = false;
+            ResetCrouch();
+            yaw = yawDegrees; driveLookYaw = 0f; drivingRoll = 0f; pitch = -3f;
+            transform.position = position;
+            transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            if (ViewOrientation != null)
+            {
+                ViewOrientation.localPosition = Vector3.up * StandEye;
+                ViewOrientation.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+            }
+            if (controller != null) controller.enabled = true;
+            fallSpeed = -2f; smoothedSpeed = 0f; IsRunning = false;
+            Physics.SyncTransforms();
+        }
+
         public void EndDriving(Vector3 position, float yawDegrees)
         {
             if (!Driving) return;
+            Passenger = false;
             Driving = false;
             bool collision = controller != null && controller.enabled;
             if (controller != null) controller.enabled = false;

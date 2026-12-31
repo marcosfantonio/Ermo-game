@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -5,12 +6,28 @@ namespace Ermo
 {
     // Persistent main-thread bridge for the LAN session: pumps the socket
     // inbox, reports scene readiness, sends the local player snapshot and
-    // presents the other player with the NPC human model.
+    // presents the other player with the NPC human model, plus their summoned
+    // CG motorbike and pillion riding.
     public sealed class MultiplayerSync : MonoBehaviour
     {
         private const float SnapshotInterval = .05f;
+        private const float PillionMountRadius = 2.8f;
+        private static readonly Vector3 PillionSeatLocal = new Vector3(0f, 0f, -.58f);
+        private static readonly Vector3 PillionEyeLocal = new Vector3(0f, 1.48f, 0f);
 
         private RemotePlayerAvatar avatar;
+        private Transform remoteBikeVisual;
+        private readonly List<Material> remoteBikeMaterials = new List<Material>();
+        private Vector3 remoteBikePos;
+        private float remoteBikeYaw, remoteBikeLean;
+        private bool hasRemoteBikePose;
+        private bool remoteBikeVisible;
+        private bool isPassenger;
+        private bool lastSentBikeActive;
+        private bool lastSentBikeRiding;
+        private float nextBikeSendAt;
+        private GUIStyle pillionPromptStyle;
+        private FirstPersonWalker cachedWalker;
         private float nextSnapshotAt;
         private Vector3 lastSentPosition;
         private bool hasLastSentPosition;
@@ -32,6 +49,7 @@ namespace Ermo
         {
             MultiplayerSession.ActionRequested -= OnActionRequested;
             MultiplayerSession.ActionReceived -= OnActionReceived;
+            CleanupRemoteBike();
         }
 
         // The host receives a client request, applies it to its own world and
@@ -140,6 +158,11 @@ namespace Ermo
             {
                 cachedScenePath = scenePath;
                 hasLastSentPosition = false;
+                hasRemoteBikePose = false;
+                lastSentBikeActive = false;
+                lastSentBikeRiding = false;
+                isPassenger = false;
+                cachedWalker = null;
                 prologueSequence = null;
                 prologueWorld = null;
             }
@@ -148,6 +171,8 @@ namespace Ermo
             {
                 wasInWorld = false;
                 HideAvatar();
+                HideRemoteBike();
+                if (isPassenger) ExitPillion(Object.FindAnyObjectByType<FirstPersonWalker>());
                 return;
             }
 
@@ -157,6 +182,8 @@ namespace Ermo
                 {
                     wasInWorld = false;
                     HideAvatar();
+                    HideRemoteBike();
+                    isPassenger = false;
                     MultiplayerSession.Disconnect();
                     return;
                 }
@@ -169,12 +196,17 @@ namespace Ermo
             if (!MultiplayerSession.InGame)
             {
                 HideAvatar();
+                HideRemoteBike();
+                if (isPassenger) ExitPillion(Object.FindAnyObjectByType<FirstPersonWalker>());
                 return;
             }
 
             var walker = Object.FindAnyObjectByType<FirstPersonWalker>();
+            cachedWalker = walker;
             if (walker != null && scenePath != PhaseDestination.MainMenuScene)
                 MultiplayerSession.NotifySceneReady(scenePath);
+
+            UpdateRemoteBike(scenePath, walker);
 
             if (scenePath == PhaseDestination.PrologoScene)
                 UpdatePrologueAvatar(scenePath);
@@ -182,7 +214,18 @@ namespace Ermo
                 UpdateGameplayAvatar(scenePath);
 
             if (walker != null && MultiplayerSession.Connected)
+            {
                 SendSnapshot(walker, scenePath);
+                SendLocalBike(walker, scenePath);
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if (!isPassenger || cachedWalker == null || !remoteBikeVisible) return;
+            Quaternion bikeRot = Quaternion.Euler(0f, remoteBikeYaw, 0f) * Quaternion.Euler(0f, 0f, remoteBikeLean);
+            Vector3 seatPos = remoteBikePos + bikeRot * PillionSeatLocal;
+            cachedWalker.SetPassengerPose(seatPos, remoteBikeYaw, remoteBikeLean);
         }
 
         private void UpdatePrologueAvatar(string scenePath)
@@ -281,10 +324,206 @@ namespace Ermo
                 return;
             }
             Vector3 world = MultiplayerSession.LogicalToWorld(snapshot.pos, snapshot.space);
+            bool onBike = snapshot.driving || snapshot.passenger;
+            if (snapshot.driving && !snapshot.passenger)
+            {
+                // Sit the remote rider on the CG saddle slightly behind the
+                // bike pivot so their legs/arms align with the bike.
+                Quaternion bikeRot = Quaternion.Euler(0f, snapshot.yaw, 0f) * Quaternion.Euler(0f, 0f, snapshot.roll);
+                world += bikeRot * new Vector3(0f, 0f, -.18f);
+            }
             var avatar = EnsureAvatar();
             avatar.SetVisible(true);
             avatar.SetGameplayPose(world, snapshot.yaw, snapshot.pitch, snapshot.roll,
-                snapshot.headYaw, snapshot.crouch, snapshot.seated, snapshot.moving, snapshot.running, snapshot.waking);
+                snapshot.headYaw, snapshot.crouch, snapshot.seated, snapshot.moving, snapshot.running, snapshot.waking,
+                onBike);
+        }
+
+        // ---------------- remote CG motorbike & pillion ----------------
+
+        private void SendLocalBike(FirstPersonWalker walker, string scenePath)
+        {
+            var bike = walker.Motorbike;
+            bool active = bike != null && bike.HasBike;
+            bool riding = active && bike.Riding;
+            float now = Time.unscaledTime;
+            bool stateChanged = active != lastSentBikeActive || riding != lastSentBikeRiding;
+            if (!stateChanged && (!active || now < nextBikeSendAt)) return;
+            nextBikeSendAt = now + (riding ? SnapshotInterval : .25f);
+            lastSentBikeActive = active;
+            lastSentBikeRiding = riding;
+            int space = (int)MultiplayerSession.CurrentSpace();
+            Vector3 logical = active ? MultiplayerSession.WorldToLogical(bike.WorldPosition) : Vector3.zero;
+            float yaw = active ? bike.WorldYaw : 0f;
+            float lean = active ? bike.LeanAngle : 0f;
+            MultiplayerSession.SendBikeState(active, scenePath, space, logical, yaw, lean, riding);
+        }
+
+        private void UpdateRemoteBike(string scenePath, FirstPersonWalker walker)
+        {
+            var bike = MultiplayerSession.RemoteBike;
+            bool valid = bike.active && !string.IsNullOrEmpty(bike.scene) &&
+                bike.scene == scenePath && bike.space == (int)MultiplayerSession.CurrentSpace();
+            if (!valid)
+            {
+                HideRemoteBike();
+                if (isPassenger) ExitPillion(walker);
+                return;
+            }
+
+            Vector3 targetPos = MultiplayerSession.LogicalToWorld(bike.pos, bike.space);
+            float dt = Mathf.Max(Time.deltaTime, .0001f);
+            if (!hasRemoteBikePose || (targetPos - remoteBikePos).sqrMagnitude > 25f)
+            {
+                remoteBikePos = targetPos;
+                remoteBikeYaw = bike.yaw;
+                remoteBikeLean = bike.lean;
+                hasRemoteBikePose = true;
+            }
+            else
+            {
+                float k = 1f - Mathf.Exp(-24f * dt);
+                remoteBikePos = Vector3.Lerp(remoteBikePos, targetPos, k);
+                remoteBikeYaw = Mathf.LerpAngle(remoteBikeYaw, bike.yaw, k);
+                remoteBikeLean = Mathf.Lerp(remoteBikeLean, bike.lean, k);
+            }
+
+            EnsureRemoteBikeVisual();
+            if (remoteBikeVisual != null)
+            {
+                if (!remoteBikeVisual.gameObject.activeSelf)
+                    remoteBikeVisual.gameObject.SetActive(true);
+                remoteBikeVisual.SetPositionAndRotation(remoteBikePos,
+                    Quaternion.Euler(0f, remoteBikeYaw, 0f) * Quaternion.Euler(0f, 0f, remoteBikeLean));
+                remoteBikeVisible = true;
+            }
+
+            if (walker == null) return;
+
+            if (isPassenger)
+            {
+                if (!bike.riding || PhaseTransition.Busy || !walker.Passenger)
+                {
+                    ExitPillion(walker);
+                    return;
+                }
+                if (CanReadWorldInput(walker) && GameInput.InteractPressed())
+                {
+                    GameInput.ConsumeInteract();
+                    ExitPillion(walker);
+                    return;
+                }
+                Quaternion bikeRot = Quaternion.Euler(0f, remoteBikeYaw, 0f) * Quaternion.Euler(0f, 0f, remoteBikeLean);
+                walker.SetPassengerPose(remoteBikePos + bikeRot * PillionSeatLocal, remoteBikeYaw, remoteBikeLean);
+                return;
+            }
+
+            if (bike.riding && CanReadWorldInput(walker) && CanBoardPillion(walker) && GameInput.InteractPressed())
+            {
+                GameInput.ConsumeInteract();
+                EnterPillion(walker);
+            }
+        }
+
+        private bool CanBoardPillion(FirstPersonWalker walker)
+        {
+            if (!remoteBikeVisible || walker == null || isPassenger) return false;
+            if (walker.Driving || walker.Passenger || walker.TraversalActive || walker.Noclip || walker.WakingUp) return false;
+            if (PhaseTransition.Busy || walker.MenuOpen || walker.InputLocked) return false;
+            Vector3 p = walker.transform.position;
+            if (Mathf.Abs(p.y - remoteBikePos.y) > 2.2f) return false;
+            float dx = p.x - remoteBikePos.x, dz = p.z - remoteBikePos.z;
+            return dx * dx + dz * dz <= PillionMountRadius * PillionMountRadius;
+        }
+
+        private void EnterPillion(FirstPersonWalker walker)
+        {
+            if (walker == null || !walker.BeginPassenger(remoteBikeYaw, PillionEyeLocal)) return;
+            isPassenger = true;
+            Quaternion bikeRot = Quaternion.Euler(0f, remoteBikeYaw, 0f) * Quaternion.Euler(0f, 0f, remoteBikeLean);
+            walker.SetPassengerPose(remoteBikePos + bikeRot * PillionSeatLocal, remoteBikeYaw, remoteBikeLean);
+        }
+
+        private void ExitPillion(FirstPersonWalker walker)
+        {
+            isPassenger = false;
+            if (walker == null || !walker.Passenger) return;
+            Quaternion facing = Quaternion.Euler(0f, remoteBikeYaw, 0f);
+            Vector3 spot = remoteBikePos + facing * new Vector3(1.3f, 0f, -.4f);
+            if (Physics.Raycast(spot + Vector3.up * 1.5f, Vector3.down, out RaycastHit hit, 5f,
+                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) &&
+                hit.collider != null && !hit.collider.transform.IsChildOf(walker.transform))
+            {
+                spot.y = hit.point.y + .05f;
+            }
+            walker.EndPassenger(spot, remoteBikeYaw);
+        }
+
+        private static bool CanReadWorldInput(FirstPersonWalker walker)
+        {
+            return walker != null && !walker.MenuOpen && !walker.InputLocked &&
+                Cursor.lockState == CursorLockMode.Locked && GameInput.HasAnyDevice();
+        }
+
+        private void EnsureRemoteBikeVisual()
+        {
+            if (remoteBikeVisual != null) return;
+            var created = MotorbikeRide.CreateVisualInstance(remoteBikeMaterials);
+            if (created == null) return;
+            created.transform.SetParent(transform, false);
+            created.SetActive(false);
+            remoteBikeVisual = created.transform;
+        }
+
+        private void HideRemoteBike()
+        {
+            remoteBikeVisible = false;
+            hasRemoteBikePose = false;
+            if (remoteBikeVisual != null && remoteBikeVisual.gameObject.activeSelf)
+                remoteBikeVisual.gameObject.SetActive(false);
+        }
+
+        private void CleanupRemoteBike()
+        {
+            if (remoteBikeVisual != null) Destroy(remoteBikeVisual.gameObject);
+            remoteBikeVisual = null;
+            remoteBikeVisible = false;
+            foreach (var mat in remoteBikeMaterials)
+                if (mat != null) Destroy(mat);
+            remoteBikeMaterials.Clear();
+        }
+
+        private void OnGUI()
+        {
+            if (!MultiplayerSession.InGame || cachedWalker == null || !remoteBikeVisible) return;
+            if (cachedWalker.MenuOpen || cachedWalker.InputLocked) return;
+            var bike = MultiplayerSession.RemoteBike;
+            string text;
+            float y;
+            if (isPassenger)
+            {
+                text = "Na garupa · Pressione " + GameInput.InteractPrompt + " para descer";
+                y = Screen.height * .74f;
+            }
+            else if (bike.riding && CanBoardPillion(cachedWalker))
+            {
+                text = "Pressione " + GameInput.InteractPrompt + " para subir na garupa";
+                y = Screen.height * .57f;
+            }
+            else return;
+
+            if (pillionPromptStyle == null)
+            {
+                pillionPromptStyle = new GUIStyle(GUI.skin.box)
+                {
+                    alignment = TextAnchor.MiddleCenter,
+                    fontSize = Mathf.RoundToInt(Mathf.Clamp(Screen.height / 42f, 16, 26)),
+                    fontStyle = FontStyle.Bold,
+                    normal = { textColor = new Color(.96f, .98f, .9f) }
+                };
+            }
+            float width = Mathf.Clamp(Screen.width * .55f, 360f, 660f);
+            GUI.Box(new Rect((Screen.width - width) * .5f, y, width, 42f), text, pillionPromptStyle);
         }
 
         private RemotePlayerAvatar EnsureAvatar()
@@ -328,18 +567,24 @@ namespace Ermo
             float pitch = walker.LookPitch;
             float headPitch = pitch;
             float headYaw = 0f;
+            float roll = walker.ViewOrientation != null
+                ? Mathf.DeltaAngle(0f, walker.ViewOrientation.localEulerAngles.z) : 0f;
             if (scenePath == PhaseDestination.PrologoScene && prologueSequence != null && prologueSequence.InSeatStage)
             {
                 headPitch = prologueSequence.SeatLookPitch;
                 headYaw = prologueSequence.SeatLookYaw;
             }
-            float roll = walker.ViewOrientation != null
-                ? Mathf.DeltaAngle(0f, walker.ViewOrientation.localEulerAngles.z) : 0f;
+            else if (walker.Driving || walker.Passenger)
+            {
+                headYaw = walker.DriveLookYaw;
+                if (walker.Passenger) roll = remoteBikeLean;
+                else if (walker.Motorbike != null) roll = walker.Motorbike.LeanAngle;
+            }
             int space = (int)MultiplayerSession.CurrentSpace();
             Vector3 logical = MultiplayerSession.WorldToLogical(position);
             MultiplayerSession.SendSnapshot(scenePath, space, logical, yaw, pitch, roll,
                 headPitch, headYaw, 0f,
-                walker.IsCrouching, walker.Seated, walker.Driving, walker.TraversalActive,
+                walker.IsCrouching, walker.Seated, walker.Driving && !walker.Passenger, walker.Passenger, walker.TraversalActive,
                 moving, walker.IsRunning && moving, walker.WakingUp, walker.Noclip);
         }
     }

@@ -31,6 +31,7 @@ namespace Ermo
         private readonly List<RestBone> sitRest = new List<RestBone>();
         private Transform walkRoot, sitRoot;
         private Transform walkHips, sitHips, sitNeck, sitHead;
+        private Transform sitLUpperArm, sitRUpperArm, sitLLowerArm, sitRLowerArm;
         private Transform walkNeck, walkHead, walkChest, walkSpine;
         private Transform lUpperLeg, rUpperLeg, lLowerLeg, rLowerLeg, lFoot, rFoot;
         private Transform lUpperArm, rUpperArm, lLowerArm, rLowerArm;
@@ -74,6 +75,10 @@ namespace Ermo
                 sitHips = Find(sitRoot, "Hips");
                 sitNeck = Find(sitRoot, "Neck");
                 sitHead = Find(sitRoot, "Head");
+                sitLUpperArm = Find(sitRoot, "LeftUpperArm");
+                sitRUpperArm = Find(sitRoot, "RightUpperArm");
+                sitLLowerArm = Find(sitRoot, "LeftLowerArm");
+                sitRLowerArm = Find(sitRoot, "RightLowerArm");
                 if (sitHips != null) sitHipsRestPos = sitHips.localPosition;
             }
             if (sitRoot != null) sitRoot.gameObject.SetActive(false);
@@ -162,12 +167,14 @@ namespace Ermo
         }
 
         // Gameplay: interpolated avatar with body yaw + head pitch following
-        // the remote player's camera and procedural walk/crouch animation.
+        // the remote player's camera and procedural walk/crouch/bike animation.
         public void SetGameplayPose(Vector3 worldFeet, float yaw, float pitch, float roll,
-            float headYaw, bool crouch, bool seated, bool moving, bool running, bool waking)
+            float headYaw, bool crouch, bool seated, bool moving, bool running, bool waking,
+            bool onBike = false)
         {
             if (!initialized || (walkRoot == null && sitRoot == null)) Initialize();
-            EnsureModel(seated);
+            bool useSeated = seated || onBike;
+            EnsureModel(useSeated);
             float dt = Mathf.Max(Time.deltaTime, .0001f);
             if (!hasPose || (worldFeet - lastTargetPosition).sqrMagnitude > 16f)
             {
@@ -185,21 +192,26 @@ namespace Ermo
                 if (travelled < 4f)
                     smoothedSpeed = Mathf.Lerp(smoothedSpeed, instant, 1f - Mathf.Exp(-10f * dt));
                 else smoothedSpeed = 0f;
-                currentPosition = Vector3.Lerp(currentPosition, worldFeet, 1f - Mathf.Exp(-18f * dt));
-                currentYaw = Mathf.LerpAngle(currentYaw, yaw, 1f - Mathf.Exp(-18f * dt));
+                float smoothRate = onBike ? 28f : 18f;
+                currentPosition = Vector3.Lerp(currentPosition, worldFeet, 1f - Mathf.Exp(-smoothRate * dt));
+                currentYaw = Mathf.LerpAngle(currentYaw, yaw, 1f - Mathf.Exp(-smoothRate * dt));
             }
             lastTargetPosition = worldFeet;
             bool isMoving = moving || smoothedSpeed > .25f;
             Quaternion rot = Quaternion.Euler(0f, currentYaw, 0f);
-            if (waking && !seated) rot *= Quaternion.Euler(0f, 0f, 82f);
+            if (onBike) rot *= Quaternion.Euler(0f, 0f, roll);
+            else if (waking && !useSeated) rot *= Quaternion.Euler(0f, 0f, 82f);
             transform.rotation = rot;
-            transform.position = currentPosition + (waking && !seated ? Vector3.up * .12f : Vector3.zero);
+            Vector3 offset = Vector3.zero;
+            if (onBike) offset = rot * new Vector3(0f, .24f, 0f);
+            else if (waking && !useSeated) offset = Vector3.up * .12f;
+            transform.position = currentPosition + offset;
             currentPitch = pitch;
             currentRoll = roll;
 
-            if (seated)
+            if (useSeated)
             {
-                AnimateSeated(dt, -3f, headYaw);
+                AnimateSeated(dt, onBike ? pitch : -3f, headYaw, onBike);
                 return;
             }
             AnimateStanding(dt, crouch, isMoving, running, pitch, headYaw, roll);
@@ -232,7 +244,7 @@ namespace Ermo
             bone.rotation = worldDelta * bone.rotation;
         }
 
-        private void AnimateSeated(float dt, float headPitch, float headYaw)
+        private void AnimateSeated(float dt, float headPitch, float headYaw, bool onBike = false)
         {
             ResetRest(sitRest);
             if (sitRoot == null) return;
@@ -241,6 +253,17 @@ namespace Ermo
             {
                 float breathe = Mathf.Sin(time * 1.7f) * .006f;
                 sitHips.position += sitRoot.up * breathe;
+            }
+            if (onBike)
+            {
+                // Both rider and pillion sit with arms extended forward and
+                // downward at 45 degrees (gripping the handlebars / holding on).
+                RotateModelSpace(sitRoot, sitLUpperArm, Vector3.right, -45f);
+                RotateModelSpace(sitRoot, sitRUpperArm, Vector3.right, -45f);
+                RotateModelSpace(sitRoot, sitLUpperArm, Vector3.forward, -6f);
+                RotateModelSpace(sitRoot, sitRUpperArm, Vector3.forward, 6f);
+                RotateModelSpace(sitRoot, sitLLowerArm, Vector3.right, -12f);
+                RotateModelSpace(sitRoot, sitRLowerArm, Vector3.right, -12f);
             }
             if (sitHead != null)
             {

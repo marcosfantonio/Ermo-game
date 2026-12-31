@@ -57,6 +57,9 @@ namespace Ermo
         public bool Parked => hasBike && isParked;
         public bool Riding => hasBike && isDriving;
         public bool HasBike => hasBike;
+        public Vector3 WorldPosition => isDriving && walker != null ? walker.transform.position : parkedPosition;
+        public float WorldYaw => isDriving ? headingYaw : parkedYaw;
+        public float LeanAngle => isDriving ? lean : 0f;
 
         private FirstPersonWalker walker;
         private Transform visualRoot;
@@ -614,6 +617,78 @@ namespace Ermo
         }
 
         // ---------------- visual and materials ----------------
+
+        // Creates a standalone visual copy of the CG bike (used by
+        // MultiplayerSync to render the other player's summoned bike).
+        public static GameObject CreateVisualInstance(List<Material> ownedMaterials)
+        {
+            var source = Resources.Load<GameObject>(ModelPath);
+            if (source == null) return null;
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null) shader = Shader.Find("Standard");
+            var rootObject = new GameObject("Motocicleta (LAN)");
+            var instance = Instantiate(source, rootObject.transform, false);
+            instance.name = "Moto";
+            instance.transform.localPosition = Vector3.zero;
+            foreach (var collider in instance.GetComponentsInChildren<Collider>(true))
+                Destroy(collider);
+            var cache = new Dictionary<string, Material>();
+            foreach (var renderer in instance.GetComponentsInChildren<Renderer>(true))
+            {
+                var original = renderer.sharedMaterials;
+                var mapped = new Material[original.Length];
+                for (int i = 0; i < original.Length; i++)
+                {
+                    string name = CleanMaterialName(original[i] != null ? original[i].name : "missing");
+                    if (!cache.TryGetValue(name, out var material) || material == null)
+                    {
+                        material = BuildBikeMaterial(name, original[i], shader);
+                        cache[name] = material;
+                        ownedMaterials?.Add(material);
+                    }
+                    mapped[i] = material;
+                }
+                renderer.sharedMaterials = mapped;
+                renderer.shadowCastingMode = ShadowCastingMode.On;
+                renderer.receiveShadows = true;
+            }
+            return rootObject;
+        }
+
+        private static Material BuildBikeMaterial(string name, Material source, Shader preferredShader)
+        {
+            TryMaterialValues(name, out float metallic, out float roughness);
+            string texName = name == "pneu_dianteiro" ? "pneu_d"
+                : name == "pneu_traseiro" ? "pneu_t" : name;
+            Texture2D texture = Resources.Load<Texture2D>(TextureRoot + texName);
+            Shader shader = preferredShader;
+            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null) shader = Shader.Find("Standard");
+            if (shader == null && source != null) shader = source.shader;
+            var material = new Material(shader) { name = "Moto " + name };
+            Color color = Color.white;
+            if (texture == null && source != null)
+            {
+                if (source.HasProperty("_BaseColor")) color = source.GetColor("_BaseColor");
+                else if (source.HasProperty("_Color")) color = source.GetColor("_Color");
+            }
+            if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", color);
+            if (material.HasProperty("_Color")) material.SetColor("_Color", color);
+            if (texture != null)
+            {
+                if (material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap", texture);
+                if (material.HasProperty("_MainTex")) material.SetTexture("_MainTex", texture);
+            }
+            float smoothness = 1f - roughness;
+            if (material.HasProperty("_Metallic")) material.SetFloat("_Metallic", metallic);
+            if (material.HasProperty("_Smoothness")) material.SetFloat("_Smoothness", smoothness);
+            if (material.HasProperty("_Glossiness")) material.SetFloat("_Glossiness", smoothness);
+            if (material.HasProperty("_Surface")) material.SetFloat("_Surface", 0f);
+            if (material.HasProperty("_ZWrite")) material.SetFloat("_ZWrite", 1f);
+            if (material.HasProperty("_Cull")) material.SetFloat("_Cull", 2f);
+            material.enableInstancing = true;
+            return material;
+        }
 
         private bool EnsureVisual()
         {
