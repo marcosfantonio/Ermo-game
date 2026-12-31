@@ -285,11 +285,13 @@ namespace Ermo
             ResetReadyForTransition(seq);
             var message = DestinationMessage(destination);
             message.type = "phase";
+            message.seed = GameSession.RequestedSeed ?? "";
             message.seq = seq;
             message.arrivingFromPrologue = arrivingFromPrologue;
             message.schoolLying = schoolLying;
             message.freezerArrival = freezerArrival;
             TrySend(message);
+            remoteSnapshot.valid = false;
             ApplyTransitionContext(arrivingFromPrologue, schoolLying, freezerArrival);
             PhaseTransition.GoDirect(destination, fadeColor);
         }
@@ -298,8 +300,11 @@ namespace Ermo
         {
             var destination = DestinationFromMessage(message);
             if (destination == null || !destination.IsValid) return;
+            if (!string.IsNullOrWhiteSpace(message.seed))
+                GameSession.JoinMultiplayerRun(message.seed, message.scene);
             ResetReadyForTransition(message.seq);
             if (message.seq != generation) generation = message.seq;
+            remoteSnapshot.valid = false;
             ApplyTransitionContext(message.arrivingFromPrologue, message.schoolLying, message.freezerArrival);
             // The local preload (if any) is superseded by this authoritative
             // scene change.
@@ -569,8 +574,9 @@ namespace Ermo
                 listener = null;
                 AttachClient(accepted, myToken);
                 status = "Conectado. Preparando partida...";
-                var hello = new NetMessage { type = "welcome", name = "Anfitrião" };
-                TrySend(hello);
+                // Use raw JSON on the socket thread so JsonUtility is only ever
+                // touched on Unity's main thread.
+                TrySendRaw("{\"type\":\"welcome\",\"name\":\"Anfitrião\"}");
             }
             catch (SocketException ex)
             {
@@ -603,7 +609,7 @@ namespace Ermo
                 }
                 AttachClient(tcp, myToken);
                 status = "Conectado. Aguardando o anfitrião...";
-                TrySend(new NetMessage { type = "hello", name = "Convidado" });
+                TrySendRaw("{\"type\":\"hello\",\"name\":\"Convidado\"}");
             }
             catch (Exception ex)
             {
@@ -650,15 +656,30 @@ namespace Ermo
         private static void TrySend(NetMessage message)
         {
             if (message == null) return;
+            string json;
+            try { json = JsonUtility.ToJson(message); }
+            catch (Exception ex)
+            {
+                lastError = "Erro ao serializar mensagem de rede: " + ex.Message;
+                disconnectDetected = true;
+                return;
+            }
+            TrySendRaw(json);
+        }
+
+        private static void TrySendRaw(string json)
+        {
+            if (string.IsNullOrEmpty(json)) return;
             lock (sendLock)
             {
                 if (writer == null) return;
                 try
                 {
-                    writer.WriteLine(JsonUtility.ToJson(message));
+                    writer.WriteLine(json);
                 }
-                catch
+                catch (Exception ex)
                 {
+                    lastError = "Falha no envio de rede: " + ex.Message;
                     disconnectDetected = true;
                 }
             }
@@ -688,8 +709,16 @@ namespace Ermo
                 string error = lastError;
                 // Preserve the connection error text as the visible status.
                 Disconnect();
-                if (!string.IsNullOrEmpty(error)) status = error;
-                else if (wasInGame) status = "Outro jogador desconectou.";
+                if (!string.IsNullOrEmpty(error))
+                {
+                    status = error;
+                    Debug.LogWarning("[Multiplayer] " + error);
+                }
+                else if (wasInGame)
+                {
+                    status = "Outro jogador desconectou.";
+                    Debug.LogWarning("[Multiplayer] Outro jogador desconectou.");
+                }
             }
 
             while (inbox.TryDequeue(out string json))

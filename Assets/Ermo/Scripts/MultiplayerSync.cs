@@ -177,7 +177,7 @@ namespace Ermo
                 MultiplayerSession.NotifySceneReady(scenePath);
 
             if (scenePath == PhaseDestination.PrologoScene)
-                UpdatePrologueAvatar();
+                UpdatePrologueAvatar(scenePath);
             else
                 UpdateGameplayAvatar(scenePath);
 
@@ -185,12 +185,39 @@ namespace Ermo
                 SendSnapshot(walker, scenePath);
         }
 
-        private void UpdatePrologueAvatar()
+        private void UpdatePrologueAvatar(string scenePath)
         {
             if (prologueWorld == null) prologueWorld = Object.FindAnyObjectByType<PrologoWorld>();
             if (prologueSequence == null) prologueSequence = Object.FindAnyObjectByType<PrologoSequence>();
-            if (prologueWorld == null || prologueSequence == null || prologueWorld.Bus == null ||
-                !prologueSequence.InSeatStage)
+            if (prologueWorld == null || prologueSequence == null)
+            {
+                HideAvatar();
+                return;
+            }
+
+            if (!prologueSequence.InSeatStage)
+            {
+                // During the walking/boarding film in the station, show the
+                // other player walking beside the camera using their live
+                // snapshot with a slight lateral offset so they never overlap
+                // the local passenger's eye.
+                var snap = MultiplayerSession.RemoteSnapshot;
+                if (!snap.valid || string.IsNullOrEmpty(snap.scene) || snap.scene != scenePath)
+                {
+                    HideAvatar();
+                    return;
+                }
+                Vector3 right = Quaternion.Euler(0f, snap.yaw, 0f) * Vector3.right;
+                float sideOffset = MultiplayerSession.IsHost ? .62f : -.62f;
+                Vector3 world = snap.pos + right * sideOffset;
+                var walkAvatar = EnsureAvatar();
+                walkAvatar.SetVisible(true);
+                walkAvatar.SetGameplayPose(world, snap.yaw, snap.pitch, snap.roll,
+                    snap.headYaw, false, false, snap.moving, false, false);
+                return;
+            }
+
+            if (prologueWorld.Bus == null)
             {
                 HideAvatar();
                 return;
@@ -238,8 +265,10 @@ namespace Ermo
 
             var avatar = EnsureAvatar();
             avatar.SetVisible(true);
-            avatar.SetPrologueSeated(feet, rotation,
-                prologueSequence.SeatLookPitch, prologueSequence.SeatLookYaw);
+            var remote = MultiplayerSession.RemoteSnapshot;
+            float lookPitch = remote.valid ? remote.headPitch : prologueSequence.SeatLookPitch;
+            float lookYaw = remote.valid ? remote.headYaw : 0f;
+            avatar.SetPrologueSeated(feet, rotation, lookPitch, lookYaw);
         }
 
         private void UpdateGameplayAvatar(string scenePath)
@@ -255,7 +284,7 @@ namespace Ermo
             var avatar = EnsureAvatar();
             avatar.SetVisible(true);
             avatar.SetGameplayPose(world, snapshot.yaw, snapshot.pitch, snapshot.roll,
-                0f, snapshot.crouch, snapshot.seated, snapshot.moving, snapshot.running, snapshot.waking);
+                snapshot.headYaw, snapshot.crouch, snapshot.seated, snapshot.moving, snapshot.running, snapshot.waking);
         }
 
         private RemotePlayerAvatar EnsureAvatar()
@@ -297,12 +326,19 @@ namespace Ermo
 
             float yaw = walker.transform.eulerAngles.y;
             float pitch = walker.LookPitch;
+            float headPitch = pitch;
+            float headYaw = 0f;
+            if (scenePath == PhaseDestination.PrologoScene && prologueSequence != null && prologueSequence.InSeatStage)
+            {
+                headPitch = prologueSequence.SeatLookPitch;
+                headYaw = prologueSequence.SeatLookYaw;
+            }
             float roll = walker.ViewOrientation != null
                 ? Mathf.DeltaAngle(0f, walker.ViewOrientation.localEulerAngles.z) : 0f;
             int space = (int)MultiplayerSession.CurrentSpace();
             Vector3 logical = MultiplayerSession.WorldToLogical(position);
             MultiplayerSession.SendSnapshot(scenePath, space, logical, yaw, pitch, roll,
-                pitch, 0f, 0f,
+                headPitch, headYaw, 0f,
                 walker.IsCrouching, walker.Seated, walker.Driving, walker.TraversalActive,
                 moving, walker.IsRunning && moving, walker.WakingUp, walker.Noclip);
         }

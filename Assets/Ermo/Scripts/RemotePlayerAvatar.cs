@@ -45,10 +45,10 @@ namespace Ermo
 
         public void Initialize(int textureIndex = 0)
         {
-            if (initialized) return;
+            if (initialized && (walkRoot != null || sitRoot != null)) return;
             initialized = true;
             var material = CreateMaterial(textureIndex);
-            walkRoot = BuildModel(WalkResource, material, walkRest);
+            walkRoot = BuildModel(WalkResource, material, walkRest, transform);
             if (walkRoot != null)
             {
                 walkHips = Find(walkRoot, "Hips");
@@ -68,7 +68,7 @@ namespace Ermo
                 rLowerArm = Find(walkRoot, "RightLowerArm");
                 if (walkHips != null) walkHipsRestPos = walkHips.localPosition;
             }
-            sitRoot = BuildModel(SeatedResource, material, sitRest);
+            sitRoot = BuildModel(SeatedResource, material, sitRest, transform);
             if (sitRoot != null)
             {
                 sitHips = Find(sitRoot, "Hips");
@@ -100,14 +100,15 @@ namespace Ermo
             return material;
         }
 
-        private static Transform BuildModel(string resource, Material material, List<RestBone> rest)
+        private static Transform BuildModel(string resource, Material material, List<RestBone> rest, Transform parent)
         {
             var prefab = Resources.Load<GameObject>(resource);
             if (prefab == null) return null;
-            var instance = Instantiate(prefab, Vector3.zero, Quaternion.identity, null);
+            var instance = Instantiate(prefab, parent);
             instance.name = "Model " + resource.Substring(resource.LastIndexOf('@') + 1);
             instance.transform.localPosition = Vector3.zero;
             instance.transform.localRotation = Quaternion.identity;
+            instance.transform.localScale = Vector3.one;
             var animator = instance.GetComponentInChildren<Animator>(true);
             if (animator != null) animator.enabled = false;
             foreach (var renderer in instance.GetComponentsInChildren<Renderer>(true))
@@ -142,7 +143,7 @@ namespace Ermo
 
         public void SetVisible(bool visible)
         {
-            if (!initialized) Initialize();
+            if (!initialized || (walkRoot == null && sitRoot == null)) Initialize();
             if (gameObject.activeSelf != visible) gameObject.SetActive(visible);
         }
 
@@ -150,7 +151,7 @@ namespace Ermo
         // and goes through the same departure / crash motion as the host.
         public void SetPrologueSeated(Vector3 worldFeet, Quaternion worldRotation, float headPitch, float headYaw)
         {
-            if (!initialized) Initialize();
+            if (!initialized || (walkRoot == null && sitRoot == null)) Initialize();
             EnsureModel(true);
             hasPose = true;
             currentPosition = worldFeet;
@@ -165,7 +166,7 @@ namespace Ermo
         public void SetGameplayPose(Vector3 worldFeet, float yaw, float pitch, float roll,
             float headYaw, bool crouch, bool seated, bool moving, bool running, bool waking)
         {
-            if (!initialized) Initialize();
+            if (!initialized || (walkRoot == null && sitRoot == null)) Initialize();
             EnsureModel(seated);
             float dt = Mathf.Max(Time.deltaTime, .0001f);
             if (!hasPose || (worldFeet - lastTargetPosition).sqrMagnitude > 16f)
