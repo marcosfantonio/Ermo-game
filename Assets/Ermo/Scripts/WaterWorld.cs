@@ -283,6 +283,17 @@ namespace Ermo
         public bool HasSector(Vector2Int coordinate) => sectors.TryGetValue(coordinate,out var sector) && sector.ready;
         public Transform GetSectorRoot(Vector2Int coordinate) =>
             sectors.TryGetValue(coordinate,out var sector) ? sector.root.transform : null;
+        public Vector3 LogicalPosition(Vector3 worldPoint)
+        {
+            Vector3 local = transform.InverseTransformPoint(worldPoint);
+            return local + Offset(originSector);
+        }
+
+        public Vector3 LogicalToWorld(Vector3 logicalPoint)
+        {
+            return transform.TransformPoint(logicalPoint - Offset(originSector));
+        }
+
         public bool Visible => visible;
         public void SetVisible(bool value)
         {

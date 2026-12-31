@@ -203,8 +203,37 @@ namespace Ermo
         public void JumpToWaterWorld()
         {
             if (State == PassageState.WaterWorld || State == PassageState.Emerging || jumpingToWaterWorld || walker == null) return;
+            if (MultiplayerSession.IsBlockedByActiveNetwork)
+            {
+                if (MultiplayerSession.IsClient)
+                {
+                    MultiplayerSession.RequestAction("water");
+                    return;
+                }
+                MultiplayerSession.BroadcastAction("water");
+            }
+            JumpToWaterWorldLocal();
+        }
+
+        private void JumpToWaterWorldLocal()
+        {
+            if (State == PassageState.WaterWorld || State == PassageState.Emerging || jumpingToWaterWorld || walker == null) return;
             EnsureWaterLoaded();
             StartCoroutine(JumpToWaterWorldRoutine());
+        }
+
+        public void EnterWaterWorldFromNetwork()
+        {
+            if (State == PassageState.WaterWorld || State == PassageState.Emerging ||
+                State == PassageState.Diving || jumpingToWaterWorld || walker == null) return;
+            JumpToWaterWorldLocal();
+        }
+
+        private void NotifyWaterDive()
+        {
+            if (!MultiplayerSession.IsBlockedByActiveNetwork) return;
+            if (MultiplayerSession.IsHost) MultiplayerSession.BroadcastAction("water");
+            else MultiplayerSession.RequestAction("water");
         }
 
         // Used when Balneário itself is the phase loaded from "Carregar": there
@@ -502,6 +531,7 @@ namespace Ermo
         public bool BeginDive(WaterTowerAccess tower)
         {
             if (State != PassageState.Exploring || tower == null || !walker.BeginTraversal(true)) return false;
+            NotifyWaterDive();
             // Jumping into the tower water is the only trigger for the load.
             EnsureWaterLoaded();
             ladder = tower; candidate = null; elapsed = 0; State = PassageState.Diving;
@@ -518,6 +548,7 @@ namespace Ermo
         public bool BeginCisternDive(CisternAccess access)
         {
             if (State != PassageState.Exploring || access == null || !access.Special || !(access.IsOpen || access.IsOpening) || !walker.BeginTraversal(true)) return false;
+            NotifyWaterDive();
             EnsureWaterLoaded();
             ladder = null; candidate = null; cisternCandidate = null;
             State = PassageState.Diving; elapsed = 0; cisternApproach = true;

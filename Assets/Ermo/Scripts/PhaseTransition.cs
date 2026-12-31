@@ -23,9 +23,12 @@ namespace Ermo
         // reaching the gate, so single-scene loads never stack.
         static AsyncOperation pendingLoad;
         static PhaseDestination pendingDestination;
+        static Coroutine activeRoutine;
 
         // Raised after the next scene is loaded and the player placed.
         public static event Action<PhaseDestination> Arrived;
+
+        public static bool CanStartDirect => !Busy;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
@@ -35,15 +38,71 @@ namespace Ermo
             Arrived = null;
             pendingLoad = null;
             pendingDestination = null;
+            activeRoutine = null;
         }
 
         public static bool Go(PhaseDestination destination, Color fadeColor)
         {
             if (Busy || destination == null || !destination.IsValid) return false;
+            if (MultiplayerSession.InterceptPhaseTransition(destination, fadeColor)) return true;
             Busy = true;
             var fade = ScreenFade.Instance;
-            fade.StartCoroutine(Run(fade, destination, fadeColor));
+            activeRoutine = fade.StartCoroutine(Run(fade, destination, fadeColor));
             return true;
+        }
+
+        // Authoritative scene change used by the LAN session and the menu
+        // start handshake. It bypasses the multiplayer intercept so it cannot
+        // bounce a received phase message back to the host.
+        public static bool GoDirect(PhaseDestination destination, Color fadeColor)
+        {
+            if (destination == null || !destination.IsValid) return false;
+            var fade = ScreenFade.Instance;
+            if (fade == null) return false;
+            if (activeRoutine != null)
+            {
+                fade.StopCoroutine(activeRoutine);
+                activeRoutine = null;
+            }
+            Busy = true;
+            activeRoutine = fade.StartCoroutine(RunDirect(fade, destination, fadeColor));
+            return true;
+        }
+
+        static IEnumerator RunDirect(ScreenFade fade, PhaseDestination destination, Color fadeColor)
+        {
+            // A preload may be frozen at 90%; let it finish before asking for
+            // another single-scene load.
+            if (pendingLoad != null)
+            {
+                var stale = pendingLoad;
+                pendingLoad = null;
+                pendingDestination = null;
+                if (!stale.isDone)
+                {
+                    stale.allowSceneActivation = true;
+                    while (!stale.isDone) yield return null;
+                }
+                yield return null;
+            }
+            yield return fade.To(1f, FadeOutSeconds, fadeColor);
+            var load = SceneManager.LoadSceneAsync(destination.scenePath, LoadSceneMode.Single);
+            if (load == null)
+            {
+                Debug.LogError($"Próxima fase não encontrada: {destination.scenePath}. Adicione a cena à Scene List do Build Profile.");
+                yield return fade.To(0f, FadeInSeconds);
+                Busy = false;
+                activeRoutine = null;
+                yield break;
+            }
+            while (!load.isDone) yield return null;
+            yield return null;
+            if (!destination.useSceneSpawn) yield return PlacePlayer(destination);
+            Completed++;
+            Arrived?.Invoke(destination);
+            yield return fade.To(0f, FadeInSeconds);
+            Busy = false;
+            activeRoutine = null;
         }
 
         // Starts loading the destination asynchronously but holds it at 90% so
@@ -70,11 +129,12 @@ namespace Ermo
         public static bool ActivatePreloaded(AsyncOperation load, PhaseDestination destination, Color fadeColor)
         {
             if (Busy || load == null || destination == null || !destination.IsValid) return false;
+            if (MultiplayerSession.InterceptPhaseTransition(destination, fadeColor)) return true;
             Busy = true;
             pendingLoad = null;
             pendingDestination = null;
             var fade = ScreenFade.Instance;
-            fade.StartCoroutine(ActivateRoutine(fade, load, destination, fadeColor));
+            activeRoutine = fade.StartCoroutine(ActivateRoutine(fade, load, destination, fadeColor));
             return true;
         }
 
@@ -90,6 +150,7 @@ namespace Ermo
             Arrived?.Invoke(destination);
             yield return fade.To(0f, 1.1f);
             Busy = false;
+            activeRoutine = null;
         }
 
         static IEnumerator Run(ScreenFade fade, PhaseDestination destination, Color fadeColor)
@@ -112,6 +173,7 @@ namespace Ermo
             Arrived?.Invoke(destination);
             yield return fade.To(0f, FadeInSeconds);
             Busy = false;
+            activeRoutine = null;
         }
 
         static IEnumerator PlacePlayer(PhaseDestination destination)

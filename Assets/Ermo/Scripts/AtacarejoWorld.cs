@@ -136,8 +136,24 @@ namespace Ermo
         public bool LoopToVestibule()
         {
             if (!Started || Looping || PhaseTransition.Busy) return false;
+            if (MultiplayerSession.IsBlockedByActiveNetwork)
+            {
+                if (MultiplayerSession.IsClient)
+                {
+                    MultiplayerSession.RequestAction("atacarejoLoop");
+                    return true;
+                }
+                MultiplayerSession.BroadcastAction("atacarejoLoop");
+            }
             StartCoroutine(Loop());
             return true;
+        }
+
+        public void ApplyNetworkLoop(bool relay)
+        {
+            if (!Started || Looping || PhaseTransition.Busy) return;
+            if (relay) MultiplayerSession.BroadcastAction("atacarejoLoop");
+            StartCoroutine(Loop());
         }
 
         IEnumerator Loop()
@@ -246,9 +262,28 @@ namespace Ermo
         // (usado pelo atalho de digitação).
         public void RevealFrigorifico(Vector3 layoutPoint)
         {
+            if (MultiplayerSession.IsBlockedByActiveNetwork)
+            {
+                string payload = MultiplayerSession.EncodeVector(layoutPoint);
+                if (MultiplayerSession.IsClient)
+                {
+                    MultiplayerSession.RequestAction("atacarejoReveal", payload);
+                    ApplyNetworkReveal(payload, false);
+                    return;
+                }
+                MultiplayerSession.BroadcastAction("atacarejoReveal", payload);
+            }
+            ApplyNetworkReveal(MultiplayerSession.EncodeVector(layoutPoint), false);
+        }
+
+        public void ApplyNetworkReveal(string payload, bool relay)
+        {
+            if (relay) MultiplayerSession.BroadcastAction("atacarejoReveal", payload);
+            if (!MultiplayerSession.DecodeVector(payload, out Vector3 point))
+                point = player != null ? LayoutPosition(player.position) : arrivalLayout;
             frigorificoRevealed = true;
             if (!Started || string.IsNullOrEmpty(Seed)) return;
-            BuildAround(layoutPoint);
+            BuildAround(point);
             Physics.SyncTransforms();
         }
 
@@ -407,7 +442,8 @@ namespace Ermo
             Vector2Int local = AtacarejoLayout.SectorOf(feet.x, feet.z);
             Vector2Int cell = originSector + local;
             bool unlocked = false;
-            if (!frigorificoRevealed)
+            if (!frigorificoRevealed &&
+                !(MultiplayerSession.IsBlockedByActiveNetwork && MultiplayerSession.IsClient))
             {
                 Vector3 layout = LayoutPosition(player.position);
                 float dx = layout.x - arrivalLayout.x, dz = layout.z - arrivalLayout.z;
@@ -416,6 +452,9 @@ namespace Ermo
                 {
                     frigorificoRevealed = true;
                     unlocked = true;
+                    if (MultiplayerSession.IsBlockedByActiveNetwork && MultiplayerSession.IsHost)
+                        MultiplayerSession.BroadcastAction("atacarejoReveal",
+                            MultiplayerSession.EncodeVector(layout));
                 }
             }
             if (cell != CurrentSector || unlocked) RefreshWanted(cell);

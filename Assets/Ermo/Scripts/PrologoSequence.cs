@@ -30,6 +30,14 @@ namespace Ermo
         private string caption;
         private float captionUntil;
         private GUIStyle captionStyle;
+        private float nextTimelineSendAt;
+
+        public int StageIndex => (int)stage;
+        public float StageTime => stageTime;
+        public bool InSeatStage => stage >= Stage.Earbuds && stage <= Stage.CrashBlack;
+        public float SeatVibration => vibration;
+        public float SeatLookYaw => seatYaw;
+        public float SeatLookPitch => seatPitch;
 
         private const float IgnitionHold = 1.1f;
         private const float SleepDuration = 6.0f;
@@ -68,6 +76,22 @@ namespace Ermo
         {
             if (walker == null || world == null || stage == Stage.Waiting) return;
             if (walker.MenuOpen) return;
+
+            if (MultiplayerSession.IsBlockedByActiveNetwork)
+            {
+                if (MultiplayerSession.IsHost)
+                {
+                    if (Time.unscaledTime >= nextTimelineSendAt)
+                    {
+                        nextTimelineSendAt = Time.unscaledTime + .08f;
+                        MultiplayerSession.SendPrologueTimeline((int)stage, stageTime);
+                    }
+                }
+                else
+                {
+                    ApplyRemoteTimeline();
+                }
+            }
 
             float dt = Mathf.Min(Time.deltaTime, .05f);
             stageTime += dt;
@@ -109,6 +133,68 @@ namespace Ermo
                 case Stage.Done:
                     break;
             }
+        }
+
+        // The host owns the prologue timeline. The client only corrects drift
+        // and fast-forwards if the host is already in a later stage.
+        private void ApplyRemoteTimeline()
+        {
+            if (!MultiplayerSession.TryGetPrologueTimeline(out int remoteStage, out float remoteTime,
+                    out float receivedAt)) return;
+            if (Time.unscaledTime - receivedAt > 2f) return;
+            int localStage = (int)stage;
+            if (remoteStage < localStage) return;
+            if (remoteStage > localStage)
+            {
+                AdvanceToStage(remoteStage, remoteTime);
+                return;
+            }
+            float diff = remoteTime - stageTime;
+            if (Mathf.Abs(diff) > .22f) stageTime = Mathf.Max(0f, remoteTime);
+        }
+
+        private void AdvanceToStage(int target, float time)
+        {
+            int guard = 0;
+            while ((int)stage < target && guard++ < 12)
+            {
+                switch (stage)
+                {
+                    case Stage.Waiting:
+                        BeginSleepSequence();
+                        break;
+                    case Stage.Earbuds:
+                        BeginDeparture();
+                        break;
+                    case Stage.Departure:
+                        stage = Stage.Ride;
+                        stageTime = 0f;
+                        break;
+                    case Stage.Ride:
+                        BeginSleep();
+                        break;
+                    case Stage.Sleep:
+                        blackAmount = 1f;
+                        BeginBusRattle();
+                        break;
+                    case Stage.BusRattle:
+                        blackAmount = 0f;
+                        BeginCrash();
+                        break;
+                    case Stage.Crash:
+                        blackAmount = 1f;
+                        stage = Stage.CrashBlack;
+                        stageTime = 0f;
+                        break;
+                    case Stage.CrashBlack:
+                        LoadSitios();
+                        break;
+                    default:
+                        stage = (Stage)target;
+                        break;
+                }
+            }
+            if ((int)stage == target) stageTime = Mathf.Max(0f, time);
         }
 
         // ---------------- seated look ----------------

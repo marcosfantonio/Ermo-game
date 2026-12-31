@@ -21,6 +21,8 @@ namespace Ermo
         private const float MaxDistance = 45f;
         private float loopStart, loopEnd, chimeTimer;
         private AudioSource chime;
+        private string syncKey;
+        private bool syncSubscribed;
         public bool IsOn => on;
         public Vector3 InteractionPoint => transform.position + Vector3.up * .105f;
         private void OnAudioFilterRead(float[] data, int channels)
@@ -46,7 +48,33 @@ namespace Ermo
             gameObject.AddComponent<AudioHighPassFilter>().cutoffFrequency = 340;
             gameObject.AddComponent<AudioLowPassFilter>().cutoffFrequency = 3100;
             gameObject.AddComponent<AudioDistortionFilter>().distortionLevel = .24f;
+            SetupSync();
             if (isActiveAndEnabled) StartPlayback();
+        }
+
+        private void SetupSync()
+        {
+            syncKey = MultiplayerSession.StableTransformKey("radio", transform);
+            if (!syncSubscribed)
+            {
+                syncSubscribed = true;
+                MultiplayerSession.StateChanged += OnRemoteState;
+            }
+            if (MultiplayerSession.TryGetState(syncKey, out string saved))
+                on = saved != "0";
+        }
+
+        private void OnDestroy()
+        {
+            if (!syncSubscribed) return;
+            syncSubscribed = false;
+            MultiplayerSession.StateChanged -= OnRemoteState;
+        }
+
+        private void OnRemoteState(string key, string value)
+        {
+            if (key != syncKey) return;
+            SetOn(value != "0");
         }
         public static List<BalnearioRadio> InCell(Vector2Int cell) =>
             byCell.TryGetValue(cell,out var list) ? list : null;
@@ -77,7 +105,20 @@ namespace Ermo
         private void OnDisable() => Unregister();
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetRegistry() { Live.Clear(); byCell.Clear(); }
-        public void Toggle() => SetOn(!on);
+        public void Toggle()
+        {
+            bool value = !on;
+            SetOn(value);
+            if (!string.IsNullOrEmpty(syncKey))
+                MultiplayerSession.PublishState(syncKey, value ? "1" : "0");
+        }
+
+        public void OnRemoteToggle(bool value)
+        {
+            if (string.IsNullOrEmpty(syncKey)) SetupSync();
+            SetOn(value);
+        }
+
         public void SetOn(bool value)
         {
             if (on == value) return;

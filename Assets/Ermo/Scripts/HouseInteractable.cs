@@ -11,6 +11,8 @@ namespace Ermo
         private Quaternion openRotation;
         private bool isDoor;
         private bool isOpen;
+        private string syncKey;
+        private bool syncSubscribed;
 
         public string Prompt => isOpen
             ? $"Aperte {GameInput.InteractPrompt} para fechar"
@@ -40,7 +42,38 @@ namespace Ermo
             if (isDoor && (forceDoorOpen || random.NextDouble() < .16)) isOpen = true;
             else if (!isDoor && random.NextDouble() < .24)
                 isOpen = true;
+            syncKey = MultiplayerSession.StableTransformKey("house", transform);
+            if (!syncSubscribed)
+            {
+                syncSubscribed = true;
+                MultiplayerSession.StateChanged += OnRemoteState;
+            }
+            if (MultiplayerSession.TryGetState(syncKey, out string saved))
+                isOpen = saved == "1";
             ApplyOpenState(true);
+        }
+
+        private void OnRemoteState(string key, string value)
+        {
+            if (key != syncKey) return;
+            bool remote = value == "1";
+            if (isOpen == remote) return;
+            isOpen = remote;
+            if (isDoor && isOpen)
+                openRotation = Quaternion.AngleAxis(90f, Vector3.up) * closedRotation;
+            ApplyOpenState(false);
+            if (isDoor)
+            {
+                AudioClip clip = isOpen ? doorClip : doorClip;
+                if (clip != null) AudioSource.PlayClipAtPoint(clip, transform.position, .5f);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (!syncSubscribed) return;
+            syncSubscribed = false;
+            MultiplayerSession.StateChanged -= OnRemoteState;
         }
 
         public void Toggle(Vector3 actorPosition, Vector3 soundPosition)
@@ -55,6 +88,8 @@ namespace Ermo
             ApplyOpenState(false);
             AudioClip clip = isDoor ? doorClip : (isOpen ? windowOpenClip : windowCloseClip);
             if (clip != null) AudioSource.PlayClipAtPoint(clip, soundPosition, isDoor ? .72f : .432f);
+            if (!string.IsNullOrEmpty(syncKey))
+                MultiplayerSession.PublishState(syncKey, isOpen ? "1" : "0");
         }
 
         private static void LoadSounds()

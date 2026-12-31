@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 #if UNITY_EDITOR
 using UnityEditor;
@@ -14,7 +15,13 @@ namespace Ermo
     // the audio levels, which are persisted in PlayerPrefs.
     public sealed class MainMenu : MonoBehaviour
     {
-        private enum Page { NewGame, Load, Options, Credits }
+        private enum Page { NewGame, Load, Options, Credits, Multiplayer }
+
+        private const string SecretCode = "multiplayer";
+        private string typedSecret = "";
+        private float typedSecretAt;
+        private string ipAddress = MultiplayerSession.DefaultIp;
+        private GUIStyle multiStyle, multiHint;
 
         private struct CreditEntry
         {
@@ -98,6 +105,69 @@ namespace Ermo
             }
         }
 
+        private void Update()
+        {
+            if (page == Page.Multiplayer)
+            {
+                if (!starting) HandleMultiplayerInput();
+                if (!starting && MultiplayerSession.ConsumeStartRequest(out string scenePath) &&
+                    !string.IsNullOrEmpty(scenePath))
+                    StartMultiplayerGame(scenePath);
+                return;
+            }
+            if (!starting) DetectSecretCode();
+        }
+
+        private void DetectSecretCode()
+        {
+            var keyboard = Keyboard.current;
+            if (keyboard == null) return;
+            for (int i = 0; i < 26; i++)
+            {
+                var key = (Key)((int)Key.A + i);
+                if (!keyboard[key].wasPressedThisFrame) continue;
+                if (Time.unscaledTime - typedSecretAt > 3f) typedSecret = "";
+                typedSecretAt = Time.unscaledTime;
+                typedSecret += (char)('a' + i);
+                if (typedSecret.Length > SecretCode.Length)
+                    typedSecret = typedSecret.Substring(typedSecret.Length - SecretCode.Length);
+                if (typedSecret.EndsWith(SecretCode))
+                {
+                    typedSecret = "";
+                    page = Page.Multiplayer;
+                    creditsScroll = 0f;
+                    MenuSkin.ResetFocus();
+                    break;
+                }
+            }
+        }
+
+        private void HandleMultiplayerInput()
+        {
+            var keyboard = Keyboard.current;
+            if (keyboard == null || starting) return;
+            if (keyboard.backspaceKey.wasPressedThisFrame || keyboard.deleteKey.wasPressedThisFrame)
+            {
+                if (ipAddress.Length > 0) ipAddress = ipAddress.Substring(0, ipAddress.Length - 1);
+                return;
+            }
+            for (int i = 0; i <= 9; i++)
+            {
+                Key digitKey = i == 0 ? Key.Digit0 : (Key)((int)Key.Digit1 + i - 1);
+                Key numpadKey = i == 0 ? Key.Numpad0 : (Key)((int)Key.Numpad1 + i - 1);
+                if (keyboard[digitKey].wasPressedThisFrame || keyboard[numpadKey].wasPressedThisFrame)
+                    AppendIpChar((char)('0' + i));
+            }
+            if (keyboard.periodKey.wasPressedThisFrame || keyboard.numpadPeriodKey.wasPressedThisFrame)
+                AppendIpChar('.');
+        }
+
+        private void AppendIpChar(char value)
+        {
+            if (ipAddress.Length >= 15) return;
+            ipAddress += value;
+        }
+
         private void OnGUI()
         {
             MenuSkin.Begin(1f);
@@ -108,9 +178,12 @@ namespace Ermo
             tabs[2] = !starting;
             tabs[3] = tabs[4] = tabs[5] = false;
 
+            Page previousPage = page;
             int tab = MenuSkin.Tabs(TabIndex(page), tabs);
             if (tab >= 0)
             {
+                if (previousPage == Page.Multiplayer && MultiplayerSession.Active)
+                    MultiplayerSession.Disconnect();
                 page = tab == 0 ? Page.NewGame : tab == 1 ? Page.Load : Page.Options;
                 creditsScroll = 0f;
                 MenuSkin.ResetFocus();
@@ -118,6 +191,12 @@ namespace Ermo
 
             if (page == Page.Load && MenuSkin.BackPressed)
             {
+                page = Page.NewGame;
+                MenuSkin.ResetFocus();
+            }
+            else if (page == Page.Multiplayer && MenuSkin.BackPressed)
+            {
+                MultiplayerSession.Disconnect();
                 page = Page.NewGame;
                 MenuSkin.ResetFocus();
             }
@@ -132,6 +211,15 @@ namespace Ermo
                     MenuSkin.ResetFocus();
                 }
             }
+            else if (page == Page.Multiplayer)
+            {
+                if (DrawMultiplayer())
+                {
+                    MultiplayerSession.Disconnect();
+                    page = Page.NewGame;
+                    MenuSkin.ResetFocus();
+                }
+            }
             else if (DrawCredits())
             {
                 page = Page.NewGame;
@@ -142,6 +230,8 @@ namespace Ermo
             if (MenuSkin.BottomBar(!starting)) Quit();
             if (page != Page.Credits && MenuSkin.CreditsButton(!starting))
             {
+                if (page == Page.Multiplayer && MultiplayerSession.Active)
+                    MultiplayerSession.Disconnect();
                 page = Page.Credits;
                 creditsScroll = 0f;
                 MenuSkin.ResetFocus();
@@ -157,7 +247,85 @@ namespace Ermo
         {
             if (value == Page.Load) return 1;
             if (value == Page.Options) return 2;
+            if (value == Page.Multiplayer) return 0;
             return value == Page.Credits ? 5 : 0;
+        }
+
+        private bool DrawMultiplayer()
+        {
+            EnsureMultiplayerStyles();
+            MenuSkin.Title("Multiplayer");
+            MenuSkin.Pager(1);
+
+            if (MultiplayerSession.Active)
+                MenuSkin.Notice(MultiplayerSession.Connected
+                    ? "Conectado — preparando a partida"
+                    : "Aguardando conexão...");
+
+            var field = new Rect(56f, 118f, 888f, 52f);
+            MenuSkin.Fill(field, new Color(0f, 0f, 0f, .22f));
+            MenuSkin.Border(field, new Color(.78f, .88f, .97f, .22f), 1f);
+            GUI.Label(new Rect(72f, 126f, 300f, 18f), "IP LOCAL DO ANFITRIÃO", multiHint);
+            GUI.Label(new Rect(72f, 144f, 840f, 22f), ipAddress, multiStyle);
+
+            bool idle = !starting;
+            if (MenuSkin.Nav(new Rect(56f, 186f, 888f, 52f), "Hospedar", idle,
+                    "Aguardar jogador", MenuSkin.Glyph.Wireless))
+            {
+                MultiplayerSession.StartHost();
+                MenuSkin.ResetFocus();
+            }
+            if (MenuSkin.Nav(new Rect(56f, 244f, 888f, 52f), "Conectar", idle,
+                    ipAddress, MenuSkin.Glyph.Play))
+            {
+                MultiplayerSession.StartClient(string.IsNullOrWhiteSpace(ipAddress)
+                    ? MultiplayerSession.DefaultIp : ipAddress);
+                MenuSkin.ResetFocus();
+            }
+
+            string status = MultiplayerSession.Status;
+            if (string.IsNullOrEmpty(status)) status = "Offline";
+            GUI.Label(new Rect(56f, 316f, 888f, 24f), "Status: " + status, multiStyle);
+            string localIp = MultiplayerSession.LocalIPv4();
+            GUI.Label(new Rect(56f, 344f, 888f, 22f),
+                "Seu IP local: " + localIp + ":" + MultiplayerSession.Port, multiStyle);
+            if (!string.IsNullOrEmpty(MultiplayerSession.PeerName))
+                GUI.Label(new Rect(56f, 368f, 888f, 22f),
+                    "Outro jogador: " + MultiplayerSession.PeerName, multiStyle);
+            GUI.Label(new Rect(56f, 402f, 888f, 22f),
+                "Digite números e ponto para editar o IP do anfitrião.", multiHint);
+
+            return MenuSkin.Nav(new Rect(56f, 616f, 888f, 48f), "Voltar", idle,
+                GameInput.BackPrompt, MenuSkin.Glyph.Back);
+        }
+
+        private void EnsureMultiplayerStyles()
+        {
+            if (multiStyle != null) return;
+            multiStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 17, alignment = TextAnchor.MiddleLeft, fontStyle = FontStyle.Bold,
+                wordWrap = false
+            };
+            multiStyle.normal.textColor = MenuSkin.Ink;
+            multiHint = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11, alignment = TextAnchor.MiddleLeft, fontStyle = FontStyle.Normal,
+                wordWrap = false
+            };
+            multiHint.normal.textColor = new Color(MenuSkin.Ink.r, MenuSkin.Ink.g, MenuSkin.Ink.b, .55f);
+        }
+
+        private void StartMultiplayerGame(string scenePath)
+        {
+            if (starting) return;
+            starting = true;
+            bool started = PhaseTransition.GoDirect(new PhaseDestination
+            {
+                scenePath = scenePath,
+                useSceneSpawn = true
+            }, Color.black);
+            if (!started) starting = false;
         }
 
         private void DrawNewGame()

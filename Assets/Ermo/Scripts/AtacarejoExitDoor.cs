@@ -29,8 +29,30 @@ namespace Ermo
             if (market == null) return false;
             if (opening || opened || market.Looping || market.Departing || PhaseTransition.Busy) return false;
             if (hinge == null) return market.LoopToVestibule();
-            BeginOpen(market);
+            int side = hinge.InverseTransformPoint(market.PlayerPosition).x >= 0f ? 1 : -1;
+            string payload = side >= 0 ? "+" : "-";
+            if (MultiplayerSession.IsBlockedByActiveNetwork)
+            {
+                if (MultiplayerSession.IsClient)
+                {
+                    MultiplayerSession.RequestAction("atacarejoExit", payload);
+                    BeginOpen(side);
+                    return true;
+                }
+                MultiplayerSession.BroadcastAction("atacarejoExit", payload);
+            }
+            BeginOpen(side);
             return true;
+        }
+
+        public void ApplyNetworkOpen(string payload, bool relay)
+        {
+            if (opening || opened || hinge == null) return;
+            var market = AtacarejoWorld.Instance;
+            if (market == null) return;
+            if (relay) MultiplayerSession.BroadcastAction("atacarejoExit", payload ?? "");
+            int side = payload == "-" ? -1 : 1;
+            BeginOpen(side);
         }
 
         // Replaces the whole-door prefab mesh by a static frame plus a hinged
@@ -59,13 +81,14 @@ namespace Ermo
                 new Vector3(.04f, .035f, .12f), metal, hinge);
         }
 
-        void BeginOpen(AtacarejoWorld market)
+        void BeginOpen(int side)
         {
+            var market = AtacarejoWorld.Instance;
+            if (market == null || hinge == null) return;
             opening = true;
             var blocker = GetComponent<Collider>();
             if (blocker != null) blocker.enabled = false;
-            Vector3 local = hinge.InverseTransformPoint(market.PlayerPosition);
-            target = local.x >= 0f ? OpenAngle : -OpenAngle;
+            target = side >= 0 ? OpenAngle : -OpenAngle;
             market.Sound.PlayDoor("door_open", .9f);
         }
 

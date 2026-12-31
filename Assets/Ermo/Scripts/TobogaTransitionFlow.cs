@@ -38,7 +38,32 @@ namespace Ermo
 
         public static void Enter(FirstPersonWalker walker, WaterSlideRide from)
         {
-            if (busy || walker == null || from == null) return;
+            if (busy || walker == null) return;
+            if (MultiplayerSession.IsBlockedByActiveNetwork)
+            {
+                if (MultiplayerSession.IsClient)
+                {
+                    MultiplayerSession.RequestAction("toboga");
+                    EnterLocal(walker, from);
+                    return;
+                }
+                MultiplayerSession.BroadcastAction("toboga");
+            }
+            EnterLocal(walker, from);
+        }
+
+        public static void EnterFromNetwork()
+        {
+            if (busy) return;
+            var walker = Object.FindAnyObjectByType<FirstPersonWalker>();
+            if (walker == null) return;
+            var from = Object.FindAnyObjectByType<WaterSlideRide>();
+            EnterLocal(walker, from);
+        }
+
+        static void EnterLocal(FirstPersonWalker walker, WaterSlideRide from)
+        {
+            if (busy || walker == null) return;
             busy = true;
             HandoffPending = true;
             walker.StartCoroutine(Run(walker, from));
@@ -46,16 +71,19 @@ namespace Ermo
 
         static IEnumerator Run(FirstPersonWalker walker, WaterSlideRide from)
         {
-            Vector3 exitPosition = from.CurrentPosition;
-            Vector3 exitDirection = from.CurrentDirection;
-            Vector3 exitCurvature = from.CurrentCurvature;
-            float exitSpeed = from.CurrentSpeed;
-            float exitPitch = from.CurrentLookPitch;
-            float exitYaw = Mathf.Atan2(exitDirection.x, exitDirection.z) * Mathf.Rad2Deg;
+            bool riding = from != null && from.Riding;
+            Vector3 exitPosition = riding ? from.CurrentPosition : walker.transform.position;
+            Vector3 exitDirection = riding ? from.CurrentDirection : walker.transform.forward;
+            Vector3 exitCurvature = riding ? from.CurrentCurvature : Vector3.zero;
+            float exitSpeed = riding ? from.CurrentSpeed : 12f;
+            float exitPitch = riding ? from.CurrentLookPitch : walker.LookPitch;
+            float exitYaw = riding
+                ? Mathf.Atan2(exitDirection.x, exitDirection.z) * Mathf.Rad2Deg
+                : walker.transform.eulerAngles.y;
 
-            AudioClip flowClip = from.RushClip;
-            float flowTime = from.RushTime;
-            float flowVolume = from.RushVolume;
+            AudioClip flowClip = riding ? from.RushClip : null;
+            float flowTime = riding ? from.RushTime : 0f;
+            float flowVolume = riding ? from.RushVolume : .42f;
 
             Scene source = walker.gameObject.scene;
             Transform rig = walker.transform;
@@ -63,7 +91,7 @@ namespace Ermo
             var carry = rig.GetComponent<TobogaTransitionAudio>();
             if (carry == null) carry = rig.gameObject.AddComponent<TobogaTransitionAudio>();
             carry.Initialize(flowClip, flowTime, flowVolume);
-            from.StopRide(false);
+            if (riding) from.StopRide(false);
 
             // Hold the rider in the closed tube mouth while the next scene
             // finishes activating. There is no black screen or loading card.

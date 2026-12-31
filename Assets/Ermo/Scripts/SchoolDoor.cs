@@ -17,6 +17,8 @@ namespace Ermo
         Quaternion closed;
         Quaternion open;
         bool isOpen;
+        string syncKey;
+        bool syncSubscribed;
 
         public bool IsOpen => isOpen;
         public float OpeningFraction => Mathf.Clamp01(Quaternion.Angle(closed, transform.localRotation) / OpenAngle);
@@ -29,6 +31,8 @@ namespace Ermo
             isOpen = false;
             open = closed;
             transform.localRotation = closed;
+            if (!string.IsNullOrEmpty(syncKey))
+                MultiplayerSession.StoreState(syncKey, "0");
         }
 
         // Centro da folha, não a dobradiça: é nele que o jogador aponta.
@@ -48,6 +52,39 @@ namespace Ermo
         {
             closed = transform.localRotation;
             open = closed;
+            syncKey = MultiplayerSession.StableTransformKey("schooldoor", transform);
+            if (!syncSubscribed)
+            {
+                syncSubscribed = true;
+                MultiplayerSession.StateChanged += OnRemoteState;
+            }
+            if (MultiplayerSession.TryGetState(syncKey, out string saved) && saved == "1")
+            {
+                isOpen = true;
+                open = Quaternion.AngleAxis(-OpenAngle, Vector3.up) * closed;
+                transform.localRotation = open;
+            }
+        }
+
+        void OnDestroy()
+        {
+            if (!syncSubscribed) return;
+            syncSubscribed = false;
+            MultiplayerSession.StateChanged -= OnRemoteState;
+        }
+
+        void OnRemoteState(string key, string value)
+        {
+            if (key != syncKey) return;
+            bool remote = value == "1";
+            if (isOpen == remote) return;
+            isOpen = remote;
+            open = isOpen
+                ? Quaternion.AngleAxis(-OpenAngle, Vector3.up) * closed
+                : closed;
+            if (clip == null) clip = Resources.Load<AudioClip>("Ermo/Audio/abrir_porta");
+            if (clip == null) clip = Resources.Load<AudioClip>("Ermo/Audio/door_open");
+            if (clip != null) AudioSource.PlayClipAtPoint(clip, transform.position, .55f);
         }
 
         public void Toggle(Vector3 actorPosition, Vector3 soundPosition)
@@ -60,6 +97,8 @@ namespace Ermo
             if (clip == null) clip = Resources.Load<AudioClip>("Ermo/Audio/abrir_porta");
             if (clip == null) clip = Resources.Load<AudioClip>("Ermo/Audio/door_open");
             if (clip != null) AudioSource.PlayClipAtPoint(clip, soundPosition, .72f);
+            if (!string.IsNullOrEmpty(syncKey))
+                MultiplayerSession.PublishState(syncKey, isOpen ? "1" : "0");
         }
 
         void Update()

@@ -15,6 +15,7 @@ namespace Ermo
         private const string SinoCode = "sino";
         private const string NoclipCode = "noclip";
         private const string MotocicletaCode = "motocicleta";
+        private const string TeleporteCode = "teleporte";
         // Only letters used by the typed shortcuts reach the buffer, so plain
         // WASD movement cannot fill it with unrelated characters.
         private static readonly Key[] CodeLetterKeys =
@@ -55,6 +56,7 @@ namespace Ermo
                 if (typed.EndsWith(SkipCode)) { typed = ""; SkipFinalWalk(); return; }
                 if (typed.EndsWith(NoclipCode)) { typed = ""; ToggleNoclip(); return; }
                 if (typed.EndsWith(MotocicletaCode)) { typed = ""; SpawnMotorbike(); return; }
+                if (typed.EndsWith(TeleporteCode)) { typed = ""; TeleportNearOtherPlayer(); return; }
             }
         }
 
@@ -208,6 +210,26 @@ namespace Ermo
                 return;
             }
             Debug.Log("Atalho 'pular': caminhada pulada.");
+        }
+
+        private void TeleportNearOtherPlayer()
+        {
+            if (!MultiplayerSession.InGame || !MultiplayerSession.TryGetRemoteWorldPosition(out Vector3 remote))
+            {
+                Debug.LogWarning("Atalho 'teleporte': nenhum outro jogador conectado nesta cena.");
+                return;
+            }
+            float remoteYaw = MultiplayerSession.RemoteYaw;
+            Quaternion rotation = Quaternion.Euler(0f, remoteYaw, 0f);
+            Vector3 right = rotation * Vector3.right;
+            Vector3 spot = remote + right * 1.15f + rotation * Vector3.forward * .15f;
+            // Keep the arrival on the ground when there is a floor below.
+            if (Physics.Raycast(remote + Vector3.up * 1.8f, Vector3.down, out RaycastHit hit, 6f,
+                    ~0, QueryTriggerInteraction.Ignore) && hit.collider != null &&
+                !hit.collider.transform.IsChildOf(walker.transform))
+                spot.y = hit.point.y + .06f;
+            walker.Teleport(spot, remoteYaw);
+            Debug.Log("Atalho 'teleporte': você foi para perto do outro jogador.");
         }
 
         private void SpawnMarlonRoom()

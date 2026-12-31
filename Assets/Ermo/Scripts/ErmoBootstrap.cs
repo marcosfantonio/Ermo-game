@@ -69,7 +69,10 @@ namespace Ermo
             ConfigureAtmosphere();
             bool lying = GameSession.ArrivingFromPrologue;
             if (lying) GameSession.ArrivingFromPrologue = false;
-            float z = 7, x = world.Sampler.RoadX(z) + (lying ? 5.5f : 0f);
+            float z = 7f;
+            if (lying && MultiplayerSession.InGame)
+                z += MultiplayerSession.IsHost ? .75f : -.75f;
+            float x = world.Sampler.RoadX(z) + (lying ? 5.5f : 0f);
             Vector3 spawn = world.Sampler.Point(x, z);
             player.transform.position = spawn + Vector3.up * (lying ? .05f : .6f);
             player.AddComponent<CharacterController>();

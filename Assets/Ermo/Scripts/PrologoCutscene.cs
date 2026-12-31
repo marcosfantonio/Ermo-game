@@ -44,7 +44,14 @@ namespace Ermo
 
         private void Start()
         {
-            if (walker != null && world != null) StartCoroutine(Play());
+            if (walker != null && world != null) StartCoroutine(WaitThenPlay());
+        }
+
+        private IEnumerator WaitThenPlay()
+        {
+            while (MultiplayerSession.IsBlockedByActiveNetwork && !MultiplayerSession.BothReady)
+                yield return null;
+            yield return Play();
         }
 
         private void Update()
@@ -55,7 +62,14 @@ namespace Ermo
             // BeginTraversal refuses while the player is still "waking up", so
             // it is retried until the walker accepts it.
             if (!walker.TraversalActive) walker.BeginTraversal(true);
-            if (GameInput.SubmitPressed() || GameInput.CancelPressed()) skipping = true;
+            bool networked = MultiplayerSession.IsBlockedByActiveNetwork;
+            if (networked && MultiplayerSession.ConsumeCutsceneSkip()) skipping = true;
+            if ((!networked || MultiplayerSession.BothReady) &&
+                (GameInput.SubmitPressed() || GameInput.CancelPressed()))
+            {
+                if (!skipping && networked) MultiplayerSession.RequestCutsceneSkip();
+                skipping = true;
+            }
         }
 
         // Unblock the pause screen one frame after the film so the Esc that

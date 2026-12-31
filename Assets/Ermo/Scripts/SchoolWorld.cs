@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
@@ -109,6 +110,30 @@ namespace Ermo
         SchoolLayout.SpecialPlan specialPlan;
         Vector2Int specialRoomChunk;
         Vector2Int specialDoorChunk;
+
+        [System.Serializable]
+        public sealed class NetworkState
+        {
+            public int ring;
+            public int visits;
+            public int bellsSinceFound;
+            public int specialSpawnRing;
+            public int lastChunkSpecialRing;
+            public int chunksSinceChunkSpecial;
+            public float specialChance;
+            public bool specialActive;
+            public bool specialEntered;
+            public bool specialSpawning;
+            public bool planActive;
+            public int planBlockX;
+            public int planBlockZ;
+            public int planSide;
+            public int planVisit;
+            public int planYaw;
+            public int planCorridorYaw;
+            public bool planMarlon;
+            public Vector3 planDoor;
+        }
 
         public static SchoolWorld Instance { get; private set; }
         public string Seed { get; private set; }
@@ -409,7 +434,9 @@ namespace Ermo
                 nextRingAt += Time.time - ringPausedAt;
                 if (nextRingAt < Time.time + 1.5f) nextRingAt = Time.time + 1.5f;
             }
-            if (!ringPaused && Time.time >= nextRingAt) TryRing();
+            if (!ringPaused && Time.time >= nextRingAt &&
+                !(MultiplayerSession.IsBlockedByActiveNetwork && MultiplayerSession.IsClient))
+                TryRing();
         }
 
         // O sino só toca com o jogador no miolo de um corredor. Salas,
@@ -425,8 +452,157 @@ namespace Ermo
         public bool TryRing()
         {
             if (!Started || Busy || !CanRing()) return false;
+            if (MultiplayerSession.IsBlockedByActiveNetwork && MultiplayerSession.IsClient)
+            {
+                MultiplayerSession.RequestAction("schoolRing");
+                return true;
+            }
             RingNow();
             return true;
+        }
+
+        public bool HostRingRequested()
+        {
+            if (!Started || Busy) return false;
+            RingNow();
+            return true;
+        }
+
+        public string CaptureNetworkState()
+        {
+            var state = new NetworkState
+            {
+                ring = ring,
+                visits = visits,
+                bellsSinceFound = bellsSinceFound,
+                specialSpawnRing = specialSpawnRing,
+                lastChunkSpecialRing = lastChunkSpecialRing,
+                chunksSinceChunkSpecial = chunksSinceChunkSpecial,
+                specialChance = specialChance,
+                specialActive = specialActive,
+                specialEntered = specialEntered,
+                specialSpawning = specialSpawning,
+                planActive = specialPlan.Active,
+                planBlockX = specialPlan.BlockX,
+                planBlockZ = specialPlan.BlockZ,
+                planSide = specialPlan.Side,
+                planVisit = specialPlan.Visit,
+                planYaw = specialPlan.Yaw,
+                planCorridorYaw = specialPlan.CorridorYaw,
+                planMarlon = specialPlan.Marlon,
+                planDoor = specialPlan.Door
+            };
+            return JsonUtility.ToJson(state);
+        }
+
+        public void BroadcastNetworkState()
+        {
+            if (!MultiplayerSession.IsBlockedByActiveNetwork || !MultiplayerSession.IsHost) return;
+            MultiplayerSession.BroadcastAction("schoolState", CaptureNetworkState());
+        }
+
+        public void ApplyNetworkState(string json)
+        {
+            if (!Started || string.IsNullOrEmpty(json)) return;
+            NetworkState state;
+            try { state = JsonUtility.FromJson<NetworkState>(json); }
+            catch { return; }
+            if (state == null) return;
+
+            SchoolLayout.SpecialPlan oldPlan = specialPlan;
+            int oldRing = ring;
+            bool oldEntered = specialEntered;
+
+            ring = state.ring;
+            visits = state.visits;
+            bellsSinceFound = state.bellsSinceFound;
+            specialSpawnRing = state.specialSpawnRing;
+            lastChunkSpecialRing = state.lastChunkSpecialRing;
+            chunksSinceChunkSpecial = state.chunksSinceChunkSpecial;
+            specialChance = state.specialChance;
+            specialActive = state.specialActive;
+            specialEntered = state.specialEntered;
+            specialSpawning = state.specialSpawning;
+            bool hadPlan = oldPlan.Active;
+            specialPlan = state.planActive
+                ? new SchoolLayout.SpecialPlan(true, state.planBlockX, state.planBlockZ,
+                    state.planSide, state.planVisit, state.planDoor, state.planYaw,
+                    state.planCorridorYaw, state.planMarlon)
+                : default;
+            if (specialPlan.Active) SetSpecialChunks(specialPlan);
+            else
+            {
+                specialRoomChunk = default;
+                specialDoorChunk = default;
+            }
+            if (specialEntered && !oldEntered && SchoolSpecialRoom.Current != null)
+                SchoolSpecialRoom.Current.MarkEntered();
+
+            bool planChanged = hadPlan != specialPlan.Active ||
+                (specialPlan.Active &&
+                 (oldPlan.BlockX != specialPlan.BlockX || oldPlan.BlockZ != specialPlan.BlockZ ||
+                  oldPlan.Side != specialPlan.Side || oldPlan.Visit != specialPlan.Visit ||
+                  oldPlan.Yaw != specialPlan.Yaw || oldPlan.CorridorYaw != specialPlan.CorridorYaw ||
+                  oldPlan.Marlon != specialPlan.Marlon || oldPlan.Door != specialPlan.Door));
+            bool ringChanged = oldRing != ring;
+            nextRingAt = Time.time + SchoolLayout.BellInterval(Seed, ring);
+            ringPaused = false;
+
+            if (ringChanged)
+            {
+                foreach (var door in SchoolDoor.All) door.CloseImmediate();
+                if (player != null)
+                {
+                    SchoolShift.Begin(shiftIntensity);
+                    SchoolShiftAudio.Play(player.position);
+                    foreach (var bell in SchoolBell.All)
+                        if (Vector3.Distance(bell.transform.position, player.position) < 90f)
+                            SchoolBellAudio.Ring(bell.transform.position);
+                }
+                rebuildAt = Time.time + SchoolShift.RebuildDelay;
+                rebuildPending = true;
+            }
+            else if (planChanged)
+            {
+                RebuildForNetworkPlan(oldPlan);
+            }
+        }
+
+        void RebuildForNetworkPlan(SchoolLayout.SpecialPlan oldPlan)
+        {
+            var affected = new HashSet<Vector2Int>();
+            void AddNeighborhood(Vector2Int center)
+            {
+                for (int x = -1; x <= 1; x++)
+                for (int z = -1; z <= 1; z++)
+                    affected.Add(center + new Vector2Int(x, z));
+            }
+            void AddPlan(SchoolLayout.SpecialPlan plan)
+            {
+                if (!plan.Active) return;
+                AddNeighborhood(SchoolLayout.ChunkOfBlock(plan.BlockX, plan.BlockZ));
+                Vector2Int cell = SchoolLayout.DoorCell(plan.Door, plan.Yaw);
+                AddNeighborhood(SchoolLayout.ChunkOf(cell.x * SchoolLayout.Tile, cell.y * SchoolLayout.Tile));
+                for (int side = 0; side < 4; side++)
+                {
+                    Vector3 door = SchoolLayout.BlockDoor(plan.BlockX, plan.BlockZ, side, out int yaw, out _);
+                    Vector2Int c = SchoolLayout.DoorCell(door, yaw);
+                    AddNeighborhood(SchoolLayout.ChunkOf(c.x * SchoolLayout.Tile, c.y * SchoolLayout.Tile));
+                }
+            }
+            AddPlan(oldPlan);
+            AddPlan(specialPlan);
+            affected.Add(CurrentChunk);
+            foreach (var coordinate in affected)
+                if (chunks.ContainsKey(coordinate)) RebuildChunk(coordinate);
+            UpdateDetailTiers(CurrentChunk);
+            if (specialPlan.Active)
+            {
+                CompleteDetailsNow(specialRoomChunk);
+                CompleteDetailsNow(specialDoorChunk);
+            }
+            CompleteDetailsNow(CurrentChunk);
+            Physics.SyncTransforms();
         }
 
         // O sino toca agora, mas a reconstrução espera o dropout escuro subir.
@@ -459,6 +635,7 @@ namespace Ermo
                 if (Vector3.Distance(bell.transform.position, player.position) < 90f)
                     SchoolBellAudio.Ring(bell.transform.position);
             Debug.Log($"[Escola] Sino {ring}: deslocamento iniciado.");
+            BroadcastNetworkState();
         }
 
         // ---- Sala bagunçada (Etapa 3) ------------------------------------
@@ -515,10 +692,17 @@ namespace Ermo
         // ainda carregada), nenhuma outra nasce.
         void RollSpecialFromChunk(bool force = false)
         {
+            if (player == null) return;
+            RollSpecialFromChunk(force, CurrentChunk, LayoutPosition(player.position), true);
+        }
+
+        void RollSpecialFromChunk(bool force, Vector2Int chunk, Vector3 here, bool useHostCorridor)
+        {
             if (!force && (!specialSpawning || !specialFromChunks)) return;
             if (!Started || specialActive || finaleActive || visits >= 3) return;
             if (SchoolSpecialRoom.Current != null) return;
-            if (!CanRing()) return;
+            bool corridor = useHostCorridor ? CanRing() : SchoolLayout.IsCorridorInterior(here);
+            if (!corridor) return;
             if (!force && !ChunkSpecialAllowedAt(ring, lastChunkSpecialRing)) return;
 
             chunksSinceChunkSpecial++;
@@ -526,14 +710,14 @@ namespace Ermo
             if (!force)
             {
                 uint roll = WorldHash.Of(Seed + "/escola/bagunçada/chunk/" +
-                                         CurrentChunk.x + "," + CurrentChunk.y + "/" +
+                                         chunk.x + "," + chunk.y + "/" +
                                          visits + "/" + ring + "/" + chunksSinceChunkSpecial);
                 if (roll % 100u >= (uint)Mathf.RoundToInt(chance)) return;
             }
 
-            if (!TryChooseSpecialPlan(CurrentChunk, out var plan))
+            if (!TryChooseSpecialPlan(chunk, here, false, out var plan))
             {
-                Debug.LogWarning("[Escola] Sala bagunçada sorteada no chunk " + CurrentChunk +
+                Debug.LogWarning("[Escola] Sala bagunçada sorteada no chunk " + chunk +
                                  ", mas nenhum bloco livre.");
                 return;
             }
@@ -541,9 +725,26 @@ namespace Ermo
             lastChunkSpecialRing = ring;
             chunksSinceChunkSpecial = 0;
             RebuildLoadedChunks();
+            BroadcastNetworkState();
             Debug.Log($"[Escola] Sala bagunçada {plan.Visit}/3 surgiu explorando o chunk " +
-                      $"{CurrentChunk} no bloco {plan.BlockX},{plan.BlockZ} " +
+                      $"{chunk} no bloco {plan.BlockX},{plan.BlockZ} " +
                       $"(lado {plan.Side}, {chance:F1}% por chunk).");
+        }
+
+        // A client crossing into a new chunk asks the host to roll the room
+        // there, so the magical room never exists on only one of the screens.
+        public void HostChunkRollRequested(string payload)
+        {
+            if (!Started || Busy || string.IsNullOrEmpty(payload)) return;
+            string[] parts = payload.Split(';');
+            if (parts.Length != 5) return;
+            if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int cx) ||
+                !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int cz) ||
+                !float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float x) ||
+                !float.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float y) ||
+                !float.TryParse(parts[4], NumberStyles.Float, CultureInfo.InvariantCulture, out float z))
+                return;
+            RollSpecialFromChunk(false, new Vector2Int(cx, cz), new Vector3(x, y, z), false);
         }
 
         void ActivateSpecialPlan(SchoolLayout.SpecialPlan plan)
@@ -568,11 +769,15 @@ namespace Ermo
         bool TryChooseSpecialPlan(Vector2Int chunk, out SchoolLayout.SpecialPlan plan) =>
             TryChooseSpecialPlan(chunk, out plan, false);
 
-        bool TryChooseSpecialPlan(Vector2Int chunk, out SchoolLayout.SpecialPlan plan, bool marlon)
+        bool TryChooseSpecialPlan(Vector2Int chunk, out SchoolLayout.SpecialPlan plan, bool marlon) =>
+            TryChooseSpecialPlan(chunk, player != null ? LayoutPosition(player.position) : Vector3.zero,
+                marlon, out plan);
+
+        bool TryChooseSpecialPlan(Vector2Int chunk, Vector3 here, bool marlon,
+            out SchoolLayout.SpecialPlan plan)
         {
             plan = default;
-            if (player == null || (!marlon && visits >= 3)) return false;
-            Vector3 here = LayoutPosition(player.position);
+            if (!marlon && visits >= 3) return false;
             var normalByChunk = new Dictionary<Vector2Int, SchoolLayout>();
 
             SchoolLayout Normal(Vector2Int c)
@@ -712,6 +917,11 @@ namespace Ermo
         public bool SpawnMarlonRoom()
         {
             if (!Started || Busy || finaleActive) return false;
+            if (MultiplayerSession.IsBlockedByActiveNetwork && MultiplayerSession.IsClient)
+            {
+                MultiplayerSession.RequestAction("schoolMarlon");
+                return true;
+            }
             if (!TryChooseSpecialPlan(CurrentChunk, out var plan, true))
             {
                 Debug.LogWarning("[Escola] Laboratório de jogos: nenhum bloco livre no chunk atual.");
@@ -728,6 +938,7 @@ namespace Ermo
             CompleteDetailsNow(specialDoorChunk);
             Debug.Log($"[Escola] Laboratório de jogos surgiu no bloco {plan.BlockX},{plan.BlockZ} " +
                       $"lado {plan.Side}.");
+            BroadcastNetworkState();
             return true;
         }
 
@@ -736,6 +947,11 @@ namespace Ermo
         public bool SpawnFinalSpecialRoom()
         {
             if (!Started || Busy || finaleActive || visits >= 3) return false;
+            if (MultiplayerSession.IsBlockedByActiveNetwork && MultiplayerSession.IsClient)
+            {
+                MultiplayerSession.RequestAction("schoolSino");
+                return true;
+            }
             int previousVisits = visits;
             visits = 2;
             if (!TryChooseSpecialPlan(out var plan))
@@ -755,6 +971,7 @@ namespace Ermo
             Physics.SyncTransforms();
             Debug.Log($"[Escola] Atalho 'sino': sala bagunçada 3/3 no bloco " +
                       $"{plan.BlockX},{plan.BlockZ} lado {plan.Side}.");
+            BroadcastNetworkState();
             return true;
         }
 
@@ -771,6 +988,7 @@ namespace Ermo
             EnsureSafe();
             Debug.Log($"[Escola] Depuração: sala bagunçada {plan.Visit}/3 no bloco " +
                       $"{plan.BlockX},{plan.BlockZ} lado {plan.Side}.");
+            BroadcastNetworkState();
             return true;
         }
 
@@ -789,6 +1007,7 @@ namespace Ermo
             bellsSinceFound = 0;
             Debug.Log($"[Escola] Depuração: sala bagunçada {plan.Visit}/3 pela exploração, " +
                       $"bloco {plan.BlockX},{plan.BlockZ} lado {plan.Side}.");
+            BroadcastNetworkState();
             return true;
         }
 
@@ -805,9 +1024,24 @@ namespace Ermo
             if (inside) EnterSpecialRoom();
         }
 
+        public void HostRoomEnterRequested()
+        {
+            if (!Started) return;
+            if (!specialActive || specialEntered) { BroadcastNetworkState(); return; }
+            EnterSpecialRoom();
+        }
+
         void EnterSpecialRoom()
         {
             if (!specialActive || specialEntered || finaleActive) return;
+            if (MultiplayerSession.IsBlockedByActiveNetwork && MultiplayerSession.IsClient)
+            {
+                specialEntered = true;
+                MultiplayerSession.RequestAction("schoolRoomEnter");
+                if (SchoolSpecialRoom.Current != null) SchoolSpecialRoom.Current.MarkEntered();
+                SchoolGuide.End();
+                return;
+            }
             if (specialPlan.Marlon)
             {
                 specialEntered = true;
@@ -819,6 +1053,7 @@ namespace Ermo
                 if (SchoolMarlonRoom.Current != null) SchoolMarlonRoom.Current.MarkEntered();
                 SchoolGuide.End();
                 Debug.Log("[Escola] Laboratório de jogos visitado.");
+                BroadcastNetworkState();
                 return;
             }
             specialEntered = true;
@@ -831,11 +1066,13 @@ namespace Ermo
             Debug.Log($"[Escola] Sala bagunçada: visita {visits}/3.");
             if (visits >= 3)
             {
+                BroadcastNetworkState();
                 StartCoroutine(Finale());
                 return;
             }
             bellsSinceFound = 0;
             specialChance = SpecialChanceAt(visits, 1);
+            BroadcastNetworkState();
         }
 
         IEnumerator Finale()
@@ -952,7 +1189,18 @@ namespace Ermo
             // A exploração normal também pode revelar a sala especial. O
             // sorteio só acontece na troca de chunk e fica bloqueado durante o
             // rebuild do sino para não duplicar a chance do mesmo toque.
-            if (enteredChunk && !Busy) RollSpecialFromChunk();
+            if (enteredChunk && !Busy)
+            {
+                if (MultiplayerSession.IsBlockedByActiveNetwork && MultiplayerSession.IsClient)
+                {
+                    Vector3 here = LayoutPosition(player.position);
+                    string payload = chunk.x.ToString(CultureInfo.InvariantCulture) + ";" +
+                        chunk.y.ToString(CultureInfo.InvariantCulture) + ";" +
+                        MultiplayerSession.EncodeVector(here);
+                    MultiplayerSession.RequestAction("schoolChunkRoll", payload);
+                }
+                else RollSpecialFromChunk();
+            }
             CompleteShellNow(chunk);
             FinishAhead(feet, chunk);
             if (Mathf.Abs(local.x) > RebaseChunks || Mathf.Abs(local.y) > RebaseChunks) Rebase(local);

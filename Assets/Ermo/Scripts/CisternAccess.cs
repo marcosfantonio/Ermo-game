@@ -54,6 +54,8 @@ namespace Ermo
         private float openAmount, openTarget;
         private bool opening;
         private float closeness, volume = .7f;
+        private string syncKey;
+        private bool syncSubscribed;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetRegistry() => Live.Clear();
@@ -159,7 +161,39 @@ namespace Ermo
             thudClip = Resources.Load<AudioClip>("Ermo/Audio/door_close");
 
             ApplyLidPose(0f, 0f, 0f);
+            syncKey = MultiplayerSession.StableTransformKey("cistern", transform);
+            if (!syncSubscribed)
+            {
+                syncSubscribed = true;
+                MultiplayerSession.StateChanged += OnRemoteState;
+            }
+            if (MultiplayerSession.TryGetState(syncKey, out string saved))
+            {
+                bool open = saved == "1";
+                openTarget = open ? 1f : 0f;
+                openAmount = openTarget;
+                opening = false;
+            }
         }
+
+        private void OnDestroy()
+        {
+            if (!syncSubscribed) return;
+            syncSubscribed = false;
+            MultiplayerSession.StateChanged -= OnRemoteState;
+        }
+
+        private void OnRemoteState(string key, string value)
+        {
+            if (key != syncKey) return;
+            bool open = value == "1";
+            if ((openTarget >= .5f) == open) return;
+            openTarget = open ? 1f : 0f;
+            opening = true;
+        }
+
+        private void PublishOpenState() =>
+            MultiplayerSession.PublishState(syncKey, openTarget >= .5f ? "1" : "0");
 
         public void Open()
         {
@@ -170,6 +204,7 @@ namespace Ermo
                 creak.pitch = .58f;
                 creak.PlayOneShot(creakClip,.55f*volume);
             }
+            PublishOpenState();
         }
 
         public void Close()
@@ -181,6 +216,7 @@ namespace Ermo
                 creak.pitch = .46f;
                 creak.PlayOneShot(creakClip,.45f*volume);
             }
+            PublishOpenState();
         }
 
         public float Closeness(Vector3 position)

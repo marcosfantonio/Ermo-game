@@ -14,12 +14,27 @@ namespace Ermo
         private const string ModelPath = "Ermo/Moto/moto";
         private const string TextureRoot = "Ermo/Moto/tx_";
         private const float MountRadius = 2.4f;
-        private const float MaxSpeed = 11f;
-        private const float Accel = 6.5f;
+        private const float MaxSpeed = 20f;
         private const float ReverseSpeed = 1.9f;
-        private const float ReverseAccel = 2.4f;
-        private const float Brake = 12f;
-        private const float CoastDrag = 1.8f;
+        private const float ReverseAccel = 2.8f;
+        private const float Brake = 14f;
+        private const int GearCount = 5;
+        internal const float IdleRpm = 1400f;
+        internal const float RedlineRpm = 9000f;
+        private const float UpShiftRpm = 8500f;
+        private const float DownShiftRpm = 3200f;
+        private const float ShiftDuration = .18f;
+        private const float LaunchRpm = 4200f;
+        private const float TopGearAccel = 2.8f;
+        private const float RollingResistance = .25f;
+        private const float AeroDrag = .0018f;
+        private const float EngineBrakeFactor = .55f;
+        // Wheel speed (m/s) -> engine rpm in each gear, at the gearbox output.
+        // Fifth is the direct/top gear and the reference for GearRatio. The
+        // steps are evenly spaced (~25% rpm drop per upshift) and each gear
+        // pulls to ~8500 rpm (~6.8 / 9.0 / 12.0 / 15.7 m/s); fifth sits at
+        // ~7600 rpm at the 20 m/s (72 km/h) top speed.
+        private static readonly float[] GearRpmPerMps = { 1250f, 940f, 710f, 540f, 380f };
         private const float LowSteer = 82f;
         private const float HighSteer = 42f;
         private const float ReverseSteer = .65f;
@@ -57,13 +72,24 @@ namespace Ermo
         private bool hasBike, isParked, isDriving;
         private Vector3 parkedPosition;
         private float parkedYaw, headingYaw, speed, steer, lean;
+        private int gear = 1;
+        private float rpm = IdleRpm, shiftTimer, driveThrottle;
+        private MotorbikeAudio engineAudio;
         private GUIStyle promptStyle;
+
+        public int CurrentGear => gear;
+        public float CurrentRpm => rpm;
+        public bool Shifting => shiftTimer > 0f;
+        private float AudioVolume => walker != null ? Mathf.Clamp01(walker.AudioVolume) : 1f;
 
         public void Initialize(FirstPersonWalker player)
         {
             if (initialized && walker == player) return;
             walker = player;
             initialized = true;
+            engineAudio = GetComponent<MotorbikeAudio>();
+            if (engineAudio == null) engineAudio = gameObject.AddComponent<MotorbikeAudio>();
+            engineAudio.Initialize();
         }
 
         public bool SpawnNearPlayer()
@@ -83,6 +109,7 @@ namespace Ermo
             parkedYaw = yaw;
             headingYaw = yaw;
             speed = 0f; steer = 0f; lean = 0f;
+            ResetDrivetrain();
             isParked = true;
             isDriving = false;
             if (visualRoot != null) visualRoot.gameObject.SetActive(true);
@@ -97,10 +124,12 @@ namespace Ermo
             if (!walker.BeginDriving(parkedYaw, DrivingEye)) return false;
             headingYaw = parkedYaw;
             speed = 0f; steer = 0f; lean = 0f;
+            ResetDrivetrain();
             isParked = false;
             isDriving = true;
+            if (engineAudio != null) engineAudio.StartEngine(AudioVolume);
             ApplyVisual();
-            Debug.Log("Motocicleta: montada. W acelera, S freia/ré, A/D inclinam e " +
+            Debug.Log("Motocicleta: montada. W acelera (marchas automáticas), S freia/ré, A/D inclinam e " +
                 GameInput.InteractPrompt + " desmonta.");
             return true;
         }
@@ -116,6 +145,8 @@ namespace Ermo
             parkedPosition = bikePosition;
             parkedYaw = yaw;
             speed = 0f; steer = 0f; lean = 0f;
+            ResetDrivetrain();
+            if (engineAudio != null) engineAudio.StopEngine();
             walker.EndDriving(spot, yaw);
             ApplyVisual();
             Debug.Log("Motocicleta: desmontada.");
@@ -127,6 +158,7 @@ namespace Ermo
             if (!isDriving) return;
             headingYaw = yawDegrees;
             speed = 0f; steer = 0f; lean = 0f;
+            ResetDrivetrain();
             if (walker != null) walker.SetDrivingPose(headingYaw, lean);
             ApplyVisual();
         }
@@ -170,6 +202,9 @@ namespace Ermo
             {
                 if (walker.MenuOpen || walker.InputLocked || PhaseTransition.Busy)
                 {
+                    if (engineAudio != null)
+                        engineAudio.UpdateEngine(Time.deltaTime, rpm, driveThrottle,
+                            false, false, AudioVolume);
                     ApplyVisual();
                     return;
                 }
@@ -178,7 +213,13 @@ namespace Ermo
                     GameInput.ConsumeInteract();
                     TryDismount();
                 }
-                if (isDriving) TickDriving(Time.deltaTime);
+                if (isDriving)
+                {
+                    TickDriving(Time.deltaTime);
+                    if (engineAudio != null && isDriving)
+                        engineAudio.UpdateEngine(Time.deltaTime, rpm, driveThrottle,
+                            shiftTimer > 0f, true, AudioVolume);
+                }
                 ApplyVisual();
                 return;
             }
@@ -201,6 +242,14 @@ namespace Ermo
             if (hasBike && (isDriving || isParked)) ApplyVisual();
         }
 
+        private void ResetDrivetrain()
+        {
+            gear = 1;
+            rpm = IdleRpm;
+            shiftTimer = 0f;
+            driveThrottle = 0f;
+        }
+
         private void TickDriving(float dt)
         {
             if (dt <= 0f) return;
@@ -209,23 +258,65 @@ namespace Ermo
             float steerInput = Mathf.Clamp(input.x, -1f, 1f);
             float speedCap = DrivingSpeedCap();
             float maxForward = Mathf.Min(MaxSpeed, speedCap);
+            if (shiftTimer > 0f) shiftTimer = Mathf.Max(0f, shiftTimer - dt);
 
             if (throttle > .05f)
             {
-                if (speed < -.05f) speed = Mathf.MoveTowards(speed, 0f, Brake * dt);
-                else speed = Mathf.MoveTowards(speed, maxForward * throttle, Accel * dt);
+                if (speed < -.05f)
+                {
+                    // Braking out of reverse.
+                    gear = 1;
+                    driveThrottle = 0f;
+                    speed = Mathf.MoveTowards(speed, 0f, Brake * dt);
+                }
+                else
+                {
+                    UpdateGearbox(throttle);
+                    driveThrottle = shiftTimer > 0f ? 0f : throttle;
+                    if (driveThrottle > 0f)
+                    {
+                        float accel = TopGearAccel * GearRatio(gear) * TorqueFactor(rpm) *
+                            driveThrottle * ClutchFactor();
+                        speed += accel * dt;
+                        speed -= ApplyResistance(speed) * dt;
+                    }
+                    else
+                    {
+                        speed -= ApplyResistance(speed) * dt;
+                    }
+                    if (speed > maxForward) speed = maxForward;
+                    if (speed < 0f) speed = 0f;
+                }
             }
             else if (throttle < -.05f)
             {
-                if (speed > .3f) speed = Mathf.MoveTowards(speed, 0f, Brake * dt);
-                else speed = Mathf.MoveTowards(speed, -ReverseSpeed * (-throttle), ReverseAccel * dt);
+                if (speed > .3f)
+                {
+                    driveThrottle = 0f;
+                    speed = Mathf.MoveTowards(speed, 0f, Brake * dt);
+                    UpdateGearbox(throttle);
+                }
+                else
+                {
+                    // Low-speed reverse keeps the gearbox in first.
+                    gear = 1;
+                    shiftTimer = 0f;
+                    driveThrottle = 0f;
+                    speed = Mathf.MoveTowards(speed, -ReverseSpeed * (-throttle), ReverseAccel * dt);
+                }
             }
             else
             {
-                speed = Mathf.MoveTowards(speed, 0f, CoastDrag * dt);
+                driveThrottle = 0f;
+                UpdateGearbox(throttle);
+                float resistance = ApplyResistance(speed) +
+                    EngineBrakeFactor * GearRatio(gear) * (speed < -.05f ? .5f : 1f);
+                speed = Mathf.MoveTowards(speed, 0f, resistance * dt);
             }
 
             speed = Mathf.Clamp(speed, -ReverseSpeed, maxForward);
+            UpdateEngineSpeed(dt, throttle);
+
             float speedAbs = Mathf.Abs(speed);
             float speedFactor = Mathf.Clamp01(speedAbs / MaxSpeed);
             steer = Mathf.MoveTowards(steer, steerInput, dt * 5f);
@@ -246,6 +337,99 @@ namespace Ermo
             if ((walker.LastMoveFlags & CollisionFlags.Sides) != 0)
                 speed = Mathf.MoveTowards(speed, 0f, 6f * dt);
             walker.SetDrivingPose(headingYaw, lean);
+        }
+
+        private void UpdateGearbox(float throttle)
+        {
+            if (speed < -.05f)
+            {
+                gear = 1;
+                return;
+            }
+            if (shiftTimer > 0f) return;
+            float wheelRpm = Mathf.Abs(speed) * GearRpmPerMps[gear - 1];
+            if (gear > 1 && wheelRpm <= DownShiftRpm)
+            {
+                StartShift(gear - 1, false);
+                return;
+            }
+            if (throttle > .05f && gear < GearCount && wheelRpm >= UpShiftRpm)
+                StartShift(gear + 1, true);
+        }
+
+        private void StartShift(int newGear, bool up)
+        {
+            if (newGear < 1 || newGear > GearCount || newGear == gear) return;
+            gear = newGear;
+            shiftTimer = ShiftDuration;
+            if (engineAudio != null) engineAudio.PlayShift(up, AudioVolume);
+        }
+
+        private void UpdateEngineSpeed(float dt, float throttle)
+        {
+            float speedAbs = Mathf.Abs(speed);
+            float wheelRpm = speedAbs * GearRpmPerMps[gear - 1];
+            float target;
+            float rate;
+            if (speed < -.05f)
+            {
+                target = Mathf.Clamp(IdleRpm + (speedAbs / ReverseSpeed) * 900f, IdleRpm, 2600f);
+                rate = 20000f;
+            }
+            else if (throttle > .05f && gear == 1 && wheelRpm < LaunchTargetRpm(throttle))
+            {
+                // Clutch slip launches the bike: the engine holds LaunchRpm
+                // until the wheel speed catches up, then rpm follows it.
+                target = LaunchTargetRpm(throttle);
+                rate = 30000f;
+            }
+            else if (speedAbs < .3f && throttle <= .05f)
+            {
+                target = IdleRpm;
+                rate = 7000f;
+            }
+            else
+            {
+                target = Mathf.Clamp(wheelRpm, IdleRpm, RedlineRpm);
+                // Tight coupling: within a gear the needle is locked to road
+                // speed (wheelRpm), only easing quickly through gear shifts.
+                rate = shiftTimer > 0f ? 28000f : 45000f;
+            }
+            rpm = Mathf.MoveTowards(rpm, Mathf.Clamp(target, IdleRpm, RedlineRpm), rate * dt);
+            rpm = Mathf.Clamp(rpm, IdleRpm, RedlineRpm);
+        }
+
+        private static float LaunchTargetRpm(float throttle) =>
+            Mathf.Lerp(IdleRpm, LaunchRpm, Mathf.Clamp01(throttle));
+
+        private float ClutchFactor()
+        {
+            if (gear != 1) return 1f;
+            float launchSpeed = LaunchRpm / GearRpmPerMps[0];
+            if (speed >= launchSpeed) return 1f;
+            return Mathf.Lerp(.55f, 1f, Mathf.Clamp01(Mathf.Max(0f, speed) / launchSpeed));
+        }
+
+        private static float TorqueFactor(float engineRpm)
+        {
+            if (engineRpm <= 1800f)
+                return Mathf.Lerp(.5f, .64f, Mathf.InverseLerp(IdleRpm, 1800f, engineRpm));
+            if (engineRpm <= 5200f)
+                return Mathf.Lerp(.64f, 1f, Mathf.InverseLerp(1800f, 5200f, engineRpm));
+            if (engineRpm <= 7200f) return 1f;
+            return Mathf.Lerp(1f, .7f, Mathf.InverseLerp(7200f, RedlineRpm, engineRpm));
+        }
+
+        private static float GearRatio(int g)
+        {
+            int index = Mathf.Clamp(g, 1, GearCount) - 1;
+            return GearRpmPerMps[index] / GearRpmPerMps[GearCount - 1];
+        }
+
+        private static float ApplyResistance(float speed)
+        {
+            float magnitude = Mathf.Abs(speed);
+            return RollingResistance + AeroDrag * magnitude * magnitude;
         }
 
         private float DrivingSpeedCap()
@@ -280,11 +464,17 @@ namespace Ermo
             if (walker == null || walker.MenuOpen || walker.InputLocked || !hasBike || visualRoot == null) return;
             string text;
             float y;
+            string gearText = null;
+            float gearY = 0f;
             if (isDriving)
             {
                 text = "Dirigir: " + GameInput.MovePrompt + " acelera/freia/curva · " +
                     GameInput.InteractPrompt + " desmontar";
                 y = Screen.height * .74f;
+                string gearName = speed < -.05f ? "Ré" : gear + "ª marcha";
+                gearText = gearName + " · " + Mathf.RoundToInt(rpm) + " rpm · " +
+                    Mathf.RoundToInt(Mathf.Abs(speed) * 3.6f) + " km/h";
+                gearY = y - 46f;
             }
             else if (isParked && CanMount())
             {
@@ -304,6 +494,8 @@ namespace Ermo
                 };
             }
             float width = Mathf.Clamp(Screen.width * .55f, 360f, 660f);
+            if (gearText != null)
+                GUI.Box(new Rect((Screen.width - width) * .5f, gearY, width, 42f), gearText, promptStyle);
             GUI.Box(new Rect((Screen.width - width) * .5f, y, width, 42f), text, promptStyle);
         }
 
@@ -450,9 +642,11 @@ namespace Ermo
             visualRoot = rootObject.transform;
             modelInstance = Instantiate(modelSource, visualRoot, false);
             modelInstance.name = "Moto";
+            // Keep the importer's root rotation and scale (the Blender FBX
+            // exports a 100x scale plus an axis-conversion rotation). Resetting
+            // them shrinks the mesh to ~2 cm and hides the whole bike; only
+            // anchor the root at the origin above the visual pivot.
             modelInstance.transform.localPosition = Vector3.zero;
-            modelInstance.transform.localRotation = Quaternion.identity;
-            modelInstance.transform.localScale = Vector3.one;
             foreach (var collider in modelInstance.GetComponentsInChildren<Collider>(true))
                 Destroy(collider);
             ConvertModelMaterials(modelInstance);
@@ -583,6 +777,8 @@ namespace Ermo
             isParked = false;
             isDriving = false;
             speed = 0f; steer = 0f; lean = 0f;
+            ResetDrivetrain();
+            if (engineAudio != null) engineAudio.StopEngine();
         }
 
         private void OnDestroy()

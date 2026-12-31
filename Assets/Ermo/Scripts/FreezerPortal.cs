@@ -30,6 +30,7 @@ namespace Ermo
         // The Balneário vortex asks for the freezer arrival. Starting
         // Atacarejo directly (menu, validation) keeps the old vestibule.
         public static void RequestArrival() { requested = true; dreamRoomActive = true; }
+        public static bool IsRequested => requested;
         public static bool ConsumeRequest()
         {
             bool value = requested; requested = false; return value;
@@ -150,7 +151,7 @@ namespace Ermo
         GameObject puddle, insideWater;
         ParticleSystem pourParticles, splashParticles;
         float angle, pourTime, bump;
-        bool open, armed, waterReleased, exiting, escaped;
+        bool open, armed, waterReleased, exiting, escaped, pendingNetworkUse;
 
         public bool IsOpen => open;
         public float Immersion { get; private set; } = 1f;
@@ -158,7 +159,15 @@ namespace Ermo
             ? $"Aperte {GameInput.InteractPrompt} para fechar a porta do freezer"
             : $"Aperte {GameInput.InteractPrompt} para abrir a porta do freezer";
         public bool Armed => armed;
-        public void Arm() => armed = true;
+        public void Arm()
+        {
+            armed = true;
+            if (pendingNetworkUse && !exiting)
+            {
+                pendingNetworkUse = false;
+                UseInternal();
+            }
+        }
         // The arrival knocks the face against the glass.
         public void Bump() => bump = 1f;
 
@@ -294,6 +303,34 @@ namespace Ermo
         public void Use()
         {
             if (!armed || exiting) return;
+            if (MultiplayerSession.IsBlockedByActiveNetwork)
+            {
+                if (MultiplayerSession.IsClient)
+                {
+                    MultiplayerSession.RequestAction("freezerUse");
+                    UseInternal();
+                    return;
+                }
+                MultiplayerSession.BroadcastAction("freezerUse");
+            }
+            UseInternal();
+        }
+
+        public void ApplyNetworkUse(bool relay)
+        {
+            if (exiting) return;
+            if (!armed)
+            {
+                if (!relay) pendingNetworkUse = true;
+                return;
+            }
+            if (relay) MultiplayerSession.BroadcastAction("freezerUse");
+            UseInternal();
+        }
+
+        void UseInternal()
+        {
+            if (exiting) return;
             if (!open)
             {
                 open = true;

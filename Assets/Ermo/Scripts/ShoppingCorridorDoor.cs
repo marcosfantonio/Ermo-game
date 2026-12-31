@@ -18,6 +18,8 @@ namespace Ermo
         private int index = -1;
         private int side = 1;
         private ShoppingCorridorWorld world;
+        private string syncKey;
+        private bool syncSubscribed;
 
         public bool IsOpen => progress > .65f;
         public float OpeningFraction => progress;
@@ -47,12 +49,52 @@ namespace Ermo
             targetOpen = false;
             progress = 0f;
             if (hinge != null) hinge.localRotation = closedRotation;
+            syncKey = MultiplayerSession.StableTransformKey("shopdoor", transform) + ":" + index;
+            if (!syncSubscribed)
+            {
+                syncSubscribed = true;
+                MultiplayerSession.StateChanged += OnRemoteState;
+            }
+            if (MultiplayerSession.TryGetState(syncKey, out string saved) && saved == "1")
+            {
+                targetOpen = true;
+                progress = 1f;
+                if (hinge != null) hinge.localRotation = openRotation;
+            }
         }
 
         public void Bind(ShoppingCorridorWorld corridor) => world = corridor;
 
-        public void Toggle() => targetOpen = !targetOpen;
-        public void Open() => targetOpen = true;
+        private void OnDestroy()
+        {
+            if (!syncSubscribed) return;
+            syncSubscribed = false;
+            MultiplayerSession.StateChanged -= OnRemoteState;
+        }
+
+        private void OnRemoteState(string key, string value)
+        {
+            if (key != syncKey) return;
+            targetOpen = value == "1";
+        }
+
+        private void PublishState()
+        {
+            if (!string.IsNullOrEmpty(syncKey))
+                MultiplayerSession.PublishState(syncKey, targetOpen ? "1" : "0");
+        }
+
+        public void Toggle()
+        {
+            targetOpen = !targetOpen;
+            PublishState();
+        }
+
+        public void Open()
+        {
+            targetOpen = true;
+            PublishState();
+        }
 
         // The safe spot back in the corridor, and the yaw that looks back at
         // the corridor centre.

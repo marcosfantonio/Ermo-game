@@ -58,6 +58,34 @@ namespace Ermo
             return seed;
         }
 
+        // Host creates the shared seed and both players start from the same
+        // prologue phase. Saves are not reused by a LAN session.
+        public static string PrepareMultiplayerRun()
+        {
+            requestedSeed = NewSeed();
+            requestedPhase = PhaseDestination.PrologoScene;
+            ArrivingFromPrologue = false;
+            finishedRun = false;
+            PlayerPrefs.DeleteKey(SeedKey);
+            PlayerPrefs.DeleteKey(PhaseKey);
+            PlayerPrefs.SetInt(HasSaveKey, 0);
+            PlayerPrefs.Save();
+            return requestedSeed;
+        }
+
+        public static void JoinMultiplayerRun(string seed, string scenePath)
+        {
+            requestedSeed = string.IsNullOrWhiteSpace(seed) ? NewSeed() : seed.Trim();
+            requestedPhase = string.IsNullOrWhiteSpace(scenePath)
+                ? PhaseDestination.PrologoScene : scenePath;
+            ArrivingFromPrologue = false;
+            finishedRun = false;
+            PlayerPrefs.DeleteKey(SeedKey);
+            PlayerPrefs.DeleteKey(PhaseKey);
+            PlayerPrefs.SetInt(HasSaveKey, 0);
+            PlayerPrefs.Save();
+        }
+
         public static string StartNewGame()
         {
             requestedSeed = NewSeed();

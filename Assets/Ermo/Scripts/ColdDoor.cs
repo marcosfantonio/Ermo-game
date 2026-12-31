@@ -18,6 +18,8 @@ namespace Ermo
         float angle, target;
         bool open;
         bool locked;
+        string syncKey;
+        bool syncSubscribed;
 
         public bool IsOpen => open;
         public bool IsLocked => locked;
@@ -53,6 +55,52 @@ namespace Ermo
             doorways[trigger] = this;
             if (openClip == null) openClip = Resources.Load<AudioClip>("Ermo/Audio/door_open");
             if (closeClip == null) closeClip = Resources.Load<AudioClip>("Ermo/Audio/door_close");
+            syncKey = MultiplayerSession.StableTransformKey("colddoor", transform);
+            if (!syncSubscribed)
+            {
+                syncSubscribed = true;
+                MultiplayerSession.StateChanged += OnRemoteState;
+            }
+            if (MultiplayerSession.TryGetState(syncKey, out string saved))
+                ApplyRemote(saved, true);
+        }
+
+        void OnRemoteState(string key, string value)
+        {
+            if (key != syncKey) return;
+            ApplyRemote(value, false);
+        }
+
+        public string SyncKey => syncKey;
+
+        void ApplyRemote(string value, bool instant)
+        {
+            if (value == "L")
+            {
+                if (locked) return;
+                locked = true;
+                open = false;
+                target = 0f;
+                if (instant) angle = 0f;
+                return;
+            }
+            if (locked) return;
+            bool remote = value == "1";
+            if (open == remote) return;
+            open = remote;
+            target = open ? OpenAngle : 0f;
+            if (instant) angle = target;
+            if (!instant)
+            {
+                var clip = open ? openClip : closeClip;
+                if (clip != null) AudioSource.PlayClipAtPoint(clip, transform.position, .4f);
+            }
+        }
+
+        void Publish()
+        {
+            if (string.IsNullOrEmpty(syncKey)) return;
+            MultiplayerSession.PublishState(syncKey, locked ? "L" : (open ? "1" : "0"));
         }
 
         public static ColdDoor FromDoorway(Collider collider) =>
@@ -60,6 +108,11 @@ namespace Ermo
 
         void OnDestroy()
         {
+            if (syncSubscribed)
+            {
+                syncSubscribed = false;
+                MultiplayerSession.StateChanged -= OnRemoteState;
+            }
             var stale = new List<Collider>();
             foreach (var pair in doorways) if (pair.Value == this || pair.Key == null) stale.Add(pair.Key);
             foreach (var key in stale) doorways.Remove(key);
@@ -79,6 +132,7 @@ namespace Ermo
             else target = 0f;
             var clip = open ? openClip : closeClip;
             if (clip != null) AudioSource.PlayClipAtPoint(clip, transform.position, .55f);
+            Publish();
         }
 
         // Closes the leaf and refuses further interaction (used when the
@@ -92,6 +146,7 @@ namespace Ermo
             target = 0f;
             if (wasOpen && closeClip != null)
                 AudioSource.PlayClipAtPoint(closeClip, transform.position, .55f);
+            Publish();
         }
 
         void Update()

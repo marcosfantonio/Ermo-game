@@ -30,6 +30,7 @@ namespace Ermo
         // Called by the Atacarejo corridor: the next scene starts with the
         // player lying on the school corridor floor.
         public static void RequestLyingArrival() => lyingArrival = true;
+        public static bool LyingArrivalPending => lyingArrival;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics() => lyingArrival = false;

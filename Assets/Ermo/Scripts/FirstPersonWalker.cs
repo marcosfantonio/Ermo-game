@@ -32,6 +32,7 @@ namespace Ermo
         public bool Seated { get; private set; }
         public bool Driving { get; private set; }
         public MotorbikeRide Motorbike { get; private set; }
+        public float AudioVolume => settings != null ? Mathf.Clamp01(settings.audioVolume) : 1f;
         public CollisionFlags LastMoveFlags { get; private set; }
         public float VerticalSpeed => fallSpeed;
         public float LookPitch => pitch;
